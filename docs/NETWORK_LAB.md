@@ -58,7 +58,7 @@ requires valid UTF-8.
 
 The origin equality helper refuses comparing serialized opaque "null" origins:
 two opaque documents are not granted same-origin access merely because
-serialization is equal. No full WHATWG URL compatibility is claimed.
+serialization is equal. URL helper searches and normalization preserve UTF-8 scalar boundaries; percent encoding uses raw bytes without slicing inside a multibyte scalar. Non-ASCII hosts remain rejected pending IDNA. No full WHATWG URL compatibility is claimed.
 
 ## Verification
 

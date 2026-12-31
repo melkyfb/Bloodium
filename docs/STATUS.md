@@ -53,8 +53,8 @@ The dedicated renderer installs a closed x86-64 Linux syscall filter with no_new
 
 ## Latest implementation: strict HTTP and isolated loopback acquisition
 
-72 Blood unit tests plus 110 integration groups (89 previously recorded and
-21 new loopback HTTP groups), 182 aggregated checks. HTTP now rejects ambiguous
+73 Blood unit tests plus 110 integration groups (89 previously recorded and
+21 new loopback HTTP groups), 183 aggregated checks. URL utility regression also verifies UTF-8 path and percent-encoding boundaries. HTTP now rejects ambiguous
 or malformed framing, truncated/extra Content-Length, invalid chunk termination,
 unsupported encodings and invalid status/header syntax. Gzip and deflate cap
 decoded output before allocation. Opaque URL origins are never treated as equal.

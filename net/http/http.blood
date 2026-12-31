@@ -109,14 +109,7 @@ pub fn decode_text(data: [u8]) -> str {
     out
 }
 
-fn lower_ascii(s: str) -> str {
-    let out = ""
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b >= 'A' && b <= 'Z' { out.push_byte(b + 32u8) } else { out.push_byte(b) }
-    }
-    out
-}
+fn lower_ascii(s: str) -> str { std.text.ascii_lower_str(s).clone() }
 
 fn find_byte(s: str, c: u8) -> u64 {
     let i = 0
@@ -175,7 +168,7 @@ fn parse_header_line(line: str) -> Header fails { HttpError } {
     for i in 0u64..colon { if !token_byte(line.byte(i)) { fail HttpError.Protocol } }
     let value = line[colon+1u64..line.len()]
     if !valid_field_value(value) { fail HttpError.Protocol }
-    Header { name: lower_ascii(line[0u64..colon]), value: value.trim().clone() }
+    Header { name: lower_ascii(line[0u64..colon].clone()).clone(), value: value.trim().clone() }
 }
 
 fn framing_header(name: str) -> bool {

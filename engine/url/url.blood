@@ -58,16 +58,7 @@ pub fn ascii_lower_byte(b: u8) -> u8 {
 }
 
 pub fn ascii_lower(s: str) -> str {
-    let out = ""
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b >= 'A' && b <= 'Z' {
-            out.push_byte(b + 32u8)
-        } else {
-            out.push_byte(b)
-        }
-    }
-    out
+    std.text.ascii_lower_str(s)
 }
 
 pub fn default_port(scheme: str) -> u16 {
@@ -90,8 +81,10 @@ pub fn find_from(s: str, needle: str, from: u64) -> u64 {
     let limit = if n < m { 0 } else { n - m + 1 }
     let i = from
     while i < limit && i + m <= n {
-        if s[i..i + m] == needle { return i }
-        i = i + 1
+        let j = 0u64
+        while j < m && s.byte(i+j) == needle.byte(j) { j += 1u64 }
+        if j == m { return i }
+        i += 1u64
     }
     n
 }
@@ -146,15 +139,18 @@ pub fn format_ipv4(bits: u32) -> str {
 pub fn percent_encode_min(s: str, extra: str) -> str {
     let out = ""
     let hex = "0123456789ABCDEF"
-    for i in 0..s.len() {
+    for i in 0u64..s.len() {
         let b = s.byte(i)
-        let ok = is_ascii_alpha(b) || is_ascii_digit(b) || b == '-' || b == '.' || b == '_' || b == '~'
-        if ok || (b == '%') || (extra.len() > 0 && find(extra, s[i..i + 1]) < extra.len()) {
-            out.push_byte(b)
-        } else {
+        let ok = is_ascii_alpha(b) || is_ascii_digit(b) || b == '-' || b == '.' || b == '_' || b == '~' || b == '%'
+        let allowed = false
+        if b < 128u8 {
+            for j in 0u64..extra.len() { if extra.byte(j) == b { allowed = true } }
+        }
+        if b < 128u8 && (ok || allowed) { out.push_byte(b) }
+        else {
             out.push("%")
-            out.push_byte(hex.byte((b >> 4u8).to_u64()))
-            out.push_byte(hex.byte((b & 15u8).to_u64()))
+            out.push_byte(hex.byte((b >> 4u8).to_u64()) & 127u8)
+            out.push_byte(hex.byte((b & 15u8).to_u64()) & 127u8)
         }
     }
     out
@@ -162,37 +158,16 @@ pub fn percent_encode_min(s: str, extra: str) -> str {
 
 pub fn push_normalized_path(mut out: str, path: str) {
     let segs: Vec<str> = []
-    let cur = ""
-    let i: u64 = 0
-    while i <= path.len() {
-        let at_end = i == path.len()
-        let b: u8 = if at_end { '/' } else { path.byte(i) }
-        if b == '/' {
-            if cur == "." || cur == ".." {
-                if cur == ".." {
-                    if segs.len() > 0 {
-                        let _ = try { segs.pop()? } catch { std.NotFound { .. } => "" }
-                    }
-                }
-            } else {
-                segs.push(cur.clone())
-            }
-            cur.clear()
-        } else {
-            cur.push_byte(b)
+    for seg in path.split("/") {
+        if seg == ".." {
+            if segs.len() > 0u64 { let _ = try { segs.pop()? } catch { std.NotFound { .. } => return } }
+        } else if seg != "." && !seg.is_empty() {
+            segs.push(seg.clone())
         }
-        i = i + 1
     }
-    // Rebuild, preserving trailing slash when the last segment is empty or dot.
     let trailing = path.ends_with("/") || path.ends_with("/.") || path.ends_with("/..") || path == "." || path == ".."
-    let count: u64 = 0
-    for seg in segs {
-        if seg.is_empty() { continue }
-        out.push("/")
-        for k in 0..seg.len() { out.push_byte(seg.byte(k)) }
-        count = count + 1
-    }
-    if count == 0 || trailing { out.push("/") }
+    for seg in segs { out.push("/"); out.push(seg) }
+    if segs.len() == 0u64 || trailing { out.push("/") }
 }
 
 fn parse_authority(raw: str) -> (str, str, str, u16) fails { UrlError } {
@@ -233,7 +208,7 @@ fn parse_authority(raw: str) -> (str, str, str, u16) fails { UrlError } {
     if host.len() == 0 { fail UrlError.BadHost }
     for i in 0..host.len() {
         let b = host.byte(i)
-        if b <= 32u8 || b == 127u8 || b == '/' || b == '\\' || b == '?' || b == '#' {
+        if b <= 32u8 || b >= 127u8 || b == '/' || b == '\\' || b == '?' || b == '#' {
             fail UrlError.BadHost
         }
     }
@@ -567,4 +542,12 @@ test "loopback registration rejects alternate hosts credentials and ports" {
     assert registered_loopback("http://localhost:8000/") is .None
     assert registered_loopback("http://127.000.0.1:8000/") is .None
     assert registered_loopback("http://127.0.0.1:8000/ x") is .None
+}
+
+test "UTF-8 path utilities preserve scalar boundaries" {
+    assert find("caf\u{00e9}/next", "/") == 5u64
+    assert percent_encode_min("caf\u{00e9}", "/") == "caf%C3%A9"
+    let u = parse("http://example.com/caf\u{00e9}/../a")?
+    assert u.path == "/a"
+    assert ascii_lower("A\u{00c9}") == "a\u{00c9}"
 }
