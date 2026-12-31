@@ -31,4 +31,4 @@ Always rebuild from source before testing: the initial repository included a his
 | `app/headless/` | CLI and host resource acquisition/output |
 | `app/browser/` | Future desktop embedder (currently UI spike) |
 
-See [architecture](docs/BLOODIUM.md), [status and roadmap](docs/STATUS.md), and the [original specification](Blood_Browser_Especificacao_Tecnica_v1.pdf). All development and canonical technical documentation use English.
+See the canonical [technical specification v2](docs/SPECIFICATION_V2.md) ([PDF](docs/Bloodium_HematoBrowser_Technical_Specification_v2.pdf)), [architecture](docs/BLOODIUM.md), and [current status](docs/STATUS.md). The [original specification v1](Blood_Browser_Especificacao_Tecnica_v1.pdf) is retained as historical context. All development and canonical technical documentation use English.

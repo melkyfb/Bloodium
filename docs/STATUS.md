@@ -1,5 +1,7 @@
 # Compatibility status — pre-alpha
 
+Canonical requirements and gates: [technical specification v2](SPECIFICATION_V2.md).
+
 Scope: trusted local/loopback laboratory only. This is not a standards-conformance or production-readiness report. Original specification phases P0/A are incomplete. B is partial. C/D are pending.
 
 | Feature | Current scope | Missing or blocked |
