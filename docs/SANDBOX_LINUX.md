@@ -52,3 +52,10 @@ rendering under it. Both renderer modes retain current process/time budgets.
 Resource ceilings do not establish production safety: granular DOM/script
 allocation quotas, origin isolation, cgroups/namespace review and an
 independent sandbox audit remain required.
+
+
+The new network worker uses the same resource limits, inherited FD closure and
+no-new-privileges but deliberately does **not** install the renderer's syscall
+filter: it needs TCP access. Its loopback and same-origin rules are enforced by
+validated code, not a kernel socket sandbox. See NETWORK_LAB.md. Browser
+renderers still have no socket access.

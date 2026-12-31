@@ -11,7 +11,7 @@ Scope: trusted local/loopback laboratory only. This is not a standards-conforman
 | Layout/paint | Blocks, inlines, wrapping, simple flex, CPU text/background/border | Grid, tables, floats, margin collapse, images, Unicode shaping, transforms, compositor |
 | JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
-| Network | HTTP/1.1 GET, chunked, redirects, gzip/deflate, 16 MiB body limit | TLS/PKI, HTTP/2/3, Fetch policies and streams, response deadline, cookies/cache |
+| Network | HTTP/1.1 GET, strict framing, 32 KiB headers, 16 MiB decompression cap, bounded loopback worker with five-second broker deadline and same-origin redirects | TLS/PKI, HTTP/2/3, full Fetch policies and streams, kernel network isolation, deadlines in legacy direct headless mode, cookies/cache |
 | Browser UI | Real fixed 800×600 X11/XWayland viewport; internal address field, bounded history, reload, page clicks, typed internal link navigation and vertical wheel scroll; persistent one-document sandboxed child | Native Wayland/Windows adapters, general URL navigation, tabs, async transport, resize/reflow, keyboard input, complete hit testing |
 | Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp and per-process CPU/address-space/core limits with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
 | Release | Linux headless source build, selected app tests | Windows build, CI, dependency/SBOM audit, signed distribution and updates |
@@ -49,3 +49,19 @@ The dedicated renderer installs a closed x86-64 Linux syscall filter with no_new
 ## Latest implementation: typed link intents and kernel resource ceilings
 
 66 Blood unit tests plus 89 integration groups (24 headless, 21 IPC, 8 sandbox, 7 raster, 3 original GUI, 6 navigation, 7 persistent session, 4 persistent GUI, 2 link protocol, 4 link GUI, 3 policy-injection), 155 aggregated checks. Registered internal anchors navigate in a fresh child and participate in history, with preventDefault and scripts-disabled behavior verified. The broker rejects forged navigation intents on load/scroll. Both renderer modes now enforce address-space, CPU and core-dump limits before reading input. The actual kernel denies oversized memory mapping and prlimit; stricter inherited limits are preserved. No arbitrary web navigation or production security claim.
+
+
+## Latest implementation: strict HTTP and isolated loopback acquisition
+
+72 Blood unit tests plus 110 integration groups (89 previously recorded and
+21 new loopback HTTP groups), 182 aggregated checks. HTTP now rejects ambiguous
+or malformed framing, truncated/extra Content-Length, invalid chunk termination,
+unsupported encodings and invalid status/header syntax. Gzip and deflate cap
+decoded output before allocation. Opaque URL origins are never treated as equal.
+A dedicated network child is invoked by an explicit broker command with a
+five-second deadline, bounded stdout, empty environment, resource ceilings and
+no-new-privileges. Only the canonical literal IPv4 loopback origin and its
+same-origin redirects are permitted. The synthetic cross-origin server receives
+zero requests. The acquired HTML can be rendered by a separate seccomp-filtered
+child, with scripts disabled by default. No GUI web navigation, TLS, or
+kernel-enforced network sandbox claim. See [network lab](NETWORK_LAB.md).

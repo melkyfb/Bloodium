@@ -27,8 +27,9 @@ Always rebuild from source before testing: the initial repository included a his
 | `bloodium/` | Reusable engine facade, pure already-acquired HTML rendering API |
 | `engine/` | URL, DOM, HTML, CSS, JS subset, layout and paint |
 | `gfx/raster/` | Software RGBA raster and PNG encoding |
-| `net/http/` | Experimental HTTP/1.1 client, separate from rendering |
+| `net/http/` | Strict experimental HTTP/1.1 client, separate from rendering |
 | `app/headless/` | CLI and host resource acquisition/output |
+| `app/network/` | Bounded worker for explicitly registered loopback HTTP acquisition |
 | `app/browser/` | Trusted X11/XWayland local navigation (Blood implementation; no HTML parser in the shell) |
 | `core/ipc/`, `app/broker/`, `app/renderer/` | Experimental one-shot subprocess protocol, trusted laboratory only |
 
@@ -53,3 +54,20 @@ build/hemato-browser --trusted-session-ui "$PWD/build/hemato-session-renderer" -
 ```
 
 Use Home/Demo, Back/Forward/Reload or type about:home / about:demo and press Enter. On Demo, click the button and use the mouse wheel; the count persists until reload or navigation. At the end of the demo use the internal Home link or try the blocked external link. Only these two addresses are allowed. The supplied fixture becomes about:demo; no arbitrary file or web access is enabled. The one-shot navigation mode --trusted-local-ui and direct preview --trusted-local-rgba remain available. The session mode accepts trusted fixtures up to 4,072 bytes; scripts require --script. See [session protocol](docs/SESSION_PROTOCOL.md). Only use trusted fixtures. The shared broker validates type, dimensions, size and request correlation before delivering pixels. The shell receives no HTML or renderer pointers. See [desktop preview](docs/DESKTOP_PREVIEW.md) for limits and tests.
+
+
+## Trusted loopback HTTP laboratory
+
+The GUI still has no arbitrary web URL navigation. An explicit operator-selected
+IPv4 loopback origin can now be acquired by the separate network worker, via the
+bounded broker, and then passed to the isolated renderer. Tests use synthetic
+local servers; never use an arbitrary Internet page with this experimental mode.
+
+```sh
+blood build --offline --release app.network.main -o build/hemato-network
+blood build --offline --release app.broker.main -o build/hemato-broker
+# Replace the URL only with an authorized local server.
+build/hemato-broker --trusted-loopback "$PWD/build/hemato-network" http://127.0.0.1:8000/index.html
+```
+
+See [network laboratory architecture and limits](docs/NETWORK_LAB.md).

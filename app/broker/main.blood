@@ -9,8 +9,12 @@ fn error(message: str) -> u8 needs { std.sys.Stdio } {
 }
 
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock } {
     let args = std.os.args()
+    if args.len() == 3u64 && args[0] == "--trusted-loopback" {
+        let .Some(html) = bloodium.broker.fetch_loopback(args[1], args[2]) else { return error("loopback acquisition rejected, failed or timed out") }
+        return try { std.sys.Stdio.write_out(html)?; 0u8 } catch { std.sys.IoError { .. } => error("could not write HTML") }
+    }
     if args.len() < 2u64 || args.len() > 4u64 || args[0] != "--trusted-local" {
         return error("usage: hemato-broker --trusted-local /absolute/path/to/hemato-renderer [--script] [--rgba] < fixture.html")
     }

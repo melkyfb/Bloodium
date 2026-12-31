@@ -18,6 +18,7 @@ Workspace {
         "app/session_renderer",
         "app/broker",
         "app/headless",
+        "app/network",
         "app/browser",
     ]
 }

@@ -436,7 +436,8 @@ pub fn origin(u: Url) -> str {
 }
 
 pub fn same_origin(a: Url, b: Url) -> bool {
-    origin(a) == origin(b)
+    let ao = origin(a)
+    ao != "null" && ao == origin(b)
 }
 
 /// Host header value (`host` or `host:port` when non-default).
@@ -528,4 +529,42 @@ test "file and opaque URLs" {
     assert d.opaque_path
     assert origin(d) == "null"
     assert serialize(d) == "data:text/plain,hi"
+}
+
+test "opaque origins never compare equal by serialized null" {
+    let a = parse("data:text/html,one")?
+    let b = parse("data:text/html,two")?
+    assert !same_origin(a,b)
+    assert !same_origin(a,a)
+    assert !same_origin(parse("file:///a")?,parse("file:///b")?)
+}
+
+/// Narrow laboratory allowlist: literal IPv4 loopback and explicit canonical port.
+/// No credentials, alternate address spelling, Unicode, backslash or control bytes.
+pub fn registered_loopback(input: str) -> Option<Url> {
+    if input.len() == 0u64 || input.len() > 2048u64 || !input.starts_with("http://127.0.0.1:") { return .None }
+    for i in 0u64..input.len() {
+        let b = input.byte(i)
+        if b <= 32u8 || b >= 127u8 || b == 92u8 { return .None }
+    }
+    let u = try { parse(input)? } catch { _ => return .None }
+    if u.scheme != "http" || u.host != "127.0.0.1" || u.port == 0u16 || u.username.len() != 0u64 || u.password.len() != 0u64 { return .None }
+    let prefix = "http://127.0.0.1:${u.port}"
+    if !input.starts_with(prefix) { return .None }
+    if input.len() > prefix.len() {
+        let b = input.byte(prefix.len())
+        if b != 47u8 && b != 63u8 && b != 35u8 { return .None }
+    }
+    .Some(u)
+}
+
+test "loopback registration rejects alternate hosts credentials and ports" {
+    assert registered_loopback("http://127.0.0.1:8000/demo") is .Some(_)
+    assert registered_loopback("http://127.0.0.1:80/demo") is .Some(_)
+    assert registered_loopback("http://127.0.0.1:0/demo") is .None
+    assert registered_loopback("http://127.0.0.1:080/demo") is .None
+    assert registered_loopback("http://127.0.0.1:8000@127.0.0.1:80/") is .None
+    assert registered_loopback("http://localhost:8000/") is .None
+    assert registered_loopback("http://127.000.0.1:8000/") is .None
+    assert registered_loopback("http://127.0.0.1:8000/ x") is .None
 }

@@ -7,6 +7,9 @@
 namespace net.http
 
 pub const MAX_RESPONSE_BYTES: u64 = 16u64 * 1024u64 * 1024u64
+pub const MAX_HEADER_BYTES: u64 = 32768u64
+pub const MAX_HEADER_LINE: u64 = 8192u64
+pub const MAX_HEADER_COUNT: u64 = 128u64
 pub const MAX_REDIRECTS: u64 = 5u64
 pub const USER_AGENT: str = "HematoBrowser/0.1 (Blood; pure-Blood layout engine)"
 
@@ -22,6 +25,7 @@ pub enum HttpError {
     UnsupportedScheme { scheme: str }
     RedirectLimit
     RedirectNoLocation
+    OriginBlocked
 }
 
 pub struct Header {
@@ -90,12 +94,12 @@ pub fn decode_text(data: [u8]) -> str {
             i = i + 2
         } else if b >= 0xE0u8 && b <= 0xEFu8 && i + 2 < data.len() && (data[i + 1] & 0xC0u8) == 0x80u8 && (data[i + 2] & 0xC0u8) == 0x80u8 {
             let cp: u32 = ((b - 0xE0u8).to_u32() << 12u32) | ((data[i + 1] & 0x3Fu8).to_u32() << 6u32) | (data[i + 2] & 0x3Fu8).to_u32()
-            out.push_scalar(cp)
-            i = i + 3
+            if cp >= 0x800u32 && !(cp >= 0xd800u32 && cp <= 0xdfffu32) { out.push_scalar(cp); i += 3u64 }
+            else { out.push_scalar(b.to_u32()); i += 1u64 }
         } else if b >= 0xF0u8 && b <= 0xF4u8 && i + 3 < data.len() && (data[i + 1] & 0xC0u8) == 0x80u8 && (data[i + 2] & 0xC0u8) == 0x80u8 && (data[i + 3] & 0xC0u8) == 0x80u8 {
             let cp: u32 = ((b - 0xF0u8).to_u32() << 18u32) | ((data[i + 1] & 0x3Fu8).to_u32() << 12u32) | ((data[i + 2] & 0x3Fu8).to_u32() << 6u32) | (data[i + 3] & 0x3Fu8).to_u32()
-            out.push_scalar(cp)
-            i = i + 4
+            if cp >= 0x10000u32 && cp <= 0x10ffffu32 { out.push_scalar(cp); i += 4u64 }
+            else { out.push_scalar(b.to_u32()); i += 1u64 }
         } else {
             let cp: u32 = b.to_u32()
             out.push_scalar(cp)
@@ -149,57 +153,87 @@ fn hex_value(b: u8) -> i64 {
     else { -1 }
 }
 
+fn valid_field_value(s: str) -> bool {
+    for i in 0u64..s.len() {
+        let c = s.byte(i)
+        if (c < 32u8 && c != 9u8) || c == 127u8 { return false }
+    }
+    true
+}
+
+fn token_byte(c: u8) -> bool {
+    if engine.url.is_ascii_alpha(c) || engine.url.is_ascii_digit(c) { return true }
+    let extra = "!#$%&'*+-.^_`|~"
+    for i in 0u64..extra.len() { if extra.byte(i) == c { return true } }
+    false
+}
+
+fn parse_header_line(line: str) -> Header fails { HttpError } {
+    if line.len() == 0u64 || line.len() > MAX_HEADER_LINE { fail HttpError.Protocol }
+    let colon = find_byte(line, ':')
+    if colon == 0u64 || colon >= line.len() { fail HttpError.Protocol }
+    for i in 0u64..colon { if !token_byte(line.byte(i)) { fail HttpError.Protocol } }
+    let value = line[colon+1u64..line.len()]
+    if !valid_field_value(value) { fail HttpError.Protocol }
+    Header { name: lower_ascii(line[0u64..colon]), value: value.trim().clone() }
+}
+
+fn framing_header(name: str) -> bool {
+    name == "content-length" || name == "transfer-encoding" || name == "content-encoding" || name == "location" || name == "content-type"
+}
+
 fn decode_chunked(data: [u8]) -> Vec<u8> fails { HttpError } {
     let out: Vec<u8> = []
-    let pos = 0
-    while pos < data.len() {
+    let pos = 0u64
+    loop {
         let line_end = find_bytes(data, "\r\n", pos)
-        if line_end >= data.len() { fail HttpError.Protocol }
+        if line_end >= data.len() || line_end - pos > MAX_HEADER_LINE { fail HttpError.Protocol }
         let line = bytes_to_text(data[pos..line_end])
+        if !valid_field_value(line) { fail HttpError.Protocol }
         let semi = find_byte(line, ';')
-        let hex = line[0..semi].trim().clone()
-        if hex.len() == 0 || hex.len() > 16 { fail HttpError.Protocol }
-        let size: u64 = 0
-        for k in 0..hex.len() {
+        let hex = line[0u64..semi]
+        if hex.len() == 0u64 || hex.len() > 16u64 { fail HttpError.Protocol }
+        let size = 0u64
+        for k in 0u64..hex.len() {
             let v = hex_value(hex.byte(k))
-            if v < 0 { fail HttpError.Protocol }
+            if v < 0i64 { fail HttpError.Protocol }
+            if size > (MAX_RESPONSE_BYTES - v.to_u64()) / 16u64 { fail HttpError.TooLarge }
             size = size * 16u64 + v.to_u64()
-            if size > MAX_RESPONSE_BYTES { fail HttpError.TooLarge }
         }
-        pos = line_end + 2
-        if size == 0 { break }
-        if pos + size > data.len() { fail HttpError.Protocol }
-        for k in 0..size { out.push(data[pos + k]) }
-        pos = pos + size
-        // Skip the CRLF after the chunk data.
-        if pos + 1 < data.len() && data[pos] == 13u8 && data[pos + 1] == 10u8 { pos = pos + 2 }
+        pos = line_end + 2u64
+        if size == 0u64 {
+            let trailer_start = pos
+            let count = 0u64
+            loop {
+                let end = find_bytes(data, "\r\n", pos)
+                if end >= data.len() || end - trailer_start > MAX_HEADER_BYTES { fail HttpError.Protocol }
+                if end == pos {
+                    if end + 2u64 != data.len() { fail HttpError.Protocol }
+                    return out
+                }
+                count += 1u64
+                if count > MAX_HEADER_COUNT { fail HttpError.TooLarge }
+                let h = parse_header_line(bytes_to_text(data[pos..end]))?
+                if framing_header(h.name) || h.name == "host" { fail HttpError.Protocol }
+                pos = end + 2u64
+            }
+        }
+        if size > MAX_RESPONSE_BYTES - out.len() { fail HttpError.TooLarge }
+        if size > data.len() - pos || data.len() - pos - size < 2u64 { fail HttpError.Protocol }
+        if data[pos+size] != 13u8 || data[pos+size+1u64] != 10u8 { fail HttpError.Protocol }
+        for k in 0u64..size { out.push(data[pos+k]) }
+        pos += size + 2u64
     }
-    out
 }
 
 fn gunzip(data: [u8]) -> Vec<u8> fails { HttpError } {
-    let dec = std.compress.gzip.Decoder.new()
-    let out: Vec<u8> = []
-    let pos = 0
-    while pos < data.len() {
-        let (used, _produced) = try {
-            dec.push_bounded(data[pos..data.len()], 131072u64, mut out)?
-        } catch {
-            _ => fail HttpError.Protocol,
-        }
-        if used == 0 { break }
-        pos = pos + used
-        if out.len() > MAX_RESPONSE_BYTES { fail HttpError.TooLarge }
-    }
-    let _ = try { dec.finish(mut out)? } catch { _ => fail HttpError.Protocol }
-    out
+    try { std.compress.gzip.decompress(data, MAX_RESPONSE_BYTES)? } catch { _ => fail HttpError.Protocol }
 }
 
 fn inflate(data: [u8]) -> Vec<u8> fails { HttpError } {
     let opts = std.compress.deflate.Options.default()
-    let out = try { std.compress.deflate.inflate_zlib(data, opts)? } catch { _ => fail HttpError.Protocol }
-    if out.len() > MAX_RESPONSE_BYTES { fail HttpError.TooLarge }
-    out
+    opts.max_out = MAX_RESPONSE_BYTES
+    try { std.compress.deflate.inflate_zlib(data, opts)? } catch { _ => fail HttpError.Protocol }
 }
 
 // ---------------------------------------------------------------------------
@@ -208,59 +242,57 @@ fn inflate(data: [u8]) -> Vec<u8> fails { HttpError } {
 
 /// Parses a raw HTTP/1.x response (headers + body). Exposed for conformance tests.
 pub fn parse_response(raw: [u8], url: engine.url.Url) -> Response fails { HttpError } {
-    let header_end = find_bytes(raw, "\r\n\r\n", 0)
-    if header_end >= raw.len() { fail HttpError.Protocol }
-    let head = bytes_to_text(raw[0..header_end])
+    if raw.len() > MAX_RESPONSE_BYTES + MAX_HEADER_BYTES + 4u64 { fail HttpError.TooLarge }
+    let head_limit = std.num.min(raw.len(), MAX_HEADER_BYTES+4u64)
+    let header_end = find_bytes(raw[0u64..head_limit], "\r\n\r\n", 0u64)
+    if header_end >= head_limit || header_end > MAX_HEADER_BYTES { fail HttpError.Protocol }
+    let head = bytes_to_text(raw[0u64..header_end])
     let lines = head.split("\r\n")
-    if lines.len() == 0 { fail HttpError.Protocol }
-    let status_parts = lines[0].split_whitespace()
-    if status_parts.len() < 2 { fail HttpError.Protocol }
-    let proto = std.text.ascii_lower_str(status_parts[0].clone())
-    if !proto.starts_with("http/1.") { fail HttpError.Protocol }
-    let status64 = try { std.num.parse_u64(status_parts[1].clone())? } catch { _ => fail HttpError.Protocol }
-    if status64 < 100u64 || status64 > 599u64 { fail HttpError.Protocol }
-    let reason = if status_parts.len() >= 3 { status_parts[2].clone() } else { "".clone() }
+    if lines.len() == 0u64 || lines.len() > MAX_HEADER_COUNT + 1u64 { fail HttpError.Protocol }
+    let line = lines[0]
+    if line.len() < 12u64 || line.len() > MAX_HEADER_LINE || !(line.starts_with("HTTP/1.1 ") || line.starts_with("HTTP/1.0 ")) || !valid_field_value(line) { fail HttpError.Protocol }
+    for i in 9u64..12u64 { if !engine.url.is_ascii_digit(line.byte(i)) { fail HttpError.Protocol } }
+    if line.len() > 12u64 && line.byte(12u64) != 32u8 { fail HttpError.Protocol }
+    let status64 = try { std.num.parse_u64(line[9u64..12u64])? } catch { _ => fail HttpError.Protocol }
+    // Interim responses are not implemented; never render 1xx as a final response.
+    if status64 < 200u64 || status64 > 599u64 { fail HttpError.Protocol }
+    let reason = if line.len() > 13u64 { line[13u64..line.len()].clone() } else { "" }
     let headers: Vec<Header> = []
-    for li in 1..lines.len() {
-        let line = lines[li]
-        if line.len() == 0 { continue }
-        let colon = find_byte(line, ':')
-        if colon >= line.len() { continue }
-        let name = lower_ascii(line[0..colon].trim().clone())
-        let value = line[colon + 1..line.len()].trim().clone()
-        headers.push(Header { name: name, value: value })
+    for li in 1u64..lines.len() {
+        let header = parse_header_line(lines[li])?
+        if framing_header(header.name) && header_value(headers, header.name).is_some() { fail HttpError.Protocol }
+        headers.push(header)
     }
-    let body_start = header_end + 4
-    let raw_body: [u8] = if body_start < raw.len() { raw[body_start..raw.len()] } else { [] }
-    let te = header_value(headers.clone(), "transfer-encoding")
+    let body_start = header_end + 4u64
+    let raw_body = raw[body_start..raw.len()]
+    let te = header_value(headers, "transfer-encoding")
+    let cl = header_value(headers, "content-length")
+    if te.is_some() && cl.is_some() { fail HttpError.Protocol }
+    let length: Option<u64> = .None
+    if cl is .Some(value) {
+        if value.len() == 0u64 { fail HttpError.Protocol }
+        for i in 0u64..value.len() { if !engine.url.is_ascii_digit(value.byte(i)) { fail HttpError.Protocol } }
+        let n = try { std.num.parse_u64(value)? } catch { std.Malformed { .. } => fail HttpError.Protocol, std.Overflow {} => fail HttpError.TooLarge }
+        if n > MAX_RESPONSE_BYTES { fail HttpError.TooLarge }
+        length = .Some(n)
+    }
     let body: Vec<u8> = []
-    let chunked = false
-    if te is .Some(tev) {
-        let low = lower_ascii(tev)
-        if low.contains("chunked") { chunked = true }
-    }
-    if chunked {
-        body = decode_chunked(raw_body)?
+    if status64 == 204u64 || status64 == 304u64 {
+        if raw_body.len() != 0u64 || te.is_some() || (status64 == 204u64 && cl.is_some()) { fail HttpError.Protocol }
     } else {
-        let cl = header_value(headers.clone(), "content-length")
-        if cl is .Some(clv) {
-            let n = try { std.num.parse_u64(clv.trim().clone())? } catch { std.Malformed { .. } => fail HttpError.Protocol, std.Overflow {} => fail HttpError.TooLarge }
-            if n > MAX_RESPONSE_BYTES { fail HttpError.TooLarge }
-            let take = if n < raw_body.len() { n } else { raw_body.len() }
-            for i in 0..take { body.push(raw_body[i]) }
+        if te is .Some(tev) {
+            if lower_ascii(tev) != "chunked" { fail HttpError.Protocol }
+            body = decode_chunked(raw_body)?
         } else {
+            if length is .Some(n) { if n != raw_body.len() { fail HttpError.Protocol } }
             if raw_body.len() > MAX_RESPONSE_BYTES { fail HttpError.TooLarge }
-            for i in 0..raw_body.len() { body.push(raw_body[i]) }
+            body = raw_body.to_vec()
         }
-    }
-    if body.len() > MAX_RESPONSE_BYTES { fail HttpError.TooLarge }
-    let ce = header_value(headers.clone(), "content-encoding")
-    if ce is .Some(cev) {
-        let low = lower_ascii(cev)
-        if low == "gzip" || low == "x-gzip" {
-            body = gunzip(body)?
-        } else if low == "deflate" {
-            body = inflate(body)?
+        if header_value(headers, "content-encoding") is .Some(cev) {
+            let low = lower_ascii(cev)
+            if low == "gzip" || low == "x-gzip" { body = gunzip(body)? }
+            else if low == "deflate" { body = inflate(body)? }
+            else if low != "identity" { fail HttpError.Protocol }
         }
     }
     Response {
@@ -311,9 +343,30 @@ fn build_request(u: engine.url.Url) -> str {
     req
 }
 
-fn fetch_once(u: engine.url.Url, redirects: u64) -> Response needs { std.sys.Net, std.sys.Dns } fails { HttpError } {
+/// Restrict the experimental request builder to visible ASCII origin-form paths
+/// and ASCII DNS/IPv4 host characters. Userinfo is never forwarded.
+fn valid_http_request(u: engine.url.Url) -> bool {
+    if u.username.len() > 0u64 || u.password.len() > 0u64 || u.host.len() == 0u64 || u.host.len() > 253u64 { return false }
+    for i in 0u64..u.host.len() {
+        let c = u.host.byte(i)
+        if !engine.url.is_ascii_alpha(c) && !engine.url.is_ascii_digit(c) && c != 46u8 && c != 45u8 { return false }
+    }
+    let target = engine.url.request_target(u)
+    if target.len() == 0u64 || target.len() > 8192u64 || !target.starts_with("/") { return false }
+    for i in 0u64..target.len() {
+        let c = target.byte(i)
+        if c <= 32u8 || c >= 127u8 || c == 92u8 { return false }
+    }
+    true
+}
+
+fn fetch_once(u: engine.url.Url, redirects: u64, allowed_origin: Option<engine.url.Url>) -> Response needs { std.sys.Net, std.sys.Dns } fails { HttpError } {
+    if allowed_origin is .Some(origin) {
+        if u.scheme != "http" || u.host != "127.0.0.1" || !engine.url.same_origin(u, origin) { fail HttpError.OriginBlocked }
+    }
     if u.scheme == "https" { fail HttpError.TlsUnsupported }
     if u.scheme != "http" { fail HttpError.UnsupportedScheme { scheme: u.scheme.clone() } }
+    if !valid_http_request(u) { fail HttpError.BadUrl }
     let fd = connect_url(u.clone())?
     defer std.sys.Net.close_quiet(move fd)
     let req = build_request(u.clone())
@@ -340,7 +393,7 @@ fn fetch_once(u: engine.url.Url, redirects: u64) -> Response needs { std.sys.Net
         if location is .Some(loc) {
             if redirects >= MAX_REDIRECTS { fail HttpError.RedirectLimit }
             let next_url = try { engine.url.resolve(u.clone(), loc.clone())? } catch { _ => fail HttpError.BadUrl }
-            let followed = fetch_once(next_url, redirects + 1u64)?
+            let followed = fetch_once(next_url, redirects + 1u64, allowed_origin)?
             return Response {
                 status: followed.status
                 reason: followed.reason
@@ -360,7 +413,14 @@ fn fetch_once(u: engine.url.Url, redirects: u64) -> Response needs { std.sys.Net
 /// Fetches an `http://` URL, following redirects. HTTPS is rejected with `TlsUnsupported`.
 pub fn get(url_str: str) -> Response needs { std.sys.Net, std.sys.Dns } fails { HttpError } {
     let u = try { engine.url.parse(url_str)? } catch { _ => fail HttpError.BadUrl }
-    fetch_once(u, 0u64)?
+    fetch_once(u, 0u64, .None)?
+}
+
+/// Operator-selected loopback URL only; every redirect is checked before
+/// connecting to a socket. No DNS, alternate port or external origin is allowed.
+pub fn get_loopback(url_str: str) -> Response needs { std.sys.Net, std.sys.Dns } fails { HttpError } {
+    let .Some(u) = engine.url.registered_loopback(url_str) else { fail HttpError.OriginBlocked }
+    fetch_once(u, 0u64, .Some(u.clone()))?
 }
 
 // ---------------------------------------------------------------------------
@@ -369,7 +429,7 @@ pub fn get(url_str: str) -> Response needs { std.sys.Net, std.sys.Dns } fails { 
 
 test "parses status line, headers and content-length body" {
     let u = engine.url.parse("http://example.com/")?
-    let raw = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 5\r\nX-Test: yes\r\n\r\nhelloEXTRA"
+    let raw = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 5\r\nX-Test: yes\r\n\r\nhello"
     let res = parse_response(raw, u)?
     assert res.status == 200
     assert res.reason == "OK"
@@ -415,4 +475,41 @@ test "decodes utf-8 and latin-1 fallback" {
 test "decodes chunked payload directly" {
     let out = decode_chunked(bytes_of("4\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n"))?
     assert decode_text(out) == "Wikipedia"
+}
+
+fn rejected_response(raw: [u8]) -> bool {
+    let u = try { engine.url.parse("http://127.0.0.1:8080/")? } catch { _ => return false }
+    try { let _ = parse_response(raw, u)?; false } catch { HttpError.Protocol => true, HttpError.TooLarge => true, _ => false }
+}
+
+test "strict framing rejects truncated and trailing content lengths" {
+    assert rejected_response("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhi")
+    assert rejected_response("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhello")
+    assert rejected_response("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 5\r\n\r\nhello")
+    assert rejected_response("HTTP/1.1 200 OK\r\nContent-Length: 5, 5\r\n\r\nhello")
+}
+
+test "strict framing rejects transfer-encoding ambiguity and incomplete chunks" {
+    assert rejected_response("HTTP/1.1 200 OK\r\nTransfer-Encoding: notchunked\r\n\r\n0\r\n\r\n")
+    assert rejected_response("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 0\r\n\r\n0\r\n\r\n")
+    assert rejected_response("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhi0\r\n\r\n")
+    assert rejected_response("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhi\r\n")
+    assert rejected_response("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nextra")
+    assert rejected_response("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nContent-Length: 20\r\n\r\n")
+}
+
+test "strict syntax rejects malformed headers and protocol" {
+    assert rejected_response("HTTP/1.9 200 OK\r\n\r\n")
+    assert rejected_response("HTTP/1.1 0200 OK\r\n\r\n")
+    assert rejected_response("HTTP/1.1 200 OK\r\nContent-Length : 0\r\n\r\n")
+    assert rejected_response("HTTP/1.1 200 OK\r\nBadHeader\r\n\r\n")
+    assert rejected_response("HTTP/1.1 200 OK\r\nX-Test: one\r\n two\r\n\r\n")
+    assert rejected_response("HTTP/1.1 200 OK\r\nContent-Encoding: unknown\r\n\r\nfoo")
+    assert rejected_response("HTTP/1.1 204 No Content\r\n\r\nfoo")
+    assert rejected_response("HTTP/1.1 100 Continue\r\n\r\n")
+}
+
+test "malformed scalar sequences are safe across Latin-1 fallback" {
+    let bytes: Vec<u8> = [0xedu8, 0xa0u8, 0x80u8, 0xf4u8, 0x90u8, 0x80u8, 0x80u8]
+    assert decode_text(bytes).len() > 0u64
 }

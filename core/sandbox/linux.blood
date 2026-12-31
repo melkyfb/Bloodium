@@ -115,6 +115,16 @@ fn install_limits() -> bool needs { Kernel } {
     limit_resource(0i32, MAX_CPU_SECONDS) && limit_resource(4i32, 0u64) && limit_resource(9i32, MAX_ADDRESS_SPACE_BYTES)
 }
 
+/// For the dedicated network worker: quotas, inherited FD closure and
+/// no-new-privileges only. This does not install the renderer syscall filter
+/// because the worker needs a TCP socket. It is not a network sandbox.
+pub fn install_network_worker_limits() -> bool needs { Kernel } {
+    if !(std.os.target() is .Linux) || !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) { return false }
+    if !install_limits() { return false }
+    if Kernel.close_range(3u32, 4294967295u32, 0u32) != 0i32 { return false }
+    Kernel.no_new_privs(38i32, 1u64, 0u64, 0u64, 0u64) == 0i32
+}
+
 test "resource bounds preserve stricter inherited soft and hard limits" {
     let a = bounded_limit(Limit { soft: 5u64, hard: 10u64 }, 15u64)
     assert a.soft == 5u64 && a.hard == 5u64
