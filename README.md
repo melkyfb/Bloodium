@@ -2,7 +2,7 @@
 
 HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reusable web engine and, eventually, its standalone browser platform. Both live in this monorepo; they are not Chromium forks and do not embed Chromium, Blink, V8 or WebKit. Chromium's architecture is a reference, while web standards and reproducible conformance suites define behavior.
 
-**Status: pre-alpha laboratory software.** Only trusted local fixtures and loopback HTTP are supported for laboratory testing. No HTTPS, sandbox, site isolation, or production security claim. The native desktop shell is a placeholder; its current Blood UI dependency has a platform build blocker. No Windows build is verified.
+**Status: pre-alpha laboratory software.** Only trusted local fixtures and loopback HTTP are supported for laboratory testing. No HTTPS, site isolation or production security claim. The broker renderer installs a preliminary Linux x86-64 seccomp filter; direct headless mode remains trusted-only. The native desktop shell is a placeholder; its current Blood UI dependency has a platform build blocker. No Windows build is verified.
 
 ## Build and test
 
@@ -36,4 +36,4 @@ See the canonical [technical specification v2](docs/SPECIFICATION_V2.md) ([PDF](
 
 ## Experimental process boundary
 
-The new [IPC v1 protocol](docs/IPC_V1.md) launches a dedicated renderer for a trusted local HTML fixture. This is not a system sandbox. See the protocol document for build and negative tests.
+The new [IPC v1 protocol](docs/IPC_V1.md) launches a dedicated renderer for a trusted local HTML fixture. The renderer installs the preliminary [Linux seccomp sandbox](docs/SANDBOX_LINUX.md) before reading input; other platforms fail closed. See the protocol document for build and negative tests. It is not a complete browser safety boundary.

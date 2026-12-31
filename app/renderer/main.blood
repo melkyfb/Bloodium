@@ -1,8 +1,10 @@
-/// One-shot laboratory renderer. The package declares only Stdio capability;
-/// the OS sandbox is not implemented. It must never receive hostile documents.
+/// One-shot laboratory renderer. Stdio only and a mandatory Linux seccomp filter.
+/// The sandbox is preliminary; trusted fixtures only, no production browsing.
 namespace app.renderer
 
 pub fn main() -> u8 needs { std.sys.Stdio } {
+    let installed = provide { bloodium.sandbox.Kernel } { bloodium.sandbox.install() }
+    if !installed { return 5u8 }
     let data = try { std.sys.Stdio.read_all_bytes(bloodium.ipc.HEADER_SIZE + bloodium.ipc.MAX_REQUEST)? } catch { std.sys.IoError { .. } => return 2u8 }
     let .Some(frame) = bloodium.ipc.decode(data.view_of(), true) else { return 2u8 }
     let page = bloodium.render(frame.payload, frame.width.to_f64(), frame.height.to_f64(), frame.run_js)

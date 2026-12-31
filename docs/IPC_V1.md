@@ -1,6 +1,6 @@
 # Bloodium IPC v1 — one-shot trusted-laboratory broker
 
-Status: experimental implementation on Linux x86-64, validated with Blood 0.0.28. This closes only the first process-boundary subtask of P0-03. It is **not an OS sandbox**, origin enforcement, persistent renderer, or secure browser. Do not use arbitrary remote content. The broker requires `--trusted-local`, defaults scripts off, and accepts only trusted UTF-8 HTML over stdin. The absolute renderer executable path is trusted operator configuration, never page data. No shell is invoked. Windows has not been validated.
+Status: experimental implementation on Linux x86-64, validated with Blood 0.0.28. This closes only the first process-boundary subtask of P0-03. The renderer now installs the preliminary [Linux seccomp filter](SANDBOX_LINUX.md); this is not complete origin enforcement, a persistent renderer, or a secure browser. Do not use arbitrary remote content. The broker requires `--trusted-local`, defaults scripts off, and accepts only trusted UTF-8 HTML over stdin. The absolute renderer executable path is trusted operator configuration, never page data. No shell is invoked. Windows has not been validated.
 
 ## Implemented topology
 
@@ -14,7 +14,7 @@ app/renderer child (Stdio only, dependency: Bloodium)
 app/broker validates response and returns text
 ```
 
-The renderer gets an already acquired document, viewport and explicit script flag. It declares only the `Stdio` capability and has no direct filesystem, network or process package dependency. This is a Blood compile-time boundary, **not** proof that an OS-compromised renderer cannot call syscalls. The broker launches an absolute Linux path using `std.sys.spawn_io`, gives the child an empty environment (verified with a test sentinel), discards stderr, uses a private owned process group and a five-second command budget. It validates correlation and kills/aborts on timeout, write/read failure or excess output. The OS sandbox, seccomp/Landlock and handle inheritance audits remain required for P0/G1. Do not enable remotely loaded content because this process boundary exists.
+The renderer gets an already acquired document, viewport and explicit script flag. It declares only the `Stdio` capability and has no direct filesystem, network or process package dependency. This is a Blood compile-time boundary, supplemented by the mandatory Linux x86-64 closed syscall filter. It is not proof of complete security. The broker launches an absolute Linux path using `std.sys.spawn_io`, gives the child an empty environment (verified with a test sentinel), discards stderr, uses a private owned process group and a five-second command budget. It validates correlation and kills/aborts on timeout, write/read failure or excess output. Seccomp installation and basic FD denial are now proven; deeper sandbox review, Landlock/namespaces defense-in-depth and handle-inheritance audits remain required for P0/G1. Do not enable remotely loaded content because this process boundary exists.
 
 ## Wire format
 
@@ -53,6 +53,6 @@ Verified: 55 Blood unit tests (4 protocol tests, 3 facade tests, 48 initial test
 
 ## Next steps
 
-1. Direct Blood Linux platform adapter for pre-input sandbox and verified FD allowlist, then a Windows restricted-token/Job/AppContainer adapter. Test renderer denial of filesystem/network and failure to start if sandbox unavailable. Do not use a C shim or an unsafe no-sandbox fallback.
+1. Extend and independently review the implemented Linux pre-input seccomp and FD closure; add resource limits, namespaces/Landlock defense-in-depth and a Windows restricted-token/Job/AppContainer adapter. Test fail-closed behavior across kernels. Do not use a C shim or an unsafe no-sandbox fallback.
 2. Persistent broker protocol with authenticated channel identity, per-document tokens, monotonic IDs/epochs, frame types and credit-based streaming; cancellation/revocation and process failure recovery.
 3. Native UI surface and typed rendered frame transport; no untrusted renderer pointers; test local document chrome/resize/click and crash recovery. Keep GUI build blocker and TLS/PKI release gates explicit.

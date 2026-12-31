@@ -11,6 +11,8 @@ Workspace {
         "net/http",
         "bloodium",
         "core/ipc",
+        "core/sandbox",
+        "app/sandbox_probe",
         "app/renderer",
         "app/broker",
         "app/headless",
