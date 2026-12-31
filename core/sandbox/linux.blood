@@ -12,6 +12,17 @@ const DENY: u32 = 0x00050001u32 // SECCOMP_RET_ERRNO | EPERM
 const KILL: u32 = 0x80000000u32 // SECCOMP_RET_KILL_PROCESS
 const AUDIT_X86_64: u32 = 0xc000003eu32
 
+/// Linux x86-64 struct rlimit (two native unsigned 64-bit fields).
+@repr(C)
+@derive(Copy)
+pub struct Limit {
+    soft: u64
+    hard: u64
+}
+
+pub const MAX_ADDRESS_SPACE_BYTES: u64 = 536870912u64
+pub const MAX_CPU_SECONDS: u64 = 15u64
+
 @target(os: "linux")
 pub extern service Kernel {
     fn allocate(size: u64) -> u64 = "malloc"
@@ -20,6 +31,8 @@ pub extern service Kernel {
     fn no_new_privs(option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> i32 = "prctl"
     fn call(number: i64, first: u64, second: u64, third: u64) -> i64 = "syscall"
     fn close_range(first: u32, last: u32, flags: u32) -> i32 = "close_range"
+    fn get_limit(resource: i32, mut limit: Limit) -> i32 = "getrlimit"
+    fn set_limit(resource: i32, limit: Limit) -> i32 = "setrlimit"
 }
 
 fn op(mut out: std.bytes.Bytes, code: u16, jt: u8, jf: u8, k: u32) {
@@ -80,11 +93,43 @@ fn filter_bytes() -> Vec<u8> {
     out.into_vec()
 }
 
+/// Never raise either inherited limit; reduce hard to soft when soft is already
+/// stricter so later code cannot relax it. All failures abort installation.
+fn bounded_limit(current: Limit, ceiling: u64) -> Limit {
+    let value = std.num.min(std.num.min(current.soft, current.hard), ceiling)
+    Limit { soft: value, hard: value }
+}
+
+fn limit_resource(resource: i32, ceiling: u64) -> bool needs { Kernel } {
+    let old = Limit { soft: 0u64, hard: 0u64 }
+    if Kernel.get_limit(resource, mut old) != 0i32 { return false }
+    let limit = bounded_limit(old, ceiling)
+    if Kernel.set_limit(resource, limit) != 0i32 { return false }
+    let actual = Limit { soft: 0u64, hard: 0u64 }
+    Kernel.get_limit(resource, mut actual) == 0i32 && actual.soft == limit.soft && actual.hard == limit.hard
+}
+
+/// Linux RLIMIT_CPU=0, RLIMIT_CORE=4, RLIMIT_AS=9. Limits are per child,
+/// not global machine settings. Apply before any HTML or script is accepted.
+fn install_limits() -> bool needs { Kernel } {
+    limit_resource(0i32, MAX_CPU_SECONDS) && limit_resource(4i32, 0u64) && limit_resource(9i32, MAX_ADDRESS_SPACE_BYTES)
+}
+
+test "resource bounds preserve stricter inherited soft and hard limits" {
+    let a = bounded_limit(Limit { soft: 5u64, hard: 10u64 }, 15u64)
+    assert a.soft == 5u64 && a.hard == 5u64
+    let b = bounded_limit(Limit { soft: std.u64.MAX, hard: std.u64.MAX }, 536870912u64)
+    assert b.soft == 536870912u64 && b.hard == 536870912u64
+    let c = bounded_limit(Limit { soft: 100u64, hard: 100u64 }, 0u64)
+    assert c.soft == 0u64 && c.hard == 0u64
+}
+
 /// Before reading stdin, close inherited descriptors and apply no_new_privs and
 /// a TSYNC filter. Any unavailable feature, allocation or syscall failure is fatal
 /// to the caller. Only Linux x86-64 with this declared ABI is supported.
 fn install_linux() -> bool needs { Kernel } {
     if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) { return false }
+    if !install_limits() { return false }
     let filters = filter_bytes()
     let count = filters.len() / 8u64
     if count == 0u64 || count > 4096u64 || filters.len() % 8u64 != 0u64 { return false }

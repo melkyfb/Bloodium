@@ -56,7 +56,7 @@ fn commit_navigation(mut n: Navigation, a: Action) {
 
 fn page_html(page: Page, demo: str) -> str {
     if page is .Demo { return demo.clone() }
-    "<!doctype html><html><head><style>html,body{margin:0;background:#1d3557;color:#ffffff}main{padding:32px}h1{font-size:32px}p{font-size:16px}</style></head><body><main><h1>HematoBrowser / Bloodium</h1><p>Local navigation laboratory</p><p>Open Demo or type about:demo in the address bar.</p><p>Only the two registered local pages are allowed.</p></main></body></html>"
+    "<!doctype html><html><head><style>html,body{margin:0;background:#1d3557;color:#ffffff}main{padding:32px}h1{font-size:32px}p{font-size:16px}a{display:block;width:260px;padding:16px;background:#29758a;color:white}</style></head><body><main><h1>HematoBrowser / Bloodium</h1><p>Local navigation laboratory</p><p>Open Demo or type about:demo in the address bar.</p><a href=\"about:demo\">Open interactive demo</a><p>Only the two registered local pages are allowed.</p></main></body></html>"
 }
 
 test "local address allowlist rejects file and network requests" {

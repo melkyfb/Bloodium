@@ -55,15 +55,47 @@ fn hit(b: engine.layout.LayoutBox, x: f64, y: f64, depth: u64) -> engine.dom.Nod
     engine.dom.NodeId.none()
 }
 
-pub fn session_click(mut s: DocumentSession, x: u64, y: u64) {
-    if !s.scripts_enabled || x >= s.width || y >= s.height || session_failed(s) { return }
+/// Typed destination, deliberately no URL, file path or script payload.
+@derive(Copy, Eq)
+pub enum LinkIntent { Noop, Home, Demo, Blocked }
+
+fn nearest_link(doc: engine.dom.Document, target: engine.dom.NodeId) -> engine.dom.NodeId {
+    let node = target
+    for _ in 0u64..64u64 {
+        if node.is_none() || !engine.dom.valid(doc, node) { break }
+        if engine.dom.tag_name(doc, node) == "a" && engine.dom.get_attr(doc, node, "href").is_some() { return node }
+        node = engine.dom.parent_of(doc, node)
+    }
+    engine.dom.NodeId.none()
+}
+
+fn link_intent(doc: engine.dom.Document, link: engine.dom.NodeId) -> LinkIntent {
+    if link.is_none() || !engine.dom.valid(doc, link) { return .Noop }
+    let .Some(href) = engine.dom.get_attr(doc, link, "href") else { return .Noop }
+    let target = engine.dom.get_attr(doc, link, "target") ?? ""
+    if (target != "" && target != "_self") || engine.dom.get_attr(doc, link, "download").is_some() { return .Blocked }
+    match href {
+        "about:home" => .Home
+        "about:demo" => .Demo
+        _ => .Blocked
+    }
+}
+
+pub fn session_click(mut s: DocumentSession, x: u64, y: u64) -> LinkIntent {
+    if x >= s.width || y >= s.height || session_failed(s) { return .Noop }
     let node = hit(s.layout.root, x.to_f64(), (y + s.scroll).to_f64(), 0u64)
-    if node.is_none() { return }
-    engine.js.session_click(mut s.vm, node)
-    s.doc = engine.js.session_document(s.vm)
-    s.styles = engine.css.compute_document_styles(s.doc, s.width.to_f64(), s.height.to_f64())
-    s.layout = engine.layout.layout_document(s.doc, s.styles, s.width.to_f64(), s.height.to_f64())
-    s.scroll = std.num.min(s.scroll, session_max_scroll(s))
+    if node.is_none() { return .Noop }
+    let link = nearest_link(s.doc, node)
+    let canceled = false
+    if s.scripts_enabled {
+        canceled = engine.js.session_click(mut s.vm, node)
+        s.doc = engine.js.session_document(s.vm)
+        s.styles = engine.css.compute_document_styles(s.doc, s.width.to_f64(), s.height.to_f64())
+        s.layout = engine.layout.layout_document(s.doc, s.styles, s.width.to_f64(), s.height.to_f64())
+        s.scroll = std.num.min(s.scroll, session_max_scroll(s))
+    }
+    if canceled || session_failed(s) { return .Noop }
+    link_intent(s.doc, link)
 }
 
 pub fn session_raster(s: DocumentSession) -> gfx.raster.Image {

@@ -81,7 +81,11 @@ try:
         time.sleep(.02)
     assert int(st['Seccomp_filters'])>own_filters and st['NoNewPrivs'].strip()=='1'
     assert set(os.listdir(f'/proc/{p.pid}/fd'))=={'0','1','2'}
-    print('ok - persistent renderer installs seccomp and closes inherited descriptors before input')
+    limits=Path(f'/proc/{p.pid}/limits').read_text()
+    assert next(l[len('Max cpu time'):].split()[:2] for l in limits.splitlines() if l.startswith('Max cpu time'))==['15','15']
+    assert next(l[len('Max address space'):].split()[:2] for l in limits.splitlines() if l.startswith('Max address space'))==['536870912','536870912']
+    assert next(l[len('Max core file size'):].split()[:2] for l in limits.splitlines() if l.startswith('Max core file size'))==['0','0']
+    print('ok - persistent renderer installs seccomp, quotas and FD closure before input')
 finally:stop(p)
 # A duplicate ID and a malformed/partial command cannot be accepted after loading.
 for command in [frame(2,1,9,80,55),frame(2,2,9,800,55),frame(3,2,9,y=16385),frame(2,2,9,80,55)[:-1]]:

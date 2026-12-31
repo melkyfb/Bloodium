@@ -12,8 +12,8 @@ Scope: trusted local/loopback laboratory only. This is not a standards-conforman
 | JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
 | Network | HTTP/1.1 GET, chunked, redirects, gzip/deflate, 16 MiB body limit | TLS/PKI, HTTP/2/3, Fetch policies and streams, response deadline, cookies/cache |
-| Browser UI | Real fixed 800×600 X11/XWayland viewport; internal address field, bounded history, reload, page click and vertical wheel scroll; persistent one-document sandboxed child | Native Wayland/Windows adapters, general URL navigation, tabs, async transport, resize/reflow, keyboard input, complete hit testing |
-| Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp filter with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
+| Browser UI | Real fixed 800×600 X11/XWayland viewport; internal address field, bounded history, reload, page clicks, typed internal link navigation and vertical wheel scroll; persistent one-document sandboxed child | Native Wayland/Windows adapters, general URL navigation, tabs, async transport, resize/reflow, keyboard input, complete hit testing |
+| Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp and per-process CPU/address-space/core limits with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
 | Release | Linux headless source build, selected app tests | Windows build, CI, dependency/SBOM audit, signed distribution and updates |
 
 Direct use of `bloodium.render` retains explicit script opt-in and requires trusted, bounded input; it is not a policy-enforcing API. No external pages or real credentials until the security gates are proven. The Python integration fixture executes only against loopback and does not form part of the browser runtime.
@@ -44,3 +44,8 @@ The dedicated renderer installs a closed x86-64 Linux syscall filter with no_new
 ## Latest implementation: persistent local document sessions
 
 64 Blood unit tests and 76 integration groups (24 headless, 21 IPC, 4 sandbox, 7 raster, 3 previous GUI, 6 navigation, 7 session protocol/rendering, 4 persistent GUI), 140 aggregated checks. BLS1 isolates document state in a dedicated seccomp child. Clicks update JavaScript listeners and layout across messages, scroll keeps the same document state and clips raster allocation, and reload/navigation disposes of the prior child. A regression fix binds JavaScript closures to their originating program, including later scripts/events. The UI sends viewport coordinates only and validates correlated bounded RGBA frames. This is trusted local testing, not general web navigation or complete IPC/site security. See [session protocol](SESSION_PROTOCOL.md).
+
+
+## Latest implementation: typed link intents and kernel resource ceilings
+
+66 Blood unit tests plus 89 integration groups (24 headless, 21 IPC, 8 sandbox, 7 raster, 3 original GUI, 6 navigation, 7 persistent session, 4 persistent GUI, 2 link protocol, 4 link GUI, 3 policy-injection), 155 aggregated checks. Registered internal anchors navigate in a fresh child and participate in history, with preventDefault and scripts-disabled behavior verified. The broker rejects forged navigation intents on load/scroll. Both renderer modes now enforce address-space, CPU and core-dump limits before reading input. The actual kernel denies oversized memory mapping and prlimit; stricter inherited limits are preserved. No arbitrary web navigation or production security claim.

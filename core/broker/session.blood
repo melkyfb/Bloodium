@@ -46,6 +46,7 @@ pub fn start_session(renderer: str, epoch: u32, html: str, run_js: bool) -> Opti
     let sent = try { child.write_all(request)?; true } catch { std.sys.IoError { .. } => false }
     if !sent { child.abort(); return .None }
     let .Some(frame) = receive_frame(mut child, 1u32, epoch) else { child.abort(); return .None }
+    if frame.link != bloodium.ipc.LinkIntent.Noop { child.abort(); return .None }
     .Some(SessionStart { session: LiveSession { child: child, id: 1u32, epoch: epoch }, frame: frame })
 }
 
@@ -57,6 +58,7 @@ pub fn session_event(mut s: LiveSession, kind: u8, x: u16, y: u16) -> Option<blo
     let sent = try { s.child.write_all(request)?; true } catch { std.sys.IoError { .. } => false }
     if !sent { return .None }
     let .Some(frame) = receive_frame(mut s.child, next, s.epoch) else { return .None }
+    if kind != 2u8 && frame.link != bloodium.ipc.LinkIntent.Noop { return .None }
     s.id = next
     .Some(frame)
 }

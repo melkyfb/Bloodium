@@ -168,8 +168,8 @@ test "closures retain originating script across classic scripts and later events
     let scripts: Vec<str> = ["var n=0; var b=document.getElementById('b'); b.addEventListener('click', function(){n++; b.textContent=''+n;});", "var unrelated=42;"]
     let session = start_session(doc, scripts)
     let node = engine.dom.find_first(doc, doc.root, "button")
-    session_click(mut session, node)
-    session_click(mut session, node)
+    let _ = session_click(mut session, node)
+    let _ = session_click(mut session, node)
     assert !session_failed(session)
     assert engine.dom.text_content(session_document(session), node) == "2"
 }

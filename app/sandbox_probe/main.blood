@@ -29,6 +29,10 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
         if !denied_syscall(10i64, writable, 4096u64, 7u64) { return 11u8 }
         let unmapped = try { Probe.call(11i64, writable, 4096u64, 0u64)? == 0i64 } catch { std.os.Errno { .. } => false }
         if !unmapped { return 12u8 }
+        // A demand-free anonymous virtual mapping as large as the entire
+        // address-space ceiling cannot fit the already mapped process.
+        if Probe.mmap(0u64, 536870912u64, 0i32, 34i32, -1i32, 0i64) != 18446744073709551615u64 { return 13u8 }
+        if !denied_syscall(302i64, 0u64, 9u64, 0u64) { return 14u8 }
     }
     try { std.sys.Stdio.write_out("SANDBOX_OK\n")?; 0u8 } catch { std.sys.IoError { .. } => 9u8 }
 }

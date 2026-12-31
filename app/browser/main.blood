@@ -197,6 +197,12 @@ fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool, session_mod
                         scroll = frame.scroll
                         max_scroll = frame.max_scroll
                         status = ""
+                        match frame.link {
+                            .Home => { action = .Some(Action.Navigate(Page.Home)) }
+                            .Demo => { action = .Some(Action.Navigate(Page.Demo)) }
+                            .Blocked => { status = "Link destination blocked" }
+                            .Noop => {}
+                        }
                     } else { status = "Reload to restore renderer" }
                 }
             }

@@ -2221,10 +2221,14 @@ pub fn session_document(s: Session) -> engine.dom.Document { s.rt.doc.clone() }
 
 pub fn session_failed(s: Session) -> bool { s.rt.failed }
 
-pub fn session_click(mut s: Session, target: engine.dom.NodeId) {
-    if !s.rt.failed && engine.dom.valid(s.rt.doc, target) {
-        let _ = dispatch_event(mut s.rt, target, "click")
-    }
+/// Returns whether the default click action was canceled by the listener.
+/// The browser, not the interpreter, owns navigation and other default actions.
+pub fn session_click(mut s: Session, target: engine.dom.NodeId) -> bool {
+    if s.rt.failed || !engine.dom.valid(s.rt.doc, target) { return true }
+    let event = dispatch_event(mut s.rt, target, "click")
+    if s.rt.failed { return true }
+    if event is Value.Object { id } { return event_flag(s.rt, id, "defaultPrevented") }
+    true
 }
 
 /// Runs a list of classic script sources in order against one document and shared global scope.

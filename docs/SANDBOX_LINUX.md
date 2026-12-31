@@ -33,3 +33,22 @@ SANDBOX_PROBE="$PWD/build/sandbox-probe" RENDERER="$PWD/build/hemato-renderer" p
 - Security audit of kernel ABI declarations/filter compiler and process lifecycle; test kernels without seccomp/close_range/TSYNC and ensure fail closed. Test direct negative access from multiple threads and all process/FD inheritance paths. Add memory/CPU quotas, maximum tree/parse work and privileged-broker authorization; test renderer crash/resume, stale tokens, process teardown and per-site policy.
 - Persistent multi-document/renderer broker, typed authenticated IPC and resource authorization. Implement a separate network service; renderer cannot obtain raw network/FS rights even if compromised. Linux namespaces/Landlock defense-in-depth and Windows restricted-token/AppContainer/Job Object backend need their own tests.
 - No production web navigation, secrets, password use, or claim of Chromium-grade isolation. Independent review and other G1–G5 gates remain mandatory. Direct headless output for already trusted fixtures remains available as an engineering tool.
+
+
+## Per-process resource limits
+
+Both the one-shot and persistent renderer now lower Linux x86-64 resource
+limits before reading input and before installing the closed syscall filter:
+RLIMIT_AS ≤512 MiB of virtual address space (not a measured RSS limit),
+RLIMIT_CPU ≤15 cumulative CPU seconds (not wall time), and RLIMIT_CORE = 0.
+The renderer preserves stricter inherited soft/hard values, verifies the
+result with getrlimit, and fails closed on any setting or verification failure.
+After seccomp installation, prlimit64 is denied; the child cannot raise limits.
+These limits are per renderer process, not changes to Pop!_OS or other apps.
+The probe makes a non-touching anonymous mapping as large as the entire virtual
+ceiling and verifies failure. Tests read /proc limits before delivering HTML,
+including a stricter inherited 256 MiB/5-second setup, and verify functional
+rendering under it. Both renderer modes retain current process/time budgets.
+Resource ceilings do not establish production safety: granular DOM/script
+allocation quotas, origin isolation, cgroups/namespace review and an
+independent sandbox audit remain required.
