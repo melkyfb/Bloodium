@@ -12,7 +12,7 @@ Scope: trusted local/loopback laboratory only. This is not a standards-conforman
 | JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
 | Network | HTTP/1.1 GET, chunked, redirects, gzip/deflate, 16 MiB body limit | TLS/PKI, HTTP/2/3, Fetch policies and streams, response deadline, cookies/cache |
-| Browser UI | Real fixed 800×600 X11/XWayland viewport; exact binary RGBA transport from sandboxed child; direct system ABI with no C shim | Native Wayland/Windows adapters, live navigation, tabs, resize/reflow, scroll, input bridge |
+| Browser UI | Real fixed 800×600 X11/XWayland viewport; internal address field, bounded history, reload; exact binary RGBA from sandboxed child | Native Wayland/Windows adapters, general URL navigation, persistent sessions, tabs, resize/reflow, scroll, DOM input bridge |
 | Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp filter with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
 | Release | Linux headless source build, selected app tests | Windows build, CI, dependency/SBOM audit, signed distribution and updates |
 
@@ -34,3 +34,8 @@ The dedicated renderer installs a closed x86-64 Linux syscall filter with no_new
 ## Latest implementation: graphical laboratory preview
 
 58 Blood unit tests, 24 headless, 21 IPC, 4 sandbox, 7 raster transport and 3 live X11/XWayland checks passed (117 total aggregated checks). Linux release builds and workspace check passed. The preview displays verified RGBA pixels from the isolated renderer; test samples a pixel from the app's own live window and verifies window-manager close. The external UI package and its failed C shim were removed. This is not a production GUI. See [desktop preview](DESKTOP_PREVIEW.md).
+
+
+## Latest implementation: local navigation shell
+
+61 Blood unit tests and 65 integration groups (24 headless, 21 IPC, 4 sandbox, 7 raster, 3 previous GUI, 6 navigation), 126 aggregated checks. The address bar allows only about:home and about:demo (trusted stdin fixture). Real mouse/key integration verifies visible result, back/forward, reload, rejection of unsupported addresses and recovery from a malformed renderer frame. The shared broker validates every fresh subprocess response before history or display changes. No arbitrary file/network URLs or interactivity inside rendered HTML yet.

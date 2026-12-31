@@ -3,33 +3,11 @@
 /// Process separation is not an OS sandbox. Do not enable hostile browsing.
 namespace app.broker
 
-const DEADLINE_NS: u64 = 5000000000u64
-
 fn error(message: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(message)
     1u8
 }
 
-fn exchange(renderer: str, data: [u8], limit: u64) -> Option<Vec<u8>> needs { std.sys.Process } {
-    let cmd = std.sys.command(renderer)
-    cmd.env = .Some([])
-    cmd.timeout_ns = DEADLINE_NS
-    let options = std.sys.SpawnOptions.piped()
-    options.stderr = .Null
-    let child = try { std.sys.spawn_io(cmd, options)? } catch { std.sys.IoError { .. } => return .None }
-    let written = try { child.write_all(data)?; true } catch { std.sys.IoError { .. } => false }
-    if !written { child.abort(); return .None }
-    child.close_stdin()
-    let output = std.bytes.Bytes.new()
-    loop {
-        let n = try { child.read_stdout_within(mut output, DEADLINE_NS)? } catch { std.sys.IoError { .. } => { child.abort(); return .None } }
-        if output.len() > bloodium.ipc.HEADER_SIZE + limit { child.abort(); return .None }
-        if n == 0u64 { break }
-    }
-    let status = try { child.wait()? } catch { std.sys.IoError { .. } => return .None }
-    if !(status is std.sys.Exit.Code { code: 0u8 }) { return .None }
-    .Some(output.into_vec())
-}
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process } {
     let args = std.os.args()
@@ -51,7 +29,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process } {
     let epoch = 1u32
     let request = if raster { bloodium.ipc.raster_request(id, epoch, 800u16, 600u16, run_js, html) } else { bloodium.ipc.request(id, epoch, 800u16, 600u16, run_js, html) }
     if request.len() == 0u64 { return error("invalid request") }
-    let .Some(bytes) = exchange(renderer, request, if raster { bloodium.ipc.MAX_RASTER_BYTES } else { bloodium.ipc.MAX_RESPONSE }) else { return error("renderer failed, timed out or exceeded output budget") }
+    let .Some(bytes) = bloodium.broker.exchange(renderer, request, if raster { bloodium.ipc.MAX_RASTER_BYTES } else { bloodium.ipc.MAX_RESPONSE }) else { return error("renderer failed, timed out or exceeded output budget") }
     let .Some(frame) = bloodium.ipc.decode_response(bytes, id, epoch) else { return error("renderer protocol rejected") }
     if frame.error { return error("renderer reported a script or render error") }
     if frame.raster != raster { return error("renderer response type rejected") }

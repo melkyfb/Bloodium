@@ -43,12 +43,62 @@ extern service X11 {
     fn map(d: u64, w: u64) -> i32 = "XMapWindow"
     fn event(d: u64, @ptr mut event: [u64]) -> i32 = "XNextEvent"
     fn flush(d: u64) -> i32 = "XFlush"
+    fn foreground(d: u64, gc: u64, rgb: u64) -> i32 = "XSetForeground"
+    fn fill(d: u64, win: u64, gc: u64, x: i32, y: i32, w: u32, h: u32) -> i32 = "XFillRectangle"
+    fn text(d: u64, win: u64, gc: u64, x: i32, y: i32, @ptr bytes: [u8], count: i32) -> i32 = "XDrawString"
+    fn lookup(@ptr mut event: [u64], @ptr mut buffer: [u8], capacity: i32, mut keysym: u64, compose: u64) -> i32 = "XLookupString"
 }
 
 const WIDTH: u32 = 800u32
 const HEIGHT: u32 = 600u32
 
-fn show_pixels(pixels: [u8]) -> bool needs { X11 } {
+const CHROME_HEIGHT: u32 = 44u32
+
+fn fill_image(img: u64, pixels: [u8]) needs { X11 } {
+    for y in 0u64..HEIGHT.to_u64() {
+        for x in 0u64..WIDTH.to_u64() {
+            let n = (y * WIDTH.to_u64() + x) * 4u64
+            let rgb = (pixels[n].to_u64() << 16u64) | (pixels[n+1u64].to_u64() << 8u64) | pixels[n+2u64].to_u64()
+            let _ = X11.pixel(img, x.to_i32(), y.to_i32(), rgb)
+        }
+    }
+}
+
+fn rect(d: u64, win: u64, gc: u64, x: i32, y: i32, w: u32, h: u32, color: u64) needs { X11 } {
+    let _ = X11.foreground(d, gc, color)
+    let _ = X11.fill(d, win, gc, x, y, w, h)
+}
+
+fn label(d: u64, win: u64, gc: u64, x: i32, y: i32, value: str, color: u64) needs { X11 } {
+    let _ = X11.foreground(d, gc, color)
+    let bytes = std.bytes.of_str(value)
+    let _ = X11.text(d, win, gc, x, y, bytes, bytes.len().to_i32())
+}
+
+fn chrome(d: u64, win: u64, gc: u64, entry: str, editing: bool, status: str, nav: Navigation) needs { X11 } {
+    rect(d, win, gc, 0i32, 0i32, WIDTH, CHROME_HEIGHT, 0x152033u64)
+    rect(d, win, gc, 6i32, 6i32, 50u32, 32u32, 0x293c52u64)
+    rect(d, win, gc, 62i32, 6i32, 50u32, 32u32, 0x293c52u64)
+    rect(d, win, gc, 118i32, 6i32, 64u32, 32u32, 0x293c52u64)
+    rect(d, win, gc, 190i32, 6i32, 470u32, 32u32, if editing { 0xffffffu64 } else { 0xe4eaf2u64 })
+    rect(d, win, gc, 668i32, 6i32, 60u32, 32u32, 0x293c52u64)
+    rect(d, win, gc, 734i32, 6i32, 60u32, 32u32, 0x29667fu64)
+    label(d, win, gc, 17i32, 26i32, "Back", if nav.cursor > 0u64 { 0xffffffu64 } else { 0x8fa2b5u64 })
+    label(d, win, gc, 65i32, 26i32, "Forward", if nav.cursor + 1u64 < nav.history.len() { 0xffffffu64 } else { 0x8fa2b5u64 })
+    label(d, win, gc, 128i32, 26i32, "Reload", 0xffffffu64)
+    label(d, win, gc, 202i32, 26i32, if editing { "${entry}|" } else { entry.clone() }, 0x17243bu64)
+    if status.len() > 0u64 { label(d, win, gc, 414i32, 26i32, status, 0x9c2837u64) }
+    label(d, win, gc, 680i32, 26i32, "Home", 0xffffffu64)
+    label(d, win, gc, 746i32, 26i32, "Demo", 0xffffffu64)
+}
+
+fn redraw(d: u64, win: u64, gc: u64, img: u64, interactive: bool, nav: Navigation, entry: str, editing: bool, status: str) needs { X11 } {
+    let _ = X11.show(d, win, gc, img, 0i32, 0i32, 0i32, if interactive { CHROME_HEIGHT.to_i32() } else { 0i32 }, WIDTH, HEIGHT)
+    if interactive { chrome(d, win, gc, entry, editing, status, nav) }
+    let _ = X11.flush(d)
+}
+
+fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool) -> bool needs { X11, std.sys.Process } {
     if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) { return false }
     let d = X11.open(0u64)
     if d == 0u64 { return false }
@@ -58,14 +108,15 @@ fn show_pixels(pixels: [u8]) -> bool needs { X11 } {
     if X11.depth(d, screen) != 24i32 || visual == 0u64 { return false }
     let vi = VisualInfo { visual: 0u64, visualid: 0u64, screen: 0i32, depth: 0i32, class_value: 0i32, red: 0u64, green: 0u64, blue: 0u64, cmap_size: 0i32, bits_per_rgb: 0i32 }
     if X11.match_visual(d, screen, 24i32, 4i32, mut vi) == 0i32 || vi.visual != visual || vi.red != 0xff0000u64 || vi.green != 0xff00u64 || vi.blue != 0xffu64 { return false }
-    let win = X11.create(d, X11.root(d, screen), 0i32, 0i32, WIDTH, HEIGHT, 0u32, 0u64, 0xffffffu64)
+    let interactive = renderer.len() > 0u64
+    let win = X11.create(d, X11.root(d, screen), 0i32, 0i32, WIDTH, if interactive { HEIGHT + CHROME_HEIGHT } else { HEIGHT }, 0u32, 0u64, 0xffffffu64)
     if win == 0u64 { return false }
-    let _ = X11.title(d, win, c"HematoBrowser - Bloodium local preview")
+    let _ = if interactive { X11.title(d, win, c"HematoBrowser - Bloodium local navigation") } else { X11.title(d, win, c"HematoBrowser - Bloodium local preview") }
     let wm_protocols = X11.atom(d, c"WM_PROTOCOLS", 0i32)
     let wm_delete = X11.atom(d, c"WM_DELETE_WINDOW", 0i32)
     let atom = wm_delete
     if wm_protocols == 0u64 || wm_delete == 0u64 || X11.protocols(d, win, mut atom, 1i32) == 0i32 { return false }
-    let _ = X11.select(d, win, 0x28000i64)
+    let _ = X11.select(d, win, if interactive { 0x28005i64 } else { 0x28000i64 })
     let gc = X11.gc(d, win, 0u64, 0u64)
     if gc == 0u64 { return false }
     defer { let _ = X11.free_gc(d, gc) }
@@ -74,44 +125,109 @@ fn show_pixels(pixels: [u8]) -> bool needs { X11 } {
     let img = X11.image(d, visual, 24u32, 2i32, 0i32, data, WIDTH, HEIGHT, 32i32, (WIDTH * 4u32).to_i32())
     if img == 0u64 { X11.free(data); return false }
     defer { let _ = X11.destroy_image(img) }
-    for y in 0u64..HEIGHT.to_u64() {
-        for x in 0u64..WIDTH.to_u64() {
-            let n = (y * WIDTH.to_u64() + x) * 4u64
-            let rgb = (pixels[n].to_u64() << 16u64) | (pixels[n+1u64].to_u64() << 8u64) | pixels[n+2u64].to_u64()
-            let _ = X11.pixel(img, x.to_i32(), y.to_i32(), rgb)
-        }
-    }
+    fill_image(img, pixels)
     let _ = X11.map(d, win)
     let _ = X11.flush(d)
     // XEvent is 24 longs on the supported LP64 X11 ABI. ClientMessage
     // message_type and data.l[0] occupy longs 5 and 7.
     let event = Vec.filled(24u64, 0u64)
+    let nav = initial_navigation()
+    let entry = address(Page.Home)
+    let editing = false
+    let status = ""
+    let request_id = 1u32
     loop {
         let _ = X11.event(d, mut event.items.slice_mut(0u64, 24u64))
         let kind = event[0] & 0xffffffffu64
         if kind == 12u64 {
-            let _ = X11.show(d, win, gc, img, 0i32, 0i32, 0i32, 0i32, WIDTH, HEIGHT)
-            let _ = X11.flush(d)
+            redraw(d, win, gc, img, interactive, nav, entry, editing, status)
         }
         if kind == 33u64 && event[4] == win && event[5] == wm_protocols && (event[6] & 0xffffffffu64) == 32u64 && event[7] == wm_delete {
             let _ = X11.destroy(d, win)
             break
         }
         if kind == 17u64 { break }
+        if !interactive || event[4] != win { continue }
+        let action: Option<Action> = .None
+        if kind == 4u64 && (event[10] >> 32u64) == 1u64 {
+            let x = event[8] & 0xffffffffu64
+            let y = event[8] >> 32u64
+            if y < CHROME_HEIGHT.to_u64() {
+                status = ""
+                if x >= 190u64 && x < 660u64 {
+                    editing = true
+                    entry = ""
+                } else {
+                    editing = false
+                    entry = address(current_page(nav))
+                    if x < 58u64 { action = .Some(Action.Back) }
+                    else if x < 115u64 { action = .Some(Action.Forward) }
+                    else if x < 185u64 { action = .Some(Action.Reload) }
+                    else if x >= 668u64 && x < 732u64 { action = .Some(Action.Navigate(Page.Home)) }
+                    else if x >= 734u64 && x < 800u64 { action = .Some(Action.Navigate(Page.Demo)) }
+                }
+            } else {
+                editing = false
+                entry = address(current_page(nav))
+            }
+        }
+        if kind == 2u64 && editing {
+            let buf = Vec.filled(16u64, 0u8)
+            let keysym = 0u64
+            let n = X11.lookup(mut event.items.slice_mut(0u64, 24u64), mut buf.items.slice_mut(0u64, 16u64), 16i32, mut keysym, 0u64)
+            if keysym == 0xff0du64 {
+                editing = false
+                if resolve_address(entry) is .Some(page) { action = .Some(Action.Navigate(page)) }
+                else { status = "Unknown local address"; entry = address(current_page(nav)) }
+            } else if keysym == 0xff1bu64 {
+                editing = false
+                entry = address(current_page(nav))
+            } else if keysym == 0xff08u64 {
+                if entry.len() > 0u64 { entry = entry[0u64..entry.len()-1u64].clone() }
+            } else if n == 1i32 && buf[0] >= 32u8 && buf[0] <= 126u8 && entry.len() < 32u64 {
+                if (try std.text.from_utf8_slice(buf[0u64..1u64])) is .Ok(ch) { entry.push(ch) }
+            }
+        }
+        if action is .Some(a) {
+            if target(nav, a) is .Some(page) {
+                if request_id == 0xffffffffu32 { status = "Session request limit" }
+                else {
+                    request_id += 1u32
+                    if bloodium.broker.render_rgba(renderer, request_id, request_id, page_html(page, demo), run_js && page is .Demo) is .Some(frame) {
+                        fill_image(img, frame)
+                        commit_navigation(mut nav, a)
+                        status = ""
+                    } else { status = "Renderer failed" }
+                }
+            }
+            entry = address(current_page(nav))
+            editing = false
+        }
+        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, img, interactive, nav, entry, editing, status) }
+
     }
     true
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process } {
     let args = std.os.args()
+    if args.len() >= 2u64 && args.len() <= 3u64 && args[0] == "--trusted-local-ui" {
+        let renderer = args[1].clone()
+        let run_js = args.len() == 3u64 && args[2] == "--script"
+        if !renderer.starts_with("/") || (args.len() == 3u64 && !run_js) { return 1u8 }
+        let input = try { std.sys.Stdio.read_all_bytes(bloodium.ipc.MAX_REQUEST)? } catch { std.sys.IoError { .. } => return 2u8 }
+        let demo = try { input.to_str()? } catch { std.Malformed { .. } => return 2u8 }
+        let .Some(pixels) = bloodium.broker.render_rgba(renderer, 1u32, 1u32, page_html(Page.Home, demo), false) else { return 4u8 }
+        return if provide { X11 } { show_pixels(pixels, renderer, demo, run_js) } { 0u8 } else { 3u8 }
+    }
     if args.len() != 1u64 || args[0] != "--trusted-local-rgba" {
-        std.sys.Stdio.eprintln("usage: hemato-browser --trusted-local-rgba < validated-800x600.rgba")
+        std.sys.Stdio.eprintln("usage: hemato-browser --trusted-local-ui /absolute/renderer [--script] < demo.html OR --trusted-local-rgba < pixels.rgba")
         return 1u8
     }
     let size = bloodium.ipc.MAX_RASTER_BYTES
     let data = try { std.sys.Stdio.read_all_bytes(size)? } catch { std.sys.IoError { .. } => return 2u8 }
     if data.len() != size { return 2u8 }
-    if provide { X11 } { show_pixels(data.view_of()) } { 0u8 } else {
+    if provide { X11 } { show_pixels(data.view_of(), "", "", false) } { 0u8 } else {
         std.sys.Stdio.eprintln("Could not open supported x86-64 X11/XWayland visual.")
         3u8
     }

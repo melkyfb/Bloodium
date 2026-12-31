@@ -29,7 +29,7 @@ Resource acquisition, files, and current HTTP/1.1 remain outside Bloodium.
 | Skia / compositor | CPU raster then validated display lists and GPU compositor | CPU bitmap font, RGBA and PNG |
 | Mojo / content | Versioned typed IPC and broker-owned renderer lifecycle | One-shot typed text/RGBA IPC; no persistent authenticated channel |
 | Network Service | Separate process with Fetch, DNS, HTTP, TLS/PKI | Basic synchronous HTTP/1.1 GET in host |
-| Browser shell | HematoBrowser (Linux/Windows) | Linux X11/XWayland fixed viewport; no live navigation |
+| Browser shell | HematoBrowser (Linux/Windows) | Linux X11/XWayland fixed viewport; two registered local pages, address bar, history/reload; no general URL navigation |
 
 The first [one-shot broker/renderer protocol](IPC_V1.md) has now been implemented, verified in the laboratory. It is supplemented by the preliminary [Linux renderer seccomp filter](SANDBOX_LINUX.md), not a complete audited sandbox or persistent service layer. The next milestone is not feature parity: split navigation coordination from rendering, add a deny-by-default renderer process with bounded IPC and authenticated document epochs, and implement Blood platform adapters in Linux/Windows. Require tests proving a hostile renderer cannot access files or network, malformed IPC is rejected, and a crash leaves the shell alive. Then connect CPU surface, address bar, tabs and local navigation. Only after those gates extend HTML/CSS, script & event-loop semantics, external resources, Wasm, and TLS. Continue reference-driven standards tests and fuzzing; defer JIT, GPU, HTTP/3 and advanced APIs. Never port a C shim as a shortcut; fix missing Blood capabilities upstream or in the fork.
 
