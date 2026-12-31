@@ -25,7 +25,7 @@ closed; no unsafe fallback. Only use trusted fixtures, with scripts opt-in.
 ## Implementation
 X11 window creation, close protocol, expose redraw and RGB rendering are direct
 Blood FFI. The original UI spike and its external Blood dependencies were
-removed from the workspace lock. The trusted chrome now has mouse-operated Home, Demo, Back, Forward and Reload, plus an ASCII address field (click to edit, Backspace, Enter, Escape). Only about:home and about:demo are accepted. The demo document is supplied via stdin at launch; no file or network URL is resolved, including from page content. A new renderer process is spawned on each navigation/reload with incrementing request ID and epoch. History is bounded at 64 entries, changes only after validation, and never records failed navigation. Malformed replies retain the prior frame. Renderer execution is synchronous with the existing bounded broker deadline; UI can pause during a request. Page clicks, DOM keyboard events, scroll, link navigation and resize/reflow are still unsupported. It is not a screenshot
+removed from the workspace lock. The trusted chrome now has mouse-operated Home, Demo, Back, Forward and Reload, plus an ASCII address field (click to edit, Backspace, Enter, Escape). Only about:home and about:demo are accepted. The demo document is supplied via stdin at launch; no file or network URL is resolved, including from page content. A new renderer process is spawned on each navigation/reload with incrementing request ID and epoch. History is bounded at 64 entries, changes only after validation, and never records failed navigation. Malformed replies retain the prior frame. Renderer execution is synchronous with the existing bounded broker deadline; UI can pause during a request. This describes the original one-shot navigation mode. The newer --trusted-session-ui mode uses a separate persistent child per document and supports clicks on represented layout boxes and vertical wheel scrolling. DOM keyboard events, arbitrary link navigation and resize/reflow are still unsupported. See [session protocol](SESSION_PROTOCOL.md). It is not a screenshot
 viewer for a file: each invocation receives a newly rendered frame directly
 through the sandboxed child and broker. Closing the window does not affect
 other applications.
@@ -46,7 +46,7 @@ tall HTML fixture clips to the requested viewport and preserves CSS color.
 The navigation test drives the app's own window with synthetic mouse/key events, samples rendered page colors, checks back/forward, address allowlisting, reload, sequential correlation and corruption recovery.
 
 ## Next
-Add an asynchronous, long-lived navigation/session broker, authenticated document IDs, resource
+Add asynchronous navigation/session transport, event coalescing, and full resource quotas, authenticated document IDs, resource
 quotas, viewport resize and scroll, then input events and repaint. Implement
 native Wayland and Win32 adapters in Blood without project C shims; preserve
 the renderer's denied display access. Real remote browsing remains gated on

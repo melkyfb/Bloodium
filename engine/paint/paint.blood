@@ -41,7 +41,7 @@ pub fn paint_layout(doc: engine.dom.Document, cs: engine.css.ComputedStyles, res
     if h_u > MAX_CANVAS_HEIGHT { h_u = MAX_CANVAS_HEIGHT }
     let w_u = if res.width < 1.0 { 1u64 } else { res.width.to_u64() }
     let img = gfx.raster.Image.new(w_u, h_u, bg)
-    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64)
+    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64, 0.0)
     img
 }
 
@@ -51,11 +51,20 @@ pub fn paint_viewport(doc: engine.dom.Document, cs: engine.css.ComputedStyles, r
     let (bg, propagated_index) = canvas_background(doc, cs)
     let width = if res.width < 1.0 { 1u64 } else { res.width.to_u64() }
     let img = gfx.raster.Image.new(width, height, bg)
-    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64)
+    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64, 0.0)
     img
 }
 
-fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64) {
+/// Paint at an already clamped vertical document offset without allocating a full page.
+pub fn paint_scrolled_viewport(doc: engine.dom.Document, cs: engine.css.ComputedStyles, res: engine.layout.LayoutResult, height: u64, scroll_y: u64) -> gfx.raster.Image {
+    let (bg, propagated_index) = canvas_background(doc, cs)
+    let width = if res.width < 1.0 { 1u64 } else { res.width.to_u64() }
+    let img = gfx.raster.Image.new(width, height, bg)
+    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64, scroll_y.to_f64())
+    img
+}
+
+fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64, scroll: f64) {
     if depth > 256u64 { return }
     let s = b.style
     if s.display is engine.css.Display.None { return }
@@ -63,35 +72,35 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
         let opacity_visible = s.opacity > 0.0
         if opacity_visible {
             if engine.css.color_alpha(s.background_color) > 0u8 && b.node.index != propagated_index {
-                gfx.raster.fill_rect(mut img, b.x, b.y, b.w, b.h, s.background_color)
+                gfx.raster.fill_rect(mut img, b.x, b.y - scroll, b.w, b.h, s.background_color)
             }
             if s.border_top_width > 0.0 {
-                gfx.raster.fill_rect(mut img, b.x, b.y, b.w, s.border_top_width, s.border_top_color)
+                gfx.raster.fill_rect(mut img, b.x, b.y - scroll, b.w, s.border_top_width, s.border_top_color)
             }
             if s.border_bottom_width > 0.0 {
-                gfx.raster.fill_rect(mut img, b.x, b.y + b.h - s.border_bottom_width, b.w, s.border_bottom_width, s.border_bottom_color)
+                gfx.raster.fill_rect(mut img, b.x, b.y - scroll + b.h - s.border_bottom_width, b.w, s.border_bottom_width, s.border_bottom_color)
             }
             if s.border_left_width > 0.0 {
-                gfx.raster.fill_rect(mut img, b.x, b.y, s.border_left_width, b.h, s.border_left_color)
+                gfx.raster.fill_rect(mut img, b.x, b.y - scroll, s.border_left_width, b.h, s.border_left_color)
             }
             if s.border_right_width > 0.0 {
-                gfx.raster.fill_rect(mut img, b.x + b.w - s.border_right_width, b.y, s.border_right_width, b.h, s.border_right_color)
+                gfx.raster.fill_rect(mut img, b.x + b.w - s.border_right_width, b.y - scroll, s.border_right_width, b.h, s.border_right_color)
             }
             for run in b.text {
                 let scale = engine.css.font_scale(run.font_size)
-                let _ = gfx.raster.draw_text(mut img, run.x, run.y, run.text.clone(), run.color, scale, run.bold)
+                let _ = gfx.raster.draw_text(mut img, run.x, run.y - scroll, run.text.clone(), run.color, scale, run.bold)
                 let gh = 16.0 * scale.to_f64()
                 if run.underline {
-                    gfx.raster.fill_rect(mut img, run.x, run.y + gh - 1.0 * scale.to_f64(), run.w, 1.0 * scale.to_f64(), run.color)
+                    gfx.raster.fill_rect(mut img, run.x, run.y - scroll + gh - 1.0 * scale.to_f64(), run.w, 1.0 * scale.to_f64(), run.color)
                 }
                 if run.line_through {
-                    gfx.raster.fill_rect(mut img, run.x, run.y + gh * 0.55, run.w, 1.0 * scale.to_f64(), run.color)
+                    gfx.raster.fill_rect(mut img, run.x, run.y - scroll + gh * 0.55, run.w, 1.0 * scale.to_f64(), run.color)
                 }
             }
         }
     }
     for c in b.children {
-        paint_box(mut img, doc, cs, c, propagated_index, depth + 1u64)
+        paint_box(mut img, doc, cs, c, propagated_index, depth + 1u64, scroll)
     }
 }
 

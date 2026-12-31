@@ -25,6 +25,14 @@ try:
         if p.poll() is not None: raise AssertionError(p.stderr.read())
         time.sleep(.1)
     assert wid is not None
+    # XMapWindow is asynchronous; a mapped window ID may be listed before the
+    # compositor has made it viewable. Wait before sampling its own drawable.
+    for _ in range(40):
+        info=subprocess.check_output(['xwininfo','-id',hex(wid)],text=True)
+        if 'Map State: IsViewable' in info:break
+        time.sleep(.1)
+    assert 'Map State: IsViewable' in info
+    time.sleep(.2)
     # Read only our own window pixel; X11 screenshot of this surface only.
     x=C.CDLL('libX11.so.6')
     x.XOpenDisplay.restype=C.c_void_p

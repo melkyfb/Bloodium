@@ -45,6 +45,7 @@ struct JsArray {
 }
 
 struct JsFuncVal {
+    program: u64
     fidx: u64
     env: u64
 }
@@ -68,7 +69,8 @@ enum Flow {
 }
 
 struct Runtime {
-    program: Program
+    programs: Vec<Program>
+    program: u64
     envs: Vec<Env>
     cur: u64
     objects: Vec<JsObj>
@@ -331,7 +333,7 @@ fn set_var(mut rt: Runtime, name: str, val: Value) {
 }
 
 fn declare_func(mut rt: Runtime, name: str, fidx: u64) {
-    rt.funcs.push(JsFuncVal { fidx: fidx, env: rt.cur })
+    rt.funcs.push(JsFuncVal { program: rt.program, fidx: fidx, env: rt.cur })
     let id = rt.funcs.len() - 1u64
     declare_var(mut rt, name, Value.Func { id: id })
 }
@@ -356,7 +358,7 @@ fn init_globals(mut rt: Runtime) {
 
 fn hoist_block(mut rt: Runtime, body: Vec<u64>) {
     for sid in body {
-        let sk = rt.program.stmts[sid].kind.clone()
+        let sk = rt.programs[rt.program].stmts[sid].kind.clone()
         match sk {
             StmtKind.FuncDecl { name, fidx } => declare_func(mut rt, name.clone(), fidx),
             _ => (),
@@ -371,7 +373,7 @@ fn exec_stmt(mut rt: Runtime, id: u64) -> Flow {
         fail_rt(mut rt, "script exceeded step limit")
         return Flow.Normal
     }
-    let kind = rt.program.stmts[id].kind.clone()
+    let kind = rt.programs[rt.program].stmts[id].kind.clone()
     match kind {
         StmtKind.Expr { e } => {
             let _ = eval_expr(mut rt, e)
@@ -460,7 +462,7 @@ fn eval_expr(mut rt: Runtime, e: u64) -> Value {
         fail_rt(mut rt, "script exceeded step limit")
         return Value.Undefined
     }
-    let kind = rt.program.exprs[e].kind.clone()
+    let kind = rt.programs[rt.program].exprs[e].kind.clone()
     match kind {
         ExprKind.Num { v } => Value.Num { v: v },
         ExprKind.Str { v } => Value.Str { v: v.clone() },
@@ -507,7 +509,7 @@ fn eval_expr(mut rt: Runtime, e: u64) -> Value {
             new_array(mut rt, vals)
         }
         ExprKind.FuncExpr { fidx } => {
-            rt.funcs.push(JsFuncVal { fidx: fidx, env: rt.cur })
+            rt.funcs.push(JsFuncVal { program: rt.program, fidx: fidx, env: rt.cur })
             Value.Func { id: rt.funcs.len() - 1u64 }
         }
         ExprKind.Ternary { cond, a, b } => {
@@ -537,7 +539,7 @@ fn eval_binary(mut rt: Runtime, op: BinOp, l: u64, r: u64) -> Value {
 
 fn eval_unary(mut rt: Runtime, op: UnOp, inner: u64) -> Value {
     if op is UnOp.TypeOf {
-        let ik = rt.program.exprs[inner].kind.clone()
+        let ik = rt.programs[rt.program].exprs[inner].kind.clone()
         if ik is ExprKind.Ident { name } {
             let found = lookup_var(rt, name.clone())
             if found is .None { return v_str("undefined") }
@@ -561,7 +563,7 @@ fn eval_unary(mut rt: Runtime, op: UnOp, inner: u64) -> Value {
 }
 
 fn read_target(mut rt: Runtime, target: u64) -> Value {
-    let tk = rt.program.exprs[target].kind.clone()
+    let tk = rt.programs[rt.program].exprs[target].kind.clone()
     match tk {
         ExprKind.Ident { name } => {
             let found = lookup_var(rt, name.clone())
@@ -584,7 +586,7 @@ fn read_target(mut rt: Runtime, target: u64) -> Value {
 }
 
 fn assign_target(mut rt: Runtime, target: u64, val: Value) {
-    let tk = rt.program.exprs[target].kind.clone()
+    let tk = rt.programs[rt.program].exprs[target].kind.clone()
     match tk {
         ExprKind.Ident { name } => set_var(mut rt, name.clone(), val),
         ExprKind.Member { obj, name } => {
@@ -665,7 +667,7 @@ fn eval_args(mut rt: Runtime, ids: Vec<u64>) -> Vec<Value> {
 }
 
 fn eval_call(mut rt: Runtime, callee: u64, arg_ids: Vec<u64>) -> Value {
-    let ck = rt.program.exprs[callee].kind.clone()
+    let ck = rt.programs[rt.program].exprs[callee].kind.clone()
     match ck {
         ExprKind.Ident { name } => {
             let found = lookup_var(rt, name.clone())
@@ -710,9 +712,13 @@ fn call_func(mut rt: Runtime, id: u64, args: Vec<Value>, this_val: Value) -> Val
         fail_rt(mut rt, "RangeError: maximum call stack size exceeded")
         return Value.Undefined
     }
+    if id >= rt.funcs.len() { fail_rt(mut rt, "Invalid function handle"); return Value.Undefined }
     let f = rt.funcs[id].clone()
-    let params = rt.program.funcs[f.fidx].params.clone()
-    let body = rt.program.funcs[f.fidx].body
+    if f.program >= rt.programs.len() || f.fidx >= rt.programs[f.program].funcs.len() { fail_rt(mut rt, "Invalid function program"); return Value.Undefined }
+    let old_program = rt.program
+    rt.program = f.program
+    let params = rt.programs[rt.program].funcs[f.fidx].params.clone()
+    let body = rt.programs[rt.program].funcs[f.fidx].body
     let saved_cur = rt.cur
     let new_env = push_env(mut rt, Option.Some(f.env))
     rt.cur = new_env
@@ -729,6 +735,7 @@ fn call_func(mut rt: Runtime, id: u64, args: Vec<Value>, this_val: Value) -> Val
     let flow = exec_stmt(mut rt, body)
     rt.cur = saved_cur
     rt.depth = rt.depth - 1u64
+    rt.program = old_program
     if flow is Flow.Return { value } { return value }
     Value.Undefined
 }
@@ -2077,16 +2084,18 @@ fn run_inline_handler(mut rt: Runtime, code: str, node: engine.dom.NodeId, evt_i
         fail_rt(mut rt, "SyntaxError in inline event handler: ${parsed.error}")
         return
     }
-    let old = rt.program.clone()
+    let old = rt.program
     let saved_cur = rt.cur
-    rt.program = parsed
+    if rt.programs.len() >= 512u64 { fail_rt(mut rt, "Script program budget exceeded"); return }
+    rt.programs.push(parsed)
+    rt.program = rt.programs.len() - 1u64
     let env_id = push_env(mut rt, Option.Some(0u64))
     rt.cur = env_id
     let this_val = wrap_node(mut rt, node)
     rt.envs[env_id].vars.insert("this".clone(), this_val)
     rt.envs[env_id].vars.insert("event".clone(), Value.Object { id: evt_id })
-    hoist_block(mut rt, rt.program.top.clone())
-    for sid in rt.program.top.clone() {
+    hoist_block(mut rt, rt.programs[rt.program].top.clone())
+    for sid in rt.programs[rt.program].top.clone() {
         if rt.failed { break }
         let f = exec_stmt(mut rt, sid)
         if f is Flow.Return { value } {
@@ -2149,12 +2158,14 @@ fn dispatch_event(mut rt: Runtime, target: engine.dom.NodeId, evt_name: str) -> 
 // ---------------------------------------------------------------------------
 
 fn execute_program(mut rt: Runtime, prog: Program) {
-    let old = rt.program.clone()
-    rt.program = prog.clone()
+    let old = rt.program
+    if rt.programs.len() >= 512u64 { fail_rt(mut rt, "Script program budget exceeded"); return }
+    rt.programs.push(prog.clone())
+    rt.program = rt.programs.len() - 1u64
     let saved_cur = rt.cur
     rt.cur = 0u64
-    hoist_block(mut rt, rt.program.top.clone())
-    for sid in rt.program.top.clone() {
+    hoist_block(mut rt, rt.programs[rt.program].top.clone())
+    for sid in rt.programs[rt.program].top.clone() {
         if rt.failed { break }
         let _ = exec_stmt(mut rt, sid)
     }
@@ -2165,7 +2176,8 @@ fn execute_program(mut rt: Runtime, prog: Program) {
 fn init_runtime(doc: engine.dom.Document) -> Runtime {
     let empty: Map<str, Value> = Map.new()
     let rt = Runtime {
-        program: parse_program("")
+        programs: [parse_program("")]
+        program: 0u64
         envs: []
         cur: 0u64
         objects: []
@@ -2184,6 +2196,35 @@ fn init_runtime(doc: engine.dom.Document) -> Runtime {
     rt.envs.push(Env { vars: empty, parent: Option.None })
     init_globals(mut rt)
     rt
+}
+
+/// Owned interpreter state, confined to one trusted local renderer document.
+pub struct Session {
+    rt: Runtime
+}
+
+pub fn start_session(doc: engine.dom.Document, scripts: Vec<str>) -> Session {
+    let rt = init_runtime(doc)
+    for src in scripts {
+        if rt.failed { break }
+        let parsed = parse_program(src.clone())
+        if parsed.failed {
+            fail_rt(mut rt, "SyntaxError: ${parsed.error}")
+            break
+        }
+        execute_program(mut rt, parsed)
+    }
+    Session { rt: rt }
+}
+
+pub fn session_document(s: Session) -> engine.dom.Document { s.rt.doc.clone() }
+
+pub fn session_failed(s: Session) -> bool { s.rt.failed }
+
+pub fn session_click(mut s: Session, target: engine.dom.NodeId) {
+    if !s.rt.failed && engine.dom.valid(s.rt.doc, target) {
+        let _ = dispatch_event(mut s.rt, target, "click")
+    }
 }
 
 /// Runs a list of classic script sources in order against one document and shared global scope.

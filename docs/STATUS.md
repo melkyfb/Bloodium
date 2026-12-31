@@ -12,7 +12,7 @@ Scope: trusted local/loopback laboratory only. This is not a standards-conforman
 | JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
 | Network | HTTP/1.1 GET, chunked, redirects, gzip/deflate, 16 MiB body limit | TLS/PKI, HTTP/2/3, Fetch policies and streams, response deadline, cookies/cache |
-| Browser UI | Real fixed 800×600 X11/XWayland viewport; internal address field, bounded history, reload; exact binary RGBA from sandboxed child | Native Wayland/Windows adapters, general URL navigation, persistent sessions, tabs, resize/reflow, scroll, DOM input bridge |
+| Browser UI | Real fixed 800×600 X11/XWayland viewport; internal address field, bounded history, reload, page click and vertical wheel scroll; persistent one-document sandboxed child | Native Wayland/Windows adapters, general URL navigation, tabs, async transport, resize/reflow, keyboard input, complete hit testing |
 | Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp filter with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
 | Release | Linux headless source build, selected app tests | Windows build, CI, dependency/SBOM audit, signed distribution and updates |
 
@@ -39,3 +39,8 @@ The dedicated renderer installs a closed x86-64 Linux syscall filter with no_new
 ## Latest implementation: local navigation shell
 
 61 Blood unit tests and 65 integration groups (24 headless, 21 IPC, 4 sandbox, 7 raster, 3 previous GUI, 6 navigation), 126 aggregated checks. The address bar allows only about:home and about:demo (trusted stdin fixture). Real mouse/key integration verifies visible result, back/forward, reload, rejection of unsupported addresses and recovery from a malformed renderer frame. The shared broker validates every fresh subprocess response before history or display changes. No arbitrary file/network URLs or interactivity inside rendered HTML yet.
+
+
+## Latest implementation: persistent local document sessions
+
+64 Blood unit tests and 76 integration groups (24 headless, 21 IPC, 4 sandbox, 7 raster, 3 previous GUI, 6 navigation, 7 session protocol/rendering, 4 persistent GUI), 140 aggregated checks. BLS1 isolates document state in a dedicated seccomp child. Clicks update JavaScript listeners and layout across messages, scroll keeps the same document state and clips raster allocation, and reload/navigation disposes of the prior child. A regression fix binds JavaScript closures to their originating program, including later scripts/events. The UI sends viewport coordinates only and validates correlated bounded RGBA frames. This is trusted local testing, not general web navigation or complete IPC/site security. See [session protocol](SESSION_PROTOCOL.md).

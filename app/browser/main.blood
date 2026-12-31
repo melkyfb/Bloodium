@@ -98,7 +98,26 @@ fn redraw(d: u64, win: u64, gc: u64, img: u64, interactive: bool, nav: Navigatio
     let _ = X11.flush(d)
 }
 
-fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool) -> bool needs { X11, std.sys.Process } {
+fn drop_live(move live: Option<bloodium.broker.LiveSession>) needs { std.sys.Process } {
+    if move live is .Some(conn) { bloodium.broker.close_session(move conn) }
+}
+
+fn close_live(mut live: Option<bloodium.broker.LiveSession>) needs { std.sys.Process } {
+    if std.mem.replace(mut live, .None) is .Some(conn) { bloodium.broker.close_session(move conn) }
+}
+
+fn send_page_event(mut live: Option<bloodium.broker.LiveSession>, kind: u8, x: u16, y: u16) -> Option<bloodium.ipc.SessionFrame> needs { std.sys.Process, std.sys.Clock } {
+    let .Some(conn) = std.mem.replace(mut live, .None) else { return .None }
+    let reply = bloodium.broker.session_event(mut conn, kind, x, y)
+    if reply is .None {
+        bloodium.broker.close_session(move conn)
+        return .None
+    }
+    if std.mem.replace(mut live, .Some(move conn)) is .Some(old) { bloodium.broker.close_session(move old) }
+    reply
+}
+
+fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16) -> bool needs { X11, std.sys.Process, std.sys.Clock } {
     if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) { return false }
     let d = X11.open(0u64)
     if d == 0u64 { return false }
@@ -136,6 +155,8 @@ fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool) -> bool nee
     let editing = false
     let status = ""
     let request_id = 1u32
+    let scroll = 0u16
+    let max_scroll = initial_max
     loop {
         let _ = X11.event(d, mut event.items.slice_mut(0u64, 24u64))
         let kind = event[0] & 0xffffffffu64
@@ -149,7 +170,8 @@ fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool) -> bool nee
         if kind == 17u64 { break }
         if !interactive || event[4] != win { continue }
         let action: Option<Action> = .None
-        if kind == 4u64 && (event[10] >> 32u64) == 1u64 {
+        let button = event[10] >> 32u64
+        if kind == 4u64 && button == 1u64 {
             let x = event[8] & 0xffffffffu64
             let y = event[8] >> 32u64
             if y < CHROME_HEIGHT.to_u64() {
@@ -169,6 +191,29 @@ fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool) -> bool nee
             } else {
                 editing = false
                 entry = address(current_page(nav))
+                if session_mode && x < WIDTH.to_u64() && y < CHROME_HEIGHT.to_u64() + HEIGHT.to_u64() {
+                    if send_page_event(mut live, 2u8, x.to_u16(), (y - CHROME_HEIGHT.to_u64()).to_u16()) is .Some(frame) {
+                        fill_image(img, frame.pixels)
+                        scroll = frame.scroll
+                        max_scroll = frame.max_scroll
+                        status = ""
+                    } else { status = "Reload to restore renderer" }
+                }
+            }
+        }
+        if kind == 4u64 && session_mode && (button == 4u64 || button == 5u64) {
+            let x = event[8] & 0xffffffffu64
+            let y = event[8] >> 32u64
+            if x < WIDTH.to_u64() && y >= CHROME_HEIGHT.to_u64() && y < CHROME_HEIGHT.to_u64() + HEIGHT.to_u64() {
+                let next = if button == 4u64 { if scroll > 120u16 { scroll - 120u16 } else { 0u16 } } else { std.num.min(scroll.to_u64() + 120u64, max_scroll.to_u64()).to_u16() }
+                if next != scroll {
+                    if send_page_event(mut live, 3u8, 0u16, next) is .Some(frame) {
+                        fill_image(img, frame.pixels)
+                        scroll = frame.scroll
+                        max_scroll = frame.max_scroll
+                        status = ""
+                    } else { status = "Reload to restore renderer" }
+                }
             }
         }
         if kind == 2u64 && editing {
@@ -193,7 +238,19 @@ fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool) -> bool nee
                 if request_id == 0xffffffffu32 { status = "Session request limit" }
                 else {
                     request_id += 1u32
-                    if bloodium.broker.render_rgba(renderer, request_id, request_id, page_html(page, demo), run_js && page is .Demo) is .Some(frame) {
+                    if session_mode {
+                        let started = bloodium.broker.start_session(renderer, request_id, page_html(page, demo), run_js && page is .Demo)
+                        if move started is .Some(start) {
+                            let bloodium.broker.SessionStart { session, frame } = move start
+                            close_live(mut live)
+                            if std.mem.replace(mut live, .Some(move session)) is .Some(old) { bloodium.broker.close_session(move old) }
+                            fill_image(img, frame.pixels)
+                            scroll = frame.scroll
+                            max_scroll = frame.max_scroll
+                            commit_navigation(mut nav, a)
+                            status = ""
+                        } else { status = "Renderer failed" }
+                    } else if bloodium.broker.render_rgba(renderer, request_id, request_id, page_html(page, demo), run_js && page is .Demo) is .Some(frame) {
                         fill_image(img, frame)
                         commit_navigation(mut nav, a)
                         status = ""
@@ -209,25 +266,44 @@ fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool) -> bool nee
     true
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock } {
     let args = std.os.args()
-    if args.len() >= 2u64 && args.len() <= 3u64 && args[0] == "--trusted-local-ui" {
+    if args.len() >= 2u64 && args.len() <= 3u64 && (args[0] == "--trusted-local-ui" || args[0] == "--trusted-session-ui") {
+        let session_mode = args[0] == "--trusted-session-ui"
         let renderer = args[1].clone()
         let run_js = args.len() == 3u64 && args[2] == "--script"
         if !renderer.starts_with("/") || (args.len() == 3u64 && !run_js) { return 1u8 }
         let input = try { std.sys.Stdio.read_all_bytes(bloodium.ipc.MAX_REQUEST)? } catch { std.sys.IoError { .. } => return 2u8 }
         let demo = try { input.to_str()? } catch { std.Malformed { .. } => return 2u8 }
+        if session_mode && demo.len() > bloodium.broker.MAX_INTERACTIVE_HTML {
+            std.sys.Stdio.eprintln("Interactive trusted fixture exceeds 4072 bytes")
+            return 2u8
+        }
+        if session_mode {
+            let .Some(start) = bloodium.broker.start_session(renderer, 1u32, page_html(Page.Home, demo), false) else { return 4u8 }
+            let bloodium.broker.SessionStart { session, frame } = move start
+            let live: Option<bloodium.broker.LiveSession> = .Some(move session)
+            let ok = provide { X11 } { show_pixels(frame.pixels, renderer, demo, run_js, true, mut live, frame.max_scroll) }
+            drop_live(move live)
+            return if ok { 0u8 } else { 3u8 }
+        }
         let .Some(pixels) = bloodium.broker.render_rgba(renderer, 1u32, 1u32, page_html(Page.Home, demo), false) else { return 4u8 }
-        return if provide { X11 } { show_pixels(pixels, renderer, demo, run_js) } { 0u8 } else { 3u8 }
+        let live: Option<bloodium.broker.LiveSession> = .None
+        let ok = provide { X11 } { show_pixels(pixels, renderer, demo, run_js, false, mut live, 0u16) }
+        drop_live(move live)
+        return if ok { 0u8 } else { 3u8 }
     }
     if args.len() != 1u64 || args[0] != "--trusted-local-rgba" {
-        std.sys.Stdio.eprintln("usage: hemato-browser --trusted-local-ui /absolute/renderer [--script] < demo.html OR --trusted-local-rgba < pixels.rgba")
+        std.sys.Stdio.eprintln("usage: hemato-browser --trusted-session-ui /absolute/session-renderer OR --trusted-local-ui /absolute/renderer [--script] < demo.html OR --trusted-local-rgba < pixels.rgba")
         return 1u8
     }
     let size = bloodium.ipc.MAX_RASTER_BYTES
     let data = try { std.sys.Stdio.read_all_bytes(size)? } catch { std.sys.IoError { .. } => return 2u8 }
     if data.len() != size { return 2u8 }
-    if provide { X11 } { show_pixels(data.view_of(), "", "", false) } { 0u8 } else {
+    let live: Option<bloodium.broker.LiveSession> = .None
+    let ok = provide { X11 } { show_pixels(data.view_of(), "", "", false, false, mut live, 0u16) }
+    drop_live(move live)
+    if ok { 0u8 } else {
         std.sys.Stdio.eprintln("Could not open supported x86-64 X11/XWayland visual.")
         3u8
     }

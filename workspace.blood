@@ -15,6 +15,7 @@ Workspace {
         "core/sandbox",
         "app/sandbox_probe",
         "app/renderer",
+        "app/session_renderer",
         "app/broker",
         "app/headless",
         "app/browser",

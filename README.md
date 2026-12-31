@@ -2,7 +2,7 @@
 
 HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reusable web engine and, eventually, its standalone browser platform. Both live in this monorepo; they are not Chromium forks and do not embed Chromium, Blink, V8 or WebKit. Chromium's architecture is a reference, while web standards and reproducible conformance suites define behavior.
 
-**Status: pre-alpha laboratory software.** Only trusted local fixtures and loopback HTTP are supported for laboratory testing. No HTTPS, site isolation or production security claim. The broker renderer installs a preliminary Linux x86-64 seccomp filter; direct headless mode remains trusted-only. A fixed-size X11/XWayland laboratory viewport now supports two explicitly registered local pages, an address field, history and reload, using pixels generated inside the sandboxed renderer. This is not a general web browser or native Wayland backend. No Windows build is verified.
+**Status: pre-alpha laboratory software.** Only trusted local fixtures and loopback HTTP are supported for laboratory testing. No HTTPS, site isolation or production security claim. The broker renderer installs a preliminary Linux x86-64 seccomp filter; direct headless mode remains trusted-only. A fixed-size X11/XWayland laboratory viewport now supports two explicitly registered local pages, an address field, history, reload, page clicks and wheel scrolling with a persistent sandboxed document renderer. This is not a general web browser or native Wayland backend. No Windows build is verified.
 
 ## Build and test
 
@@ -48,7 +48,8 @@ mkdir -p build
 blood build --offline --release app.renderer.main -o build/hemato-renderer
 blood build --offline --release app.broker.main -o build/hemato-broker
 blood build --offline --release app.browser.main -o build/hemato-browser
-build/hemato-browser --trusted-local-ui "$PWD/build/hemato-renderer" --script < examples/hello.html
+blood build --offline --release app.session_renderer.main -o build/hemato-session-renderer
+build/hemato-browser --trusted-session-ui "$PWD/build/hemato-session-renderer" --script < examples/interactive.html
 ```
 
-Use Home/Demo, Back/Forward/Reload or type about:home / about:demo and press Enter. Only these two addresses are allowed. The supplied fixture becomes about:demo; no arbitrary file or web access is enabled. Direct preview remains available via the broker --rgba pipe and browser --trusted-local-rgba. Only use trusted fixtures. The shared broker validates type, dimensions, size and request correlation before delivering pixels. The shell receives no HTML or renderer pointers. See [desktop preview](docs/DESKTOP_PREVIEW.md) for limits and tests.
+Use Home/Demo, Back/Forward/Reload or type about:home / about:demo and press Enter. On Demo, click the button and use the mouse wheel; the count persists until reload or navigation. Only these two addresses are allowed. The supplied fixture becomes about:demo; no arbitrary file or web access is enabled. The one-shot navigation mode --trusted-local-ui and direct preview --trusted-local-rgba remain available. The session mode accepts trusted fixtures up to 4,072 bytes; scripts require --script. See [session protocol](docs/SESSION_PROTOCOL.md). Only use trusted fixtures. The shared broker validates type, dimensions, size and request correlation before delivering pixels. The shell receives no HTML or renderer pointers. See [desktop preview](docs/DESKTOP_PREVIEW.md) for limits and tests.
