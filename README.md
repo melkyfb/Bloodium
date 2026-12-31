@@ -1,0 +1,34 @@
+# HematoBrowser and Bloodium
+
+HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reusable web engine and, eventually, its standalone browser platform. Both live in this monorepo; they are not Chromium forks and do not embed Chromium, Blink, V8 or WebKit. Chromium's architecture is a reference, while web standards and reproducible conformance suites define behavior.
+
+**Status: pre-alpha laboratory software.** Only trusted local fixtures and loopback HTTP are supported for safe testing. No HTTPS, sandbox, site isolation, or production security claim. The native desktop shell is a placeholder; its current Blood UI dependency has a platform build blocker. No Windows build is verified.
+
+## Build and test
+
+The current dependency lock is based on upstream Blood v0.0.28. Use a compatible compiler and a locally installed dependency cache.
+
+```sh
+blood check --offline
+blood test --offline
+mkdir -p build
+blood build --offline app.headless.main -o build/hemato-headless
+BIN="$PWD/build/hemato-headless" python3 tests/integration.py
+build/hemato-headless --dump-dom examples/hello.html
+build/hemato-headless --no-js --screenshot /tmp/hemato.png examples/hello.html
+```
+
+Always rebuild from source before testing: the initial repository included a historical executable. Python is only a fixture/test harness, not part of the browser implementation.
+
+## Repository layout
+
+| Path | Role |
+| --- | --- |
+| `bloodium/` | Reusable engine facade, pure already-acquired HTML rendering API |
+| `engine/` | URL, DOM, HTML, CSS, JS subset, layout and paint |
+| `gfx/raster/` | Software RGBA raster and PNG encoding |
+| `net/http/` | Experimental HTTP/1.1 client, separate from rendering |
+| `app/headless/` | CLI and host resource acquisition/output |
+| `app/browser/` | Future desktop embedder (currently UI spike) |
+
+See [architecture](docs/BLOODIUM.md), [status and roadmap](docs/STATUS.md), and the [original specification](Blood_Browser_Especificacao_Tecnica_v1.pdf). All development and canonical technical documentation use English.

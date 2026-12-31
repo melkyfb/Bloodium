@@ -9,6 +9,7 @@ Workspace {
         "engine/paint",
         "gfx/raster",
         "net/http",
+        "bloodium",
         "app/headless",
         "app/browser",
     ]

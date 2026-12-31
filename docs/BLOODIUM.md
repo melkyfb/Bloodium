@@ -1,0 +1,42 @@
+# Bloodium architecture decision
+
+**ADR-001 — same monorepo, distinct public engine boundary — accepted for the initial architecture.**
+
+Bloodium is an independent Blood implementation of browser-platform behavior, inspired by Chromium's process and layering architecture. It is not Chromium translated mechanically and makes no compatibility, affiliation, or ABI claim. HematoBrowser is the first embedder. HematoOS may later embed Bloodium through a constrained host interface after the portable contract stabilizes. Keep one source of truth and one test suite until the engine has an actual stable distribution boundary.
+
+## Working boundary
+
+```
+app/headless        app/browser (UI spike today)
+      |                    |
+      +---- Bloodium API --+
+                |
+      HTML → DOM → JS subset → CSS → Layout → Paint → CPU RGBA/PNG
+
+Resource acquisition, files, and current HTTP/1.1 remain outside Bloodium.
+```
+
+`bloodium.render(html, width, height, run_js)` accepts already-acquired trusted HTML at caller-validated viewport dimensions. It returns a `Page` containing document, computed styles, layout, script diagnostics and step count. `serialized_dom`, `rendered_text`, `layout_tree`, `raster`, and `screenshot_png` are reusable outputs without filesystem, network or window permissions. The API is experimental and exposes internal types; do not freeze an external ABI. Existing headless flags and behavior are retained. GUI only declares the dependency; it does not render pages yet. The render call has no direct external resource access but is **not** an OS sandbox, and this API must not be used for hostile content. No concurrent mutation, incremental reload, remote resource fetching, or interactive event loop is claimed.
+
+## Chromium reference mapping and incremental delivery
+
+| Chromium concept | Bloodium direction | Current evidence |
+| --- | --- | --- |
+| Blink | HTML/DOM/CSS/layout modules behind renderer boundary | Partial static subset |
+| V8 | Own ECMAScript and Wasm runtime | AST interpreter, ES5-like subset only; no Wasm |
+| Skia / compositor | CPU raster then validated display lists and GPU compositor | CPU bitmap font, RGBA and PNG |
+| Mojo / content | Versioned typed IPC and broker-owned renderer lifecycle | Not started |
+| Network Service | Separate process with Fetch, DNS, HTTP, TLS/PKI | Basic synchronous HTTP/1.1 GET in host |
+| Browser shell | HematoBrowser (Linux/Windows) | Placeholder UI; not connected to engine |
+
+The next milestone is not feature parity: split navigation coordination from rendering, add a deny-by-default renderer process with bounded IPC and authenticated document epochs, and implement Blood platform adapters in Linux/Windows. Require tests proving a hostile renderer cannot access files or network, malformed IPC is rejected, and a crash leaves the shell alive. Then connect CPU surface, address bar, tabs and local navigation. Only after those gates extend HTML/CSS, script & event-loop semantics, external resources, Wasm, and TLS. Continue reference-driven standards tests and fuzzing; defer JIT, GPU, HTTP/3 and advanced APIs. Never port a C shim as a shortcut; fix missing Blood capabilities upstream or in the fork.
+
+## References and provenance
+
+- [Chromium source tree](https://github.com/chromium/chromium)
+- [Chromium process architecture](https://www.chromium.org/developers/design-documents/multi-process-architecture/)
+- [Chromium process model and site isolation](https://chromium.googlesource.com/chromium/src.git/+/HEAD/docs/process_model_and_site_isolation.md)
+- [Chromium Mojo and services](https://github.com/chromium/chromium/blob/main/docs/mojo_and_services.md)
+- [WHATWG HTML](https://html.spec.whatwg.org/), [WPT](https://web-platform-tests.org/), [ECMAScript](https://tc39.es/ecma262/), [Test262](https://github.com/tc39/test262), [Wasm specification](https://webassembly.github.io/spec/)
+
+No Chromium source was copied. If later porting code rather than implementing from standards, record source file, pinned commit, applicable license, attribution, and review before incorporation; do not assume the top-level license covers every third-party dependency.
