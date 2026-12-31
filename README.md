@@ -2,11 +2,11 @@
 
 HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reusable web engine and, eventually, its standalone browser platform. Both live in this monorepo; they are not Chromium forks and do not embed Chromium, Blink, V8 or WebKit. Chromium's architecture is a reference, while web standards and reproducible conformance suites define behavior.
 
-**Status: pre-alpha laboratory software.** Only trusted local fixtures and loopback HTTP are supported for laboratory testing. No HTTPS, site isolation or production security claim. The broker renderer installs a preliminary Linux x86-64 seccomp filter; direct headless mode remains trusted-only. The native desktop shell is a placeholder; its current Blood UI dependency has a platform build blocker. No Windows build is verified.
+**Status: pre-alpha laboratory software.** Only trusted local fixtures and loopback HTTP are supported for laboratory testing. No HTTPS, site isolation or production security claim. The broker renderer installs a preliminary Linux x86-64 seccomp filter; direct headless mode remains trusted-only. A fixed-size X11/XWayland laboratory viewport now displays pixels generated inside the sandboxed renderer. This is not a navigable desktop browser or native Wayland backend. No Windows build is verified.
 
 ## Build and test
 
-The current dependency lock is based on upstream Blood v0.0.28. Use a compatible compiler and a locally installed dependency cache.
+The verified compiler is Blood v0.0.28. The workspace currently has no external Blood package dependencies; the Linux preview links the system X11 client library.
 
 ```sh
 blood check --offline
@@ -29,7 +29,7 @@ Always rebuild from source before testing: the initial repository included a his
 | `gfx/raster/` | Software RGBA raster and PNG encoding |
 | `net/http/` | Experimental HTTP/1.1 client, separate from rendering |
 | `app/headless/` | CLI and host resource acquisition/output |
-| `app/browser/` | Future desktop embedder (currently UI spike) |
+| `app/browser/` | Trusted X11/XWayland viewport (Blood implementation; no HTML parser in the shell) |
 | `core/ipc/`, `app/broker/`, `app/renderer/` | Experimental one-shot subprocess protocol, trusted laboratory only |
 
 See the canonical [technical specification v2](docs/SPECIFICATION_V2.md) ([PDF](docs/Bloodium_HematoBrowser_Technical_Specification_v2.pdf)), [architecture](docs/BLOODIUM.md), and [current status](docs/STATUS.md). The [original specification v1](Blood_Browser_Especificacao_Tecnica_v1.pdf) is retained as historical context. All development and canonical technical documentation use English.
@@ -37,3 +37,18 @@ See the canonical [technical specification v2](docs/SPECIFICATION_V2.md) ([PDF](
 ## Experimental process boundary
 
 The new [IPC v1 protocol](docs/IPC_V1.md) launches a dedicated renderer for a trusted local HTML fixture. The renderer installs the preliminary [Linux seccomp sandbox](docs/SANDBOX_LINUX.md) before reading input; other platforms fail closed. See the protocol document for build and negative tests. It is not a complete browser safety boundary.
+
+
+## Open the local GUI preview
+
+On Linux x86-64 with an X11 or XWayland display and the system X11 development library installed:
+
+```sh
+mkdir -p build
+blood build --offline --release app.renderer.main -o build/hemato-renderer
+blood build --offline --release app.broker.main -o build/hemato-broker
+blood build --offline --release app.browser.main -o build/hemato-browser
+build/hemato-broker --trusted-local "$PWD/build/hemato-renderer" --rgba --script < examples/hello.html | build/hemato-browser --trusted-local-rgba
+```
+
+Only use trusted fixtures. The broker validates type, dimensions, size and request correlation before delivering pixels. The shell receives no HTML or renderer pointers. See [desktop preview](docs/DESKTOP_PREVIEW.md) for limits and tests.

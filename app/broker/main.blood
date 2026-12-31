@@ -10,7 +10,7 @@ fn error(message: str) -> u8 needs { std.sys.Stdio } {
     1u8
 }
 
-fn exchange(renderer: str, data: [u8]) -> Option<Vec<u8>> needs { std.sys.Process } {
+fn exchange(renderer: str, data: [u8], limit: u64) -> Option<Vec<u8>> needs { std.sys.Process } {
     let cmd = std.sys.command(renderer)
     cmd.env = .Some([])
     cmd.timeout_ns = DEADLINE_NS
@@ -23,7 +23,7 @@ fn exchange(renderer: str, data: [u8]) -> Option<Vec<u8>> needs { std.sys.Proces
     let output = std.bytes.Bytes.new()
     loop {
         let n = try { child.read_stdout_within(mut output, DEADLINE_NS)? } catch { std.sys.IoError { .. } => { child.abort(); return .None } }
-        if output.len() > bloodium.ipc.HEADER_SIZE + bloodium.ipc.MAX_RESPONSE { child.abort(); return .None }
+        if output.len() > bloodium.ipc.HEADER_SIZE + limit { child.abort(); return .None }
         if n == 0u64 { break }
     }
     let status = try { child.wait()? } catch { std.sys.IoError { .. } => return .None }
@@ -33,21 +33,31 @@ fn exchange(renderer: str, data: [u8]) -> Option<Vec<u8>> needs { std.sys.Proces
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process } {
     let args = std.os.args()
-    if args.len() < 2u64 || args.len() > 3u64 || args[0] != "--trusted-local" {
-        return error("usage: hemato-broker --trusted-local /absolute/path/to/hemato-renderer [--script] < fixture.html")
+    if args.len() < 2u64 || args.len() > 4u64 || args[0] != "--trusted-local" {
+        return error("usage: hemato-broker --trusted-local /absolute/path/to/hemato-renderer [--script] [--rgba] < fixture.html")
     }
     let renderer = args[1].clone()
     if !renderer.starts_with("/") { return error("renderer path must be absolute (Linux laboratory)") }
-    let run_js = args.len() == 3u64 && args[2] == "--script"
-    if args.len() == 3u64 && !run_js { return error("unknown option") }
+    let run_js = false
+    let raster = false
+    for i in 2u64..args.len() {
+        if args[i] == "--script" && !run_js { run_js = true }
+        else if args[i] == "--rgba" && !raster { raster = true }
+        else { return error("unknown or duplicate option") }
+    }
     let data = try { std.sys.Stdio.read_all_bytes(bloodium.ipc.MAX_REQUEST)? } catch { std.sys.IoError { .. } => return error("request exceeds limit or could not be read") }
     let html = try { data.to_str()? } catch { std.Malformed { .. } => return error("HTML must be valid UTF-8") }
     let id = 1u32
     let epoch = 1u32
-    let request = bloodium.ipc.request(id, epoch, 800u16, 600u16, run_js, html)
+    let request = if raster { bloodium.ipc.raster_request(id, epoch, 800u16, 600u16, run_js, html) } else { bloodium.ipc.request(id, epoch, 800u16, 600u16, run_js, html) }
     if request.len() == 0u64 { return error("invalid request") }
-    let .Some(bytes) = exchange(renderer, request) else { return error("renderer failed, timed out or exceeded output budget") }
+    let .Some(bytes) = exchange(renderer, request, if raster { bloodium.ipc.MAX_RASTER_BYTES } else { bloodium.ipc.MAX_RESPONSE }) else { return error("renderer failed, timed out or exceeded output budget") }
     let .Some(frame) = bloodium.ipc.decode_response(bytes, id, epoch) else { return error("renderer protocol rejected") }
     if frame.error { return error("renderer reported a script or render error") }
+    if frame.raster != raster { return error("renderer response type rejected") }
+    if raster {
+        if frame.width != 800u16 || frame.height != 600u16 { return error("renderer dimensions rejected") }
+        return try { std.sys.Stdio.write_out(frame.pixels)?; 0u8 } catch { std.sys.IoError { .. } => error("could not write pixels") }
+    }
     try { std.sys.Stdio.write_out(frame.payload)?; 0u8 } catch { std.sys.IoError { .. } => error("could not write rendered text") }
 }

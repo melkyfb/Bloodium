@@ -1,24 +1,118 @@
+/// Linux x86-64 X11/XWayland laboratory display for a validated RGBA viewport.
+/// Does not parse HTML or run JS, and never gives renderer access to the display.
 namespace app.browser
 
-@derive(Copy, Eq)
-enum Msg { Noop }
+@repr(C)
+@derive(Copy)
+struct VisualInfo {
+    visual: u64
+    visualid: u64
+    screen: i32
+    depth: i32
+    class_value: i32
+    red: u64
+    green: u64
+    blue: u64
+    cmap_size: i32
+    bits_per_rgb: i32
+}
 
-fn draw(s: u8, mut v: ui.View<Msg>) {
-    let _ = s
-    v.col("root", ui.Box { gap: 8.0 }) { mut v =>
-        v.label("Hello")
-        v.button("b", "Click", Msg.Noop)
+@target(os: "linux")
+extern service X11 {
+    fn open(name: u64) -> u64 = "XOpenDisplay"
+    fn close(d: u64) -> i32 = "XCloseDisplay"
+    fn screen(d: u64) -> i32 = "XDefaultScreen"
+    fn visual(d: u64, screen: i32) -> u64 = "XDefaultVisual"
+    fn depth(d: u64, screen: i32) -> i32 = "XDefaultDepth"
+    fn match_visual(d: u64, screen: i32, depth: i32, class_value: i32, mut info: VisualInfo) -> i32 = "XMatchVisualInfo"
+    fn root(d: u64, screen: i32) -> u64 = "XRootWindow"
+    fn create(d: u64, parent: u64, x: i32, y: i32, w: u32, h: u32, border: u32, border_px: u64, bg: u64) -> u64 = "XCreateSimpleWindow"
+    fn destroy(d: u64, w: u64) -> i32 = "XDestroyWindow"
+    fn title(d: u64, w: u64, name: std.ffi.CStr) -> i32 = "XStoreName"
+    fn select(d: u64, w: u64, mask: i64) -> i32 = "XSelectInput"
+    fn atom(d: u64, name: std.ffi.CStr, only: i32) -> u64 = "XInternAtom"
+    fn protocols(d: u64, w: u64, mut atom: u64, count: i32) -> i32 = "XSetWMProtocols"
+    fn gc(d: u64, w: u64, mask: u64, values: u64) -> u64 = "XCreateGC"
+    fn free_gc(d: u64, gc: u64) -> i32 = "XFreeGC"
+    fn alloc(n: u64, size: u64) -> u64 = "calloc"
+    fn free(data: u64) = "free"
+    fn image(d: u64, visual: u64, depth: u32, format: i32, offset: i32, data: u64, w: u32, h: u32, pad: i32, stride: i32) -> u64 = "XCreateImage"
+    fn destroy_image(image: u64) -> i32 = "XDestroyImage"
+    fn pixel(image: u64, x: i32, y: i32, value: u64) -> i32 = "XPutPixel"
+    fn show(d: u64, w: u64, gc: u64, img: u64, sx: i32, sy: i32, dx: i32, dy: i32, width: u32, height: u32) -> i32 = "XPutImage"
+    fn map(d: u64, w: u64) -> i32 = "XMapWindow"
+    fn event(d: u64, @ptr mut event: [u64]) -> i32 = "XNextEvent"
+    fn flush(d: u64) -> i32 = "XFlush"
+}
+
+const WIDTH: u32 = 800u32
+const HEIGHT: u32 = 600u32
+
+fn show_pixels(pixels: [u8]) -> bool needs { X11 } {
+    if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) { return false }
+    let d = X11.open(0u64)
+    if d == 0u64 { return false }
+    defer { let _ = X11.close(d) }
+    let screen = X11.screen(d)
+    let visual = X11.visual(d, screen)
+    if X11.depth(d, screen) != 24i32 || visual == 0u64 { return false }
+    let vi = VisualInfo { visual: 0u64, visualid: 0u64, screen: 0i32, depth: 0i32, class_value: 0i32, red: 0u64, green: 0u64, blue: 0u64, cmap_size: 0i32, bits_per_rgb: 0i32 }
+    if X11.match_visual(d, screen, 24i32, 4i32, mut vi) == 0i32 || vi.visual != visual || vi.red != 0xff0000u64 || vi.green != 0xff00u64 || vi.blue != 0xffu64 { return false }
+    let win = X11.create(d, X11.root(d, screen), 0i32, 0i32, WIDTH, HEIGHT, 0u32, 0u64, 0xffffffu64)
+    if win == 0u64 { return false }
+    let _ = X11.title(d, win, c"HematoBrowser - Bloodium local preview")
+    let wm_protocols = X11.atom(d, c"WM_PROTOCOLS", 0i32)
+    let wm_delete = X11.atom(d, c"WM_DELETE_WINDOW", 0i32)
+    let atom = wm_delete
+    if wm_protocols == 0u64 || wm_delete == 0u64 || X11.protocols(d, win, mut atom, 1i32) == 0i32 { return false }
+    let _ = X11.select(d, win, 0x28000i64)
+    let gc = X11.gc(d, win, 0u64, 0u64)
+    if gc == 0u64 { return false }
+    defer { let _ = X11.free_gc(d, gc) }
+    let data = X11.alloc(WIDTH.to_u64() * HEIGHT.to_u64(), 4u64)
+    if data == 0u64 { return false }
+    let img = X11.image(d, visual, 24u32, 2i32, 0i32, data, WIDTH, HEIGHT, 32i32, (WIDTH * 4u32).to_i32())
+    if img == 0u64 { X11.free(data); return false }
+    defer { let _ = X11.destroy_image(img) }
+    for y in 0u64..HEIGHT.to_u64() {
+        for x in 0u64..WIDTH.to_u64() {
+            let n = (y * WIDTH.to_u64() + x) * 4u64
+            let rgb = (pixels[n].to_u64() << 16u64) | (pixels[n+1u64].to_u64() << 8u64) | pixels[n+2u64].to_u64()
+            let _ = X11.pixel(img, x.to_i32(), y.to_i32(), rgb)
+        }
     }
+    let _ = X11.map(d, win)
+    let _ = X11.flush(d)
+    // XEvent is 24 longs on the supported LP64 X11 ABI. ClientMessage
+    // message_type and data.l[0] occupy longs 5 and 7.
+    let event = Vec.filled(24u64, 0u64)
+    loop {
+        let _ = X11.event(d, mut event.items.slice_mut(0u64, 24u64))
+        let kind = event[0] & 0xffffffffu64
+        if kind == 12u64 {
+            let _ = X11.show(d, win, gc, img, 0i32, 0i32, 0i32, 0i32, WIDTH, HEIGHT)
+            let _ = X11.flush(d)
+        }
+        if kind == 33u64 && event[4] == win && event[5] == wm_protocols && (event[6] & 0xffffffffu64) == 32u64 && event[7] == wm_delete {
+            let _ = X11.destroy(d, win)
+            break
+        }
+        if kind == 17u64 { break }
+    }
+    true
 }
 
-fn on(mut s: u8, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    let _ = msg
-    s = s
-    let _ = cmds
-}
-
-pub fn main() -> u8 {
-    provide { ui.WindowHost } {
-        ui.app.run("test", 320.0, 200.0, 0u8, draw, on)
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() != 1u64 || args[0] != "--trusted-local-rgba" {
+        std.sys.Stdio.eprintln("usage: hemato-browser --trusted-local-rgba < validated-800x600.rgba")
+        return 1u8
+    }
+    let size = bloodium.ipc.MAX_RASTER_BYTES
+    let data = try { std.sys.Stdio.read_all_bytes(size)? } catch { std.sys.IoError { .. } => return 2u8 }
+    if data.len() != size { return 2u8 }
+    if provide { X11 } { show_pixels(data.view_of()) } { 0u8 } else {
+        std.sys.Stdio.eprintln("Could not open supported x86-64 X11/XWayland visual.")
+        3u8
     }
 }

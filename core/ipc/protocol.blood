@@ -5,6 +5,9 @@ namespace bloodium.ipc
 pub const HEADER_SIZE: u64 = 24u64
 pub const MAX_REQUEST: u64 = 65536u64
 pub const MAX_RESPONSE: u64 = 262144u64
+pub const MAX_RASTER_WIDTH: u16 = 800u16
+pub const MAX_RASTER_HEIGHT: u16 = 600u16
+pub const MAX_RASTER_BYTES: u64 = 1920000u64
 pub const MAX_VIEWPORT: u16 = 2048u16
 
 pub struct Frame {
@@ -13,8 +16,10 @@ pub struct Frame {
     pub width: u16
     pub height: u16
     pub run_js: bool
+    pub raster: bool
     pub error: bool
     pub payload: str
+    pub pixels: Vec<u8>
 }
 
 fn encode(kind: u8, flags: u8, id: u32, epoch: u32, w: u16, h: u16, payload: str) -> Vec<u8> {
@@ -38,6 +43,29 @@ fn encode(kind: u8, flags: u8, id: u32, epoch: u32, w: u16, h: u16, payload: str
 
 pub fn request(id: u32, epoch: u32, w: u16, h: u16, run_js: bool, html: str) -> Vec<u8> {
     encode(1u8, if run_js { 1u8 } else { 0u8 }, id, epoch, w, h, html)
+}
+
+pub fn raster_request(id: u32, epoch: u32, w: u16, h: u16, run_js: bool, html: str) -> Vec<u8> {
+    if w > MAX_RASTER_WIDTH || h > MAX_RASTER_HEIGHT { return [] }
+    encode(1u8, if run_js { 3u8 } else { 2u8 }, id, epoch, w, h, html)
+}
+
+pub fn raster_response(id: u32, epoch: u32, w: u16, h: u16, pixels: [u8]) -> Vec<u8> {
+    if id == 0u32 || epoch == 0u32 || w == 0u16 || h == 0u16 || w > MAX_RASTER_WIDTH || h > MAX_RASTER_HEIGHT { return [] }
+    if pixels.len() != w.to_u64() * h.to_u64() * 4u64 { return [] }
+    let bytes = std.bytes.Bytes.with_capacity(HEADER_SIZE + pixels.len())
+    bytes.push_str("BLDM")
+    bytes.push_byte(1u8)
+    bytes.push_byte(4u8)
+    bytes.push_byte(0u8)
+    bytes.push_byte(0u8)
+    bytes.push_u32_le(id)
+    bytes.push_u32_le(epoch)
+    bytes.push_u16_le(w)
+    bytes.push_u16_le(h)
+    bytes.push_u32_le(pixels.len().to_u32())
+    bytes.push_bytes(pixels)
+    bytes.into_vec()
 }
 
 pub fn response(id: u32, epoch: u32, error: bool, text: str) -> Vec<u8> {
@@ -65,13 +93,19 @@ pub fn decode(data: [u8], expect_request: bool) -> Option<Frame> {
     let size = u32_at(data, 20u64).to_u64()
     if id == 0u32 || epoch == 0u32 { return .None }
     if expect_request {
-        if kind != 1u8 || flags > 1u8 || w == 0u16 || h == 0u16 || w > MAX_VIEWPORT || h > MAX_VIEWPORT || size > MAX_REQUEST { return .None }
+        if kind != 1u8 || flags > 3u8 || w == 0u16 || h == 0u16 || w > MAX_VIEWPORT || h > MAX_VIEWPORT || size > MAX_REQUEST { return .None }
+        if flags >= 2u8 && (w > MAX_RASTER_WIDTH || h > MAX_RASTER_HEIGHT) { return .None }
+    } else if kind == 4u8 {
+        if flags != 0u8 || w == 0u16 || h == 0u16 || w > MAX_RASTER_WIDTH || h > MAX_RASTER_HEIGHT || size != w.to_u64() * h.to_u64() * 4u64 { return .None }
     } else {
         if (kind != 2u8 && kind != 3u8) || flags != 0u8 || w != 0u16 || h != 0u16 || size > MAX_RESPONSE { return .None }
     }
     if size != data.len() - HEADER_SIZE { return .None }
+    if kind == 4u8 {
+        return .Some(Frame { request_id: id, epoch: epoch, width: w, height: h, run_js: false, raster: true, error: false, payload: "", pixels: data[HEADER_SIZE..data.len()].to_vec() })
+    }
     let payload = try { std.text.from_utf8_slice(data[HEADER_SIZE..data.len()])? } catch { std.Malformed { .. } => return .None }
-    .Some(Frame { request_id: id, epoch: epoch, width: w, height: h, run_js: flags == 1u8, error: kind == 3u8, payload: payload })
+    .Some(Frame { request_id: id, epoch: epoch, width: w, height: h, run_js: flags % 2u8 == 1u8, raster: flags >= 2u8, error: kind == 3u8, payload: payload, pixels: [] })
 }
 
 pub fn decode_response(data: [u8], id: u32, epoch: u32) -> Option<Frame> {

@@ -45,6 +45,16 @@ pub fn paint_layout(doc: engine.dom.Document, cs: engine.css.ComputedStyles, res
     img
 }
 
+/// Paint only a bounded viewport; unlike the full-document screenshot this never
+/// allocates a canvas proportional to document height.
+pub fn paint_viewport(doc: engine.dom.Document, cs: engine.css.ComputedStyles, res: engine.layout.LayoutResult, height: u64) -> gfx.raster.Image {
+    let (bg, propagated_index) = canvas_background(doc, cs)
+    let width = if res.width < 1.0 { 1u64 } else { res.width.to_u64() }
+    let img = gfx.raster.Image.new(width, height, bg)
+    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64)
+    img
+}
+
 fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64) {
     if depth > 256u64 { return }
     let s = b.style

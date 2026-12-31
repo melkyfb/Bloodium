@@ -12,7 +12,7 @@ Scope: trusted local/loopback laboratory only. This is not a standards-conforman
 | JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
 | Network | HTTP/1.1 GET, chunked, redirects, gzip/deflate, 16 MiB body limit | TLS/PKI, HTTP/2/3, Fetch policies and streams, response deadline, cookies/cache |
-| Browser UI | Unconnected Hello/button spike, package references Bloodium | Native Blood-only backend; real surface, navigation, tabs, event bridge; current UI dependency uses a C stub and fails link |
+| Browser UI | Real fixed 800×600 X11/XWayland viewport; exact binary RGBA transport from sandboxed child; direct system ABI with no C shim | Native Wayland/Windows adapters, live navigation, tabs, resize/reflow, scroll, input bridge |
 | Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp filter with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
 | Release | Linux headless source build, selected app tests | Windows build, CI, dependency/SBOM audit, signed distribution and updates |
 
@@ -29,3 +29,8 @@ Direct use of `bloodium.render` retains explicit script opt-in and requires trus
 ## Latest implementation: Linux seccomp filter
 
 The dedicated renderer installs a closed x86-64 Linux syscall filter with no_new_privs, TSYNC and inherited FD closure before input. Tests validate kernel-level denial of file/network/fork/exec, executable mmap/mprotect, actual FD closure and continued rendering. Direct headless remains trusted-only. See [sandbox architecture and current blockers](SANDBOX_LINUX.md).
+
+
+## Latest implementation: graphical laboratory preview
+
+58 Blood unit tests, 24 headless, 21 IPC, 4 sandbox, 7 raster transport and 3 live X11/XWayland checks passed (117 total aggregated checks). Linux release builds and workspace check passed. The preview displays verified RGBA pixels from the isolated renderer; test samples a pixel from the app's own live window and verifies window-manager close. The external UI package and its failed C shim were removed. This is not a production GUI. See [desktop preview](DESKTOP_PREVIEW.md).

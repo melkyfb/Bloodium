@@ -10,6 +10,9 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
     let page = bloodium.render(frame.payload, frame.width.to_f64(), frame.height.to_f64(), frame.run_js)
     let reply = if page.js_failed {
         bloodium.ipc.response(frame.request_id, frame.epoch, true, "script execution failed")
+    } else if frame.raster {
+        let img = bloodium.raster_viewport(page, frame.height.to_u64())
+        bloodium.ipc.raster_response(frame.request_id, frame.epoch, frame.width, frame.height, img.px)
     } else {
         bloodium.ipc.response(frame.request_id, frame.epoch, false, bloodium.rendered_text(page))
     }

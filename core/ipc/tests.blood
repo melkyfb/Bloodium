@@ -17,7 +17,7 @@ test "invalid magic version length flags and viewport rejected" {
     bytes[4] = 2u8
     assert decode(bytes, true) is .None
     bytes[4] = 1u8
-    bytes[6] = 2u8
+    bytes[6] = 4u8
     assert decode(bytes, true) is .None
     bytes[6] = 0u8
     bytes[20] = 3u8
@@ -42,4 +42,25 @@ test "oversized request response and invalid UTF-8 rejected" {
     let bytes = request(1u32, 1u32, 320u16, 200u16, false, "a")
     bytes[24] = 255u8
     assert decode(bytes, true) is .None
+}
+
+test "raster request and exact binary response" {
+    let request_frame = raster_request(7u32, 9u32, 2u16, 1u16, true, "<p>hi</p>")
+    let .Some(req) = decode(request_frame, true) else { assert false; return }
+    assert req.raster && req.run_js && req.width == 2u16 && req.height == 1u16
+    let pixels: Vec<u8> = [0u8, 255u8, 128u8, 255u8, 255u8, 0u8, 0u8, 255u8]
+    let frame = raster_response(7u32, 9u32, 2u16, 1u16, pixels)
+    let .Some(reply) = decode_response(frame, 7u32, 9u32) else { assert false; return }
+    assert reply.raster && !reply.error && reply.pixels == pixels && reply.payload == ""
+    assert decode_response(frame, 7u32, 10u32) is .None
+    assert decode(frame, true) is .None
+}
+
+test "raster dimensions and exact body size are enforced" {
+    let pixels: Vec<u8> = [10u8, 20u8, 30u8, 255u8]
+    assert raster_response(1u32, 1u32, 2u16, 1u16, pixels).len() == 0u64
+    assert raster_request(1u32, 1u32, 801u16, 1u16, false, "x").len() == 0u64
+    let frame = raster_response(1u32, 1u32, 1u16, 1u16, pixels)
+    frame[16] = 2u8
+    assert decode_response(frame, 1u32, 1u32) is .None
 }

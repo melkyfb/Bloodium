@@ -11,30 +11,30 @@ app/broker (Env, Stdio, Process)
         | private stdin pipe, BLD v1 request
 app/renderer child (Stdio only, dependency: Bloodium)
         | private stdout pipe, BLD v1 response
-app/broker validates response and returns text
+app/broker validates response and returns text or raw RGBA pixels
 ```
 
 The renderer gets an already acquired document, viewport and explicit script flag. It declares only the `Stdio` capability and has no direct filesystem, network or process package dependency. This is a Blood compile-time boundary, supplemented by the mandatory Linux x86-64 closed syscall filter. It is not proof of complete security. The broker launches an absolute Linux path using `std.sys.spawn_io`, gives the child an empty environment (verified with a test sentinel), discards stderr, uses a private owned process group and a five-second command budget. It validates correlation and kills/aborts on timeout, write/read failure or excess output. Seccomp installation and basic FD denial are now proven; deeper sandbox review, Landlock/namespaces defense-in-depth and handle-inheritance audits remain required for P0/G1. Do not enable remotely loaded content because this process boundary exists.
 
 ## Wire format
 
-All integers little-endian. Exactly one request and one response per child. Mandatory 24-byte header before UTF-8 body. `BLDM` (ASCII) is the magic. Frames with unknown version, kind or flags, reserved byte, invalid IDs, excessive limits, invalid UTF-8, truncation or trailing bytes must be rejected. Response cannot set request flags or dimensions.
+All integers little-endian. Exactly one request and one response per child. Mandatory 24-byte header before a UTF-8 text or binary raster body. `BLDM` (ASCII) is the magic. Frames with unknown version, kind or flags, reserved byte, invalid IDs, excessive limits, ininvalid UTF-8 in text messages, truncation or trailing bytes must be rejected. Response flags must be zero. Text/error dimensions must be zero; raster dimensions must match the request.
 
 | Offset | Size | Field | Requirement |
 | --- | --- | --- | --- |
 | 0 | 4 | magic | `BLDM` |
 | 4 | 1 | version | `1` |
-| 5 | 1 | kind | `1` request, `2` success, `3` error |
-| 6 | 1 | flags | request: 0 or 1 (script opt-in); response: 0 |
+| 5 | 1 | kind | `1` request, `2` text success, `3` error, `4` RGBA success |
+| 6 | 1 | flags | request bits: 1 = script opt-in, 2 = raster; response: 0 |
 | 7 | 1 | reserved | zero |
 | 8 | 4 | request_id | nonzero; broker-owned, response must match |
 | 12 | 4 | epoch | nonzero document epoch; response must match |
-| 16 | 2 | width | request 1..2048, response zero |
-| 18 | 2 | height | request 1..2048, response zero |
-| 20 | 4 | payload_len | request <= 65,536; response <= 262,144 |
-| 24 | N | payload | exact-length valid UTF-8; no trailing data |
+| 16 | 2 | width | text request 1..2048; raster 1..800 (width) / 1..600 (height); raster response matches; text/error zero |
+| 18 | 2 | height | text request 1..2048; raster 1..800 (width) / 1..600 (height); raster response matches; text/error zero |
+| 20 | 4 | payload_len | request <= 65,536; text/error <= 262,144; raster exactly width × height × 4 <= 1,920,000 |
+| 24 | N | payload | exact-length valid UTF-8 for text; RGBA bytes for raster; no trailing data |
 
-The one-shot broker uses IDs 1/1 only; correlation protects against malformed/stale frames in this fixture, not authentication. A production multi-document broker must allocate unique monotonic IDs, authenticate channels and bind context tokens to broker-owned origin/epoch. Output size is checked as chunks arrive; the local renderer still needs separate memory, CPU and parser quotas. Current response contains rendered text only; raster/DOM frame multiplexing and cancellation protocol follow after this milestone. Errors are generic; child stderr is discarded and malformed messages never forwarded to trusted chrome.
+The one-shot broker uses IDs 1/1 only; correlation protects against malformed/stale frames in this fixture, not authentication. A production multi-document broker must allocate unique monotonic IDs, authenticate channels and bind context tokens to broker-owned origin/epoch. Output size is checked as chunks arrive; the local renderer still needs separate memory, CPU and parser quotas. The raster variant delivers a clipped, tightly packed RGBA viewport with no renderer-originated pointers, decoded only after correlation and exact dimension/size validation. The broker CLI --rgba selects this variant. Text mode retains the original budget. Persistent DOM/raster frame multiplexing and cancellation remain future work. Errors are generic; child stderr is discarded and malformed messages never forwarded to trusted chrome.
 
 ## Reproducible tests
 
@@ -49,7 +49,7 @@ RENDERER="$PWD/build/hemato-renderer" BROKER="$PWD/build/hemato-broker" python3 
 build/hemato-broker --trusted-local "$PWD/build/hemato-renderer" < examples/hello.html
 ```
 
-Verified: 55 Blood unit tests (4 protocol tests, 3 facade tests, 48 initial tests); 24 original integration and 21 new IPC integration checks. Workspace check and new-file lint clean; freshly linked Linux headless, broker and renderer. Native ELF `DT_NEEDED` for broker/renderer lists `libc.so.6`; not proof of transitive source purity. Local integration covers static/script-opt-in, malformed/truncated/oversized UTF-8 frames, invalid flags/viewport, stale epoch and request ID, child failure, invalid reply, stdout budget, hung-child timeout, and environment sentinel denial. Python creates local test doubles only, not product implementation.
+Historical initial IPC verification: 55 Blood unit tests (4 protocol tests, 3 facade tests, 48 initial tests); 24 original integration and 21 new IPC integration checks. Workspace check and new-file lint clean; freshly linked Linux headless, broker and renderer. Native ELF `DT_NEEDED` for broker/renderer lists `libc.so.6`; not proof of transitive source purity. Local integration covers static/script-opt-in, malformed/truncated/oversized UTF-8 frames, invalid flags/viewport, stale epoch and request ID, child failure, invalid reply, stdout budget, hung-child timeout, and environment sentinel denial. Python creates local test doubles only, not product implementation.
 
 ## Next steps
 

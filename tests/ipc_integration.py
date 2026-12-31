@@ -33,7 +33,7 @@ r = run(RENDERER, data=request(html))
 check('renderer framing and no-js default', r.returncode == 0 and result(r.stdout)[0] == 2 and 'static' in result(r.stdout)[1])
 r = run(RENDERER, data=request(html, flags=1))
 check('renderer explicit script opt-in', r.returncode == 0 and 'changed' in result(r.stdout)[1])
-for name, bad in [('truncated', request(html)[:-1]), ('trailing', request(html)+b'!'), ('unknown version', request(html).replace(b'BLDM\x01', b'BLDM\x02', 1)), ('invalid UTF-8',request(b'\xff')), ('oversized',request(b'x'*65537)), ('invalid viewport', request(b'hello', width=0)), ('unknown flag',request(b'hello', flags=2))]:
+for name, bad in [('truncated', request(html)[:-1]), ('trailing', request(html)+b'!'), ('unknown version', request(html).replace(b'BLDM\x01', b'BLDM\x02', 1)), ('invalid UTF-8',request(b'\xff')), ('oversized',request(b'x'*65537)), ('invalid viewport', request(b'hello', width=0)), ('unknown flag',request(b'hello', flags=4))]:
     r=run(RENDERER, data=bad)
     check('renderer rejects '+name, r.returncode != 0 and not r.stdout)
 

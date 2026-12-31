@@ -1,13 +1,10 @@
 Package {
     name: "app.browser"
     version: "0.1.0"
-    deps: [
-        Dep { name: "bloodium" },
-        Dep { name: "engine.url" },
-        Dep { name: "net.http", caps: [.Net] },
-        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
-        Dep { name: "ui.tokens", source: .Blood },
-        Dep { name: "ui.app", source: .Blood, allow_ffi: true },
-    ]
-    caps: [.Fs, .Env, .Stdio, .Net]
+    deps: [Dep { name: "bloodium.ipc" }]
+    caps: [.Stdio, .Env]
+    ffi: Ffi {
+        symbols: ["XOpenDisplay", "XCloseDisplay", "XDefaultScreen", "XDefaultVisual", "XDefaultDepth", "XMatchVisualInfo", "XRootWindow", "XCreateSimpleWindow", "XDestroyWindow", "XStoreName", "XSelectInput", "XInternAtom", "XSetWMProtocols", "XCreateGC", "XFreeGC", "XCreateImage", "XDestroyImage", "XPutPixel", "XPutImage", "XMapWindow", "XNextEvent", "XFlush", "calloc", "free"]
+        linux: Link { libs: ["X11"] }
+    }
 }

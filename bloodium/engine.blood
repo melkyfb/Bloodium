@@ -62,6 +62,10 @@ pub fn raster(page: Page) -> gfx.raster.Image {
     engine.paint.paint_layout(page.doc, page.styles, page.layout, page.viewport_height)
 }
 
+pub fn raster_viewport(page: Page, height: u64) -> gfx.raster.Image {
+    engine.paint.paint_viewport(page.doc, page.styles, page.layout, height)
+}
+
 pub fn screenshot_png(page: Page) -> Vec<u8> {
     gfx.raster.encode_png(raster(page))
 }

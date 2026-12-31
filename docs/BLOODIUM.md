@@ -9,7 +9,7 @@ The full [v2 engineering specification](SPECIFICATION_V2.md) defines 32 requirem
 ## Working boundary
 
 ```
-app/headless        app/browser (UI spike today)
+app/headless        app/broker → sandboxed renderer → app/browser
       |                    |
       +---- Bloodium API --+
                 |
@@ -18,7 +18,7 @@ app/headless        app/browser (UI spike today)
 Resource acquisition, files, and current HTTP/1.1 remain outside Bloodium.
 ```
 
-`bloodium.render(html, width, height, run_js)` accepts already-acquired trusted HTML at caller-validated viewport dimensions. It returns a `Page` containing document, computed styles, layout, script diagnostics and step count. `serialized_dom`, `rendered_text`, `layout_tree`, `raster`, and `screenshot_png` are reusable outputs without filesystem, network or window permissions. The API is experimental and exposes internal types; do not freeze an external ABI. Existing headless flags and behavior are retained. GUI only declares the dependency; it does not render pages yet. The render call has no direct external resource access but is **not** an OS sandbox, and this API must not be used for hostile content. No concurrent mutation, incremental reload, remote resource fetching, or interactive event loop is claimed.
+`bloodium.render(html, width, height, run_js)` accepts already-acquired trusted HTML at caller-validated viewport dimensions. It returns a `Page` containing document, computed styles, layout, script diagnostics and step count. `serialized_dom`, `rendered_text`, `layout_tree`, `raster`, and `screenshot_png` are reusable outputs without filesystem, network or window permissions. The API is experimental and exposes internal types; do not freeze an external ABI. Existing headless flags and behavior are retained. The experimental GUI displays a validated fixed-size RGBA frame after a one-shot broker/renderer exchange; no HTML or JavaScript enters the shell. The render call has no direct external resource access but is **not** an OS sandbox, and this API must not be used for hostile content. No concurrent mutation, incremental reload, remote resource fetching, or interactive event loop is claimed.
 
 ## Chromium reference mapping and incremental delivery
 
@@ -27,9 +27,9 @@ Resource acquisition, files, and current HTTP/1.1 remain outside Bloodium.
 | Blink | HTML/DOM/CSS/layout modules behind renderer boundary | Partial static subset |
 | V8 | Own ECMAScript and Wasm runtime | AST interpreter, ES5-like subset only; no Wasm |
 | Skia / compositor | CPU raster then validated display lists and GPU compositor | CPU bitmap font, RGBA and PNG |
-| Mojo / content | Versioned typed IPC and broker-owned renderer lifecycle | Not started |
+| Mojo / content | Versioned typed IPC and broker-owned renderer lifecycle | One-shot typed text/RGBA IPC; no persistent authenticated channel |
 | Network Service | Separate process with Fetch, DNS, HTTP, TLS/PKI | Basic synchronous HTTP/1.1 GET in host |
-| Browser shell | HematoBrowser (Linux/Windows) | Placeholder UI; not connected to engine |
+| Browser shell | HematoBrowser (Linux/Windows) | Linux X11/XWayland fixed viewport; no live navigation |
 
 The first [one-shot broker/renderer protocol](IPC_V1.md) has now been implemented, verified in the laboratory. It is supplemented by the preliminary [Linux renderer seccomp filter](SANDBOX_LINUX.md), not a complete audited sandbox or persistent service layer. The next milestone is not feature parity: split navigation coordination from rendering, add a deny-by-default renderer process with bounded IPC and authenticated document epochs, and implement Blood platform adapters in Linux/Windows. Require tests proving a hostile renderer cannot access files or network, malformed IPC is rejected, and a crash leaves the shell alive. Then connect CPU surface, address bar, tabs and local navigation. Only after those gates extend HTML/CSS, script & event-loop semantics, external resources, Wasm, and TLS. Continue reference-driven standards tests and fuzzing; defer JIT, GPU, HTTP/3 and advanced APIs. Never port a C shim as a shortcut; fix missing Blood capabilities upstream or in the fork.
 
