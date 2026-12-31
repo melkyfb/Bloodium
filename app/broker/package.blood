@@ -1,0 +1,6 @@
+Package {
+    name: "app.broker"
+    version: "0.1.0"
+    deps: [Dep { name: "bloodium.ipc" }]
+    caps: [.Stdio, .Env, .Process]
+}

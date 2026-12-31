@@ -10,6 +10,9 @@ Workspace {
         "gfx/raster",
         "net/http",
         "bloodium",
+        "core/ipc",
+        "app/renderer",
+        "app/broker",
         "app/headless",
         "app/browser",
     ]

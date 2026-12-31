@@ -13,7 +13,7 @@ Scope: trusted local/loopback laboratory only. This is not a standards-conforman
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
 | Network | HTTP/1.1 GET, chunked, redirects, gzip/deflate, 16 MiB body limit | TLS/PKI, HTTP/2/3, Fetch policies and streams, response deadline, cookies/cache |
 | Browser UI | Unconnected Hello/button spike, package references Bloodium | Native Blood-only backend; real surface, navigation, tabs, event bridge; current UI dependency uses a C stub and fails link |
-| Security | Some local input/step limits | Multiprocess broker, sandbox, origin enforcement, resource quotas, security policies, privacy, audited TLS |
+| Security | Bounded one-shot broker/renderer IPC, explicit trusted-lab mode, script opt-in and child deadline | Real OS sandbox, persistent authenticated broker, origin enforcement, resource quotas, security policies, privacy, audited TLS |
 | Release | Linux headless source build, selected app tests | Windows build, CI, dependency/SBOM audit, signed distribution and updates |
 
 Direct use of `bloodium.render` retains explicit script opt-in and requires trusted, bounded input; it is not a policy-enforcing API. No external pages or real credentials until the security gates are proven. The Python integration fixture executes only against loopback and does not form part of the browser runtime.
@@ -21,3 +21,7 @@ Direct use of `bloodium.render` retains explicit script opt-in and requires trus
 ## Verification of initial Bloodium extraction
 
 31 December 2026, Linux x86-64 / Blood 0.0.28: clean source build of `app.headless.main`, 51 unit tests (including 3 new engine facade tests), and 24 loopback/file integration checks passed. Workspace `blood check` passed. Lint of the new engine/test files returned zero findings; existing CLI lint warnings predate the extraction. The rebuilt headless ELF declares only `libc.so.6` in DT_NEEDED (not proof of transitive source purity). GUI and Windows were not validated by this change.
+
+## Latest implementation: IPC v1
+
+55 unit tests, 24 headless integration checks, 21 IPC integration checks; Linux source builds of headless, broker and renderer passed. IPC lint and workspace check passed. See [protocol details and limitations](IPC_V1.md). No OS sandbox or Windows/GUI claim. The v2 PDF is an architecture baseline, not a live test report.
