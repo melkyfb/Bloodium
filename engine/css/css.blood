@@ -1,0 +1,396 @@
+/// CSS data model: computed style values, colors, lengths and inheritance.
+///
+/// The supported profile is documented in `docs/STATUS.md`. Values are intentionally a fixed
+/// set of fields (no per-node string maps) so style computation is allocation-light.
+namespace engine.css
+
+// ---------------------------------------------------------------------------
+// Colors (packed 0xAARRGGBB)
+// ---------------------------------------------------------------------------
+
+pub const COLOR_TRANSPARENT: u32 = 0x00000000u32
+pub const COLOR_BLACK: u32 = 0xFF000000u32
+pub const COLOR_WHITE: u32 = 0xFFFFFFFFu32
+pub const COLOR_LINK: u32 = 0xFF0000EEu32
+
+pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
+    (a.to_u32() << 24u32) | (r.to_u32() << 16u32) | (g.to_u32() << 8u32) | b.to_u32()
+}
+
+pub fn color_alpha(c: u32) -> u8 { ((c >> 24u32) & 255u32).to_u8() }
+pub fn color_red(c: u32) -> u8 { ((c >> 16u32) & 255u32).to_u8() }
+pub fn color_green(c: u32) -> u8 { ((c >> 8u32) & 255u32).to_u8() }
+pub fn color_blue(c: u32) -> u8 { (c & 255u32).to_u8() }
+pub fn color_opaque(c: u32) -> bool { color_alpha(c) > 0u8 }
+
+fn clamp_channel(v: f64) -> u8 {
+    if v <= 0.0 { 0u8 }
+    else if v >= 255.0 { 255u8 }
+    else { v.to_u64().to_u8() }
+}
+
+pub fn parse_color(raw: str) -> Option<u32> {
+    let s = raw.trim()
+    if s.len() == 0 { return .None }
+    if s.starts_with("#") {
+        let h = s[1..s.len()].clone()
+        if h.len() == 6 || h.len() == 8 {
+            let r: u8 = 0u8
+            let g: u8 = 0u8
+            let b: u8 = 0u8
+            let a: u8 = 255u8
+            for i in 0..h.len() {
+                let nib = hex_nibble(h.byte(i))
+                let .Some(n) = nib else { return .None }
+                match i / 2 {
+                    0 => r = (r << 4u8) | n,
+                    1 => g = (g << 4u8) | n,
+                    2 => b = (b << 4u8) | n,
+                    _ => a = (a << 4u8) | n,
+                }
+            }
+            return .Some(rgba(r, g, b, a))
+        }
+        if h.len() == 3 || h.len() == 4 {
+            let r: u8 = 0u8
+            let g: u8 = 0u8
+            let b: u8 = 0u8
+            let a: u8 = 255u8
+            for i in 0..h.len() {
+                let nib = hex_nibble(h.byte(i))
+                let .Some(n) = nib else { return .None }
+                let v = (n << 4u8) | n
+                match i {
+                    0 => r = v,
+                    1 => g = v,
+                    2 => b = v,
+                    _ => a = v,
+                }
+            }
+            return .Some(rgba(r, g, b, a))
+        }
+        return .None
+    }
+    if s.starts_with("rgb(") || s.starts_with("rgba(") {
+        let open = find_char(s, '(')
+        let close = find_char(s, ')')
+        if open >= s.len() || close >= s.len() || close <= open + 1 { return .None }
+        let inner: str = s[open + 1..close].clone()
+        let parts = inner.split(",")
+        if parts.len() < 3 { return .None }
+        let pr = parse_channel(parts[0])
+        let pg = parse_channel(parts[1])
+        let pb = parse_channel(parts[2])
+        let .Some(r) = pr else { return .None }
+        let .Some(g) = pg else { return .None }
+        let .Some(b) = pb else { return .None }
+        let a: u8 = 255u8
+        if parts.len() >= 4 {
+            let alpha = parts[3].trim()
+            if alpha.ends_with("%") {
+                let av = try { std.num.parse_f64(alpha[0..alpha.len() - 1].clone())? } catch { std.Malformed { .. } => 100.0 }
+                a = clamp_channel(av * 2.55)
+            } else {
+                let av = try { std.num.parse_f64(alpha.clone())? } catch { std.Malformed { .. } => 1.0 }
+                a = clamp_channel(av * 255.0)
+            }
+        }
+        return .Some(rgba(r, g, b, a))
+    }
+    named_color(std.text.ascii_lower_str(s))
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { .Some(b - '0') }
+    else if b >= 'a' && b <= 'f' { .Some(b - 'a' + 10u8) }
+    else if b >= 'A' && b <= 'F' { .Some(b - 'A' + 10u8) }
+    else { .None }
+}
+
+fn find_char(s: str, c: u8) -> u64 {
+    for i in 0..s.len() {
+        if s.byte(i) == c { return i }
+    }
+    s.len()
+}
+
+fn parse_channel(raw: str) -> Option<u8> {
+    let s = raw.trim()
+    if s.len() == 0 { return .None }
+    if s.ends_with("%") {
+        let v = try { std.num.parse_f64(s[0..s.len() - 1].clone())? } catch { std.Malformed { .. } => return .None }
+        return .Some(clamp_channel(v * 2.55))
+    }
+    let v = try { std.num.parse_f64(s.clone())? } catch { std.Malformed { .. } => return .None }
+    .Some(clamp_channel(v))
+}
+
+fn named_color(name: str) -> Option<u32> {
+    if name == "transparent" { return .Some(COLOR_TRANSPARENT) }
+    if name == "black" { return .Some(COLOR_BLACK) }
+    if name == "white" { return .Some(COLOR_WHITE) }
+    if name == "red" { return .Some(rgba(255, 0, 0, 255)) }
+    if name == "green" { return .Some(rgba(0, 128, 0, 255)) }
+    if name == "lime" { return .Some(rgba(0, 255, 0, 255)) }
+    if name == "blue" { return .Some(rgba(0, 0, 255, 255)) }
+    if name == "yellow" { return .Some(rgba(255, 255, 0, 255)) }
+    if name == "cyan" || name == "aqua" { return .Some(rgba(0, 255, 255, 255)) }
+    if name == "magenta" || name == "fuchsia" { return .Some(rgba(255, 0, 255, 255)) }
+    if name == "gray" || name == "grey" { return .Some(rgba(128, 128, 128, 255)) }
+    if name == "silver" { return .Some(rgba(192, 192, 192, 255)) }
+    if name == "maroon" { return .Some(rgba(128, 0, 0, 255)) }
+    if name == "olive" { return .Some(rgba(128, 128, 0, 255)) }
+    if name == "teal" { return .Some(rgba(0, 128, 128, 255)) }
+    if name == "navy" { return .Some(rgba(0, 0, 128, 255)) }
+    if name == "purple" { return .Some(rgba(128, 0, 128, 255)) }
+    if name == "orange" { return .Some(rgba(255, 165, 0, 255)) }
+    if name == "pink" { return .Some(rgba(255, 192, 203, 255)) }
+    if name == "brown" { return .Some(rgba(165, 42, 42, 255)) }
+    if name == "gold" { return .Some(rgba(255, 215, 0, 255)) }
+    if name == "violet" { return .Some(rgba(238, 130, 238, 255)) }
+    if name == "indigo" { return .Some(rgba(75, 0, 130, 255)) }
+    if name == "darkgray" || name == "darkgrey" { return .Some(rgba(169, 169, 169, 255)) }
+    if name == "lightgray" || name == "lightgrey" { return .Some(rgba(211, 211, 211, 255)) }
+    if name == "dimgray" || name == "dimgrey" { return .Some(rgba(105, 105, 105, 255)) }
+    if name == "slategray" || name == "slategrey" { return .Some(rgba(112, 128, 144, 255)) }
+    if name == "whitesmoke" { return .Some(rgba(245, 245, 245, 255)) }
+    if name == "beige" { return .Some(rgba(245, 245, 220, 255)) }
+    if name == "ivory" { return .Some(rgba(255, 255, 240, 255)) }
+    if name == "crimson" { return .Some(rgba(220, 20, 60, 255)) }
+    if name == "coral" { return .Some(rgba(255, 127, 80, 255)) }
+    if name == "salmon" { return .Some(rgba(250, 128, 114, 255)) }
+    if name == "tomato" { return .Some(rgba(255, 99, 71, 255)) }
+    if name == "darkblue" { return .Some(rgba(0, 0, 139, 255)) }
+    if name == "darkgreen" { return .Some(rgba(0, 100, 0, 255)) }
+    if name == "darkred" { return .Some(rgba(139, 0, 0, 255)) }
+    if name == "skyblue" { return .Some(rgba(135, 206, 235, 255)) }
+    if name == "steelblue" { return .Some(rgba(70, 130, 180, 255)) }
+    if name == "seagreen" { return .Some(rgba(46, 139, 87, 255)) }
+    if name == "forestgreen" { return .Some(rgba(34, 139, 34, 255)) }
+    if name == "rebeccapurple" { return .Some(rgba(102, 51, 153, 255)) }
+    .None
+}
+
+// ---------------------------------------------------------------------------
+// Enumerations and lengths
+// ---------------------------------------------------------------------------
+
+@derive(Copy, Eq, Show)
+pub enum Display { Block, Inline, InlineBlock, ListItem, None, Flex, Table }
+
+@derive(Copy, Eq, Show)
+pub enum Position { Static, Relative, Absolute, Fixed }
+
+@derive(Copy, Eq, Show)
+pub enum TextAlign { Left, Center, Right }
+
+@derive(Copy, Eq, Show)
+pub enum WhiteSpace { Normal, Pre, NoWrap }
+
+@derive(Copy, Eq, Show)
+pub enum Visibility { Visible, Hidden }
+
+@derive(Copy, Eq, Show)
+pub enum FlexDirection { Row, Column }
+
+@derive(Copy, Eq, Show)
+pub enum Justify { Start, Center, End, SpaceBetween }
+
+@derive(Copy, Eq, Show)
+pub enum Align { Start, Center, End, Stretch }
+
+/// A specified CSS length. Percentages stay unresolved until layout (they refer to the
+/// containing block), while `em`/`rem`/viewport units are resolved during style computation.
+@derive(Copy, Eq, Show)
+pub enum Dim {
+    Auto
+    Px { v: f64 }
+    Percent { v: f64 }
+}
+
+pub fn Dim.px(v: f64) -> Dim { Dim.Px { v: v } }
+
+/// Resolves a numeric token with an optional CSS unit to pixels (except percentages, which
+/// become `Percent`). Returns `.None` for malformed input.
+pub fn parse_dim(raw: str, font_size: f64, root_font_size: f64, vw: f64, vh: f64) -> Option<Dim> {
+    let s = raw.trim()
+    if s.len() == 0 { return .None }
+    if s == "auto" { return .Some(Dim.Auto) }
+    if s == "thin" { return .Some(Dim.Px { v: 1.0 }) }
+    if s == "medium" { return .Some(Dim.Px { v: 3.0 }) }
+    if s == "thick" { return .Some(Dim.Px { v: 5.0 }) }
+    // Split numeric prefix from unit suffix.
+    let i: u64 = 0
+    if i < s.len() && (s.byte(i) == '+' || s.byte(i) == '-') { i = i + 1 }
+    let digits = 0u64
+    while i < s.len() && s.byte(i) >= '0' && s.byte(i) <= '9' { i = i + 1; digits = digits + 1 }
+    if i < s.len() && s.byte(i) == '.' {
+        i = i + 1
+        while i < s.len() && s.byte(i) >= '0' && s.byte(i) <= '9' { i = i + 1; digits = digits + 1 }
+    }
+    if digits == 0 { return .None }
+    let num = try { std.num.parse_f64(s[0..i].clone())? } catch { std.Malformed { .. } => return .None }
+    let unit = std.text.ascii_lower_str(s[i..s.len()].clone())
+    if unit == "" {
+        if num == 0.0 { return .Some(Dim.Px { v: 0.0 }) }
+        return .None
+    }
+    if unit == "px" { return .Some(Dim.Px { v: num }) }
+    if unit == "pt" { return .Some(Dim.Px { v: num * 4.0 / 3.0 }) }
+    if unit == "em" { return .Some(Dim.Px { v: num * font_size }) }
+    if unit == "rem" { return .Some(Dim.Px { v: num * root_font_size }) }
+    if unit == "vw" { return .Some(Dim.Px { v: num * vw / 100.0 }) }
+    if unit == "vh" { return .Some(Dim.Px { v: num * vh / 100.0 }) }
+    if unit == "vmin" { return .Some(Dim.Px { v: num * std.num.min<f64>(vw, vh) / 100.0 }) }
+    if unit == "vmax" { return .Some(Dim.Px { v: num * std.num.max<f64>(vw, vh) / 100.0 }) }
+    if unit == "%" { return .Some(Dim.Percent { v: num }) }
+    .None
+}
+
+/// Resolves `Dim` against a containing block dimension. `base` is ignored for Auto (0).
+pub fn resolve_dim(d: Dim, base: f64) -> f64 {
+    match d {
+        Dim.Auto => 0.0,
+        Dim.Px { v } => v,
+        Dim.Percent { v } => base * v / 100.0,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Computed style
+// ---------------------------------------------------------------------------
+
+@derive(Copy)
+pub struct Style {
+    pub display: Display
+    pub position: Position
+    pub color: u32
+    pub background_color: u32
+    pub font_size: f64
+    pub font_weight: u16
+    pub italic: bool
+    pub text_align: TextAlign
+    pub white_space: WhiteSpace
+    pub underline: bool
+    pub line_through: bool
+    pub visibility: Visibility
+    pub opacity: f64
+    pub width: Dim
+    pub height: Dim
+    pub min_width: Dim
+    pub max_width: Dim
+    pub min_height: Dim
+    pub margin_top: Dim
+    pub margin_right: Dim
+    pub margin_bottom: Dim
+    pub margin_left: Dim
+    pub padding_top: Dim
+    pub padding_right: Dim
+    pub padding_bottom: Dim
+    pub padding_left: Dim
+    pub border_top_width: f64
+    pub border_right_width: f64
+    pub border_bottom_width: f64
+    pub border_left_width: f64
+    pub border_top_color: u32
+    pub border_right_color: u32
+    pub border_bottom_color: u32
+    pub border_left_color: u32
+    pub overflow_hidden: bool
+    pub box_sizing_border: bool
+    pub flex_direction: FlexDirection
+    pub justify_content: Justify
+    pub align_items: Align
+    pub gap: f64
+    pub flex_grow: f64
+    pub line_height: f64
+    pub list_bullet: bool
+}
+
+pub fn Style.initial() -> Style {
+    Style {
+        display: Display.Inline
+        position: Position.Static
+        color: COLOR_BLACK
+        background_color: COLOR_TRANSPARENT
+        font_size: 16.0
+        font_weight: 400u16
+        italic: false
+        text_align: TextAlign.Left
+        white_space: WhiteSpace.Normal
+        underline: false
+        line_through: false
+        visibility: Visibility.Visible
+        opacity: 1.0
+        width: Dim.Auto
+        height: Dim.Auto
+        min_width: Dim.Auto
+        max_width: Dim.Auto
+        min_height: Dim.Auto
+        margin_top: Dim.Px { v: 0.0 }
+        margin_right: Dim.Px { v: 0.0 }
+        margin_bottom: Dim.Px { v: 0.0 }
+        margin_left: Dim.Px { v: 0.0 }
+        padding_top: Dim.Px { v: 0.0 }
+        padding_right: Dim.Px { v: 0.0 }
+        padding_bottom: Dim.Px { v: 0.0 }
+        padding_left: Dim.Px { v: 0.0 }
+        border_top_width: 0.0
+        border_right_width: 0.0
+        border_bottom_width: 0.0
+        border_left_width: 0.0
+        border_top_color: COLOR_BLACK
+        border_right_color: COLOR_BLACK
+        border_bottom_color: COLOR_BLACK
+        border_left_color: COLOR_BLACK
+        overflow_hidden: false
+        box_sizing_border: false
+        flex_direction: FlexDirection.Row
+        justify_content: Justify.Start
+        align_items: Align.Stretch
+        gap: 0.0
+        flex_grow: 0.0
+        line_height: 1.25
+        list_bullet: false
+    }
+}
+
+/// Creates a child's initial style by inheriting inherited properties and resetting the rest.
+pub fn Style.inherited_from(parent: Style) -> Style {
+    let s = Style.initial()
+    s.color = parent.color
+    s.font_size = parent.font_size
+    s.font_weight = parent.font_weight
+    s.italic = parent.italic
+    s.text_align = parent.text_align
+    s.white_space = parent.white_space
+    s.underline = parent.underline
+    s.line_through = parent.line_through
+    s.visibility = parent.visibility
+    s.line_height = parent.line_height
+    s
+}
+
+/// Font scale used by the bitmap text rasterizer (one 8x16 cell scaled by this factor).
+pub fn font_scale(font_size: f64) -> u64 {
+    if font_size >= 40.0 { 3u64 }
+    else if font_size >= 23.0 { 2u64 }
+    else if font_size <= 11.0 { 1u64 }
+    else { 1u64 }
+}
+
+/// Advance width of one ASCII glyph in pixels at this font size.
+pub fn char_width(font_size: f64) -> f64 {
+    8.0 * font_scale(font_size).to_f64()
+}
+
+/// Height of one line box in pixels.
+pub fn line_height_px(s: Style) -> f64 {
+    let lh = s.line_height * s.font_size
+    std.num.max<f64>(lh, 8.0 * font_scale(s.font_size).to_f64())
+}
+
+/// Measures a single-line string in CSS pixels with the built-in monospace bitmap font.
+pub fn measure_text(s: str, font_size: f64) -> f64 {
+    s.len().to_f64() * char_width(font_size)
+}

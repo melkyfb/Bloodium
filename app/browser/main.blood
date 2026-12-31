@@ -1,0 +1,24 @@
+namespace app.browser
+
+@derive(Copy, Eq)
+enum Msg { Noop }
+
+fn draw(s: u8, mut v: ui.View<Msg>) {
+    let _ = s
+    v.col("root", ui.Box { gap: 8.0 }) { mut v =>
+        v.label("Hello")
+        v.button("b", "Click", Msg.Noop)
+    }
+}
+
+fn on(mut s: u8, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let _ = msg
+    s = s
+    let _ = cmds
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        ui.app.run("test", 320.0, 200.0, 0u8, draw, on)
+    }
+}

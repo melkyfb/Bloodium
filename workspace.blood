@@ -1,0 +1,15 @@
+Workspace {
+    members: [
+        "engine/url",
+        "engine/dom",
+        "engine/html",
+        "engine/css",
+        "engine/layout",
+        "engine/js",
+        "engine/paint",
+        "gfx/raster",
+        "net/http",
+        "app/headless",
+        "app/browser",
+    ]
+}

@@ -1,0 +1,102 @@
+/// Paints a layout tree onto a `gfx.raster.Image`.
+///
+/// Supported paint operations: solid background colors, solid borders (all four sides),
+/// text runs with the embedded bitmap font, underline and line-through decorations, and
+/// canvas background propagation from `html`/`body`. Not supported yet: image content,
+/// border radii, shadows, gradients, clipping for `overflow: hidden`, transforms, opacity
+/// groups (opacity is approximated as visibility at 0).
+namespace engine.paint
+
+pub const MAX_CANVAS_HEIGHT: u64 = 16384u64
+
+fn body_node(doc: engine.dom.Document) -> engine.dom.NodeId {
+    engine.dom.find_first(doc, doc.root, "body")
+}
+
+/// Chooses the canvas background color using CSS background propagation rules for html/body.
+pub fn canvas_background(doc: engine.dom.Document, cs: engine.css.ComputedStyles) -> (u32, u32) {
+    let html = engine.dom.document_element(doc)
+    if !html.is_none() {
+        let hs = cs.get(html)
+        if engine.css.color_alpha(hs.background_color) > 0u8 {
+            return (hs.background_color, html.index)
+        }
+    }
+    let body = body_node(doc)
+    if !body.is_none() {
+        let bs = cs.get(body)
+        if engine.css.color_alpha(bs.background_color) > 0u8 {
+            return (bs.background_color, body.index)
+        }
+    }
+    (engine.css.COLOR_WHITE, 0u32)
+}
+
+pub fn paint_layout(doc: engine.dom.Document, cs: engine.css.ComputedStyles, res: engine.layout.LayoutResult, min_height: f64) -> gfx.raster.Image {
+    let (bg, propagated_index) = canvas_background(doc, cs)
+    let content_h = engine.layout.content_height(res)
+    let want_h = if content_h > min_height { content_h } else { min_height }
+    let h_u = if want_h < 1.0 { 1u64 } else { want_h.to_u64() }
+    if want_h > want_h.to_i64().to_f64() { h_u = h_u + 1u64 }
+    if h_u > MAX_CANVAS_HEIGHT { h_u = MAX_CANVAS_HEIGHT }
+    let w_u = if res.width < 1.0 { 1u64 } else { res.width.to_u64() }
+    let img = gfx.raster.Image.new(w_u, h_u, bg)
+    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64)
+    img
+}
+
+fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64) {
+    if depth > 256u64 { return }
+    let s = b.style
+    if s.display is engine.css.Display.None { return }
+    if !(s.visibility is engine.css.Visibility.Hidden) {
+        let opacity_visible = s.opacity > 0.0
+        if opacity_visible {
+            if engine.css.color_alpha(s.background_color) > 0u8 && b.node.index != propagated_index {
+                gfx.raster.fill_rect(mut img, b.x, b.y, b.w, b.h, s.background_color)
+            }
+            if s.border_top_width > 0.0 {
+                gfx.raster.fill_rect(mut img, b.x, b.y, b.w, s.border_top_width, s.border_top_color)
+            }
+            if s.border_bottom_width > 0.0 {
+                gfx.raster.fill_rect(mut img, b.x, b.y + b.h - s.border_bottom_width, b.w, s.border_bottom_width, s.border_bottom_color)
+            }
+            if s.border_left_width > 0.0 {
+                gfx.raster.fill_rect(mut img, b.x, b.y, s.border_left_width, b.h, s.border_left_color)
+            }
+            if s.border_right_width > 0.0 {
+                gfx.raster.fill_rect(mut img, b.x + b.w - s.border_right_width, b.y, s.border_right_width, b.h, s.border_right_color)
+            }
+            for run in b.text {
+                let scale = engine.css.font_scale(run.font_size)
+                let _ = gfx.raster.draw_text(mut img, run.x, run.y, run.text.clone(), run.color, scale, run.bold)
+                let gh = 16.0 * scale.to_f64()
+                if run.underline {
+                    gfx.raster.fill_rect(mut img, run.x, run.y + gh - 1.0 * scale.to_f64(), run.w, 1.0 * scale.to_f64(), run.color)
+                }
+                if run.line_through {
+                    gfx.raster.fill_rect(mut img, run.x, run.y + gh * 0.55, run.w, 1.0 * scale.to_f64(), run.color)
+                }
+            }
+        }
+    }
+    for c in b.children {
+        paint_box(mut img, doc, cs, c, propagated_index, depth + 1u64)
+    }
+}
+
+test "paints background, border and text" {
+    let doc = engine.html.parse("<style>body{margin:0;background:#f0f0f0}div{width:120px;height:40px;background:#ff0000;border:4px solid #0000ff;color:white;font-size:16px;padding:4px}</style><div>Hi</div>")
+    let cs = engine.css.compute_document_styles(doc, 200.0, 100.0)
+    let res = engine.layout.layout_document(doc, cs, 200.0, 100.0)
+    let img = paint_layout(doc, cs, res, 100.0)
+    assert img.w == 200u64
+    assert img.h == 100u64
+    // Canvas propagated from body is light gray at the bottom-right corner.
+    let off = (99u64 * 200u64 + 199u64) * 4u64
+    assert img.px[off] == 240u8
+    assert img.px[off + 1] == 240u8
+    // Border at the top-left of the div is blue.
+    assert img.px[0] == 0u8
+    assert img.px[2] == 255u8
+}
