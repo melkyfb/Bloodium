@@ -20,3 +20,37 @@ pub fn dispatch_worker_once(mut r:extensions.registry.Registry,p:extensions.regi
     }
     .Rejected
 }
+
+/// One broker-owned lifecycle bound to one opaque installation revision.
+/// A vector with at most one element permits explicit disposal of all VM
+/// state. A new handle, not a reused invalid principal, starts a new realm.
+pub struct WorkerLifecycle {
+    principal:extensions.registry.Principal
+    realms:Vec<engine.js.WorkerSession>
+}
+
+pub fn open_worker_lifecycle(r:extensions.registry.Registry,p:extensions.registry.Principal)->WorkerLifecycle fails {extensions.registry.RegistryError} {
+    let source=extensions.registry.worker_source(r,p)?
+    WorkerLifecycle{principal:p,realms:[engine.js.start_worker_session(source.script,source.manifest)]}
+}
+
+pub fn close_worker_lifecycle(mut w:WorkerLifecycle) { w.realms.clear() }
+
+pub fn dispatch_worker_lifecycle(mut r:extensions.registry.Registry,mut w:WorkerLifecycle,live:Vec<extensions.registry.LiveDocument>)->WorkerDelivery fails {extensions.registry.RegistryError} {
+    let p=w.principal
+    // Revalidate before consuming anything, including after a revision change.
+    let _=try { extensions.registry.worker_source(r,p)? } catch { e => { close_worker_lifecycle(mut w); fail e } }
+    if w.realms.is_empty() { fail extensions.registry.RegistryError.Denied }
+    let .Some(message)=extensions.registry.take_message(mut r,p,live)? else { return .Empty }
+    let result=engine.js.dispatch_worker_message(mut w.realms[0],message.json,message.tab,message.url)
+    if !engine.js.worker_session_open(w.realms[0]) { close_worker_lifecycle(mut w) }
+    if result is engine.js.WorkerResult.Handled{response} {
+        if response is .Some(json) {
+            let verified=try { extensions.registry.validate_worker_reply(r,p,json)? } catch { e => { close_worker_lifecycle(mut w); fail e } }
+            return .Handled{response:.Some(verified)}
+        }
+        return .Handled{response:.None}
+    }
+    close_worker_lifecycle(mut w)
+    .Rejected
+}

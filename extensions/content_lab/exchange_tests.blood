@@ -101,3 +101,17 @@ test "sendMessage failure in worker preserves page and storage with no orphan qu
     let live:Vec<extensions.registry.LiveDocument>=[extensions.registry.LiveDocument{tab:7u64,epoch:1u64,url:EXCHANGE_URL}]
     assert extensions.registry.take_message(mut r,p,live)? is .None
 }
+
+test "nested content requests reuse worker state within exchange and restart next transaction" {
+    let r=extensions.registry.new_registry(8u64,1u64)?
+    let content="chrome.runtime.sendMessage(0,function(a){chrome.runtime.sendMessage(a,function(b){document.getElementById('out').textContent=a+' '+b;});});"
+    let worker="var count=0;chrome.runtime.onMessage.addListener(function(m,s,reply){count++;reply(count);});"
+    let a=extensions.registry.install(mut r,EXCHANGE_MANIFEST,exchange_bundle(content,worker))?
+    extensions.registry.grant_origin(mut r,a,"https://example.com")?
+    let t=extensions.registry.plan_content(r,extensions.registry.principal(r,a)?,7u64,1u64,EXCHANGE_URL)?
+    let page=engine.js.start_session(engine.html.parse("<p id='out'>original</p>"),[])
+    for _ in 0u64..2u64 {
+        assert run_ticket_message_transaction(mut page,mut r,t,7u64,1u64,EXCHANGE_URL)
+        assert exchange_text(page)=="1 2"
+    }
+}

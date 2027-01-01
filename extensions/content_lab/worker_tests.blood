@@ -83,3 +83,69 @@ test "worker explicit no-reply and null reply are distinguishable" {
     let WorkerDelivery.Handled{response:second}=dispatch_worker_once(mut r,p,live)? else { assert false; return }
     assert first is .None && second==.Some("null")
 }
+
+test "bounded worker lifecycle keeps globals per installation and explicitly restarts" {
+    let r=extensions.registry.new_registry(5u64,1u64)?
+    let source="var count=0;chrome.runtime.onMessage.addListener(function(m,s,reply){count++;reply(count);});"
+    let a=extensions.registry.install(mut r,WORKER_MANIFEST,worker_bundle(source))?
+    let b=extensions.registry.install(mut r,WORKER_MANIFEST,worker_bundle(source))?
+    for id in [a,b] { extensions.registry.grant_origin(mut r,id,"https://example.com")? }
+    let p=extensions.registry.principal(r,a)?
+    let q=extensions.registry.principal(r,b)?
+    let t=extensions.registry.plan_content(r,p,7u64,1u64,WORKER_URL)?
+    let u=extensions.registry.plan_content(r,q,7u64,1u64,WORKER_URL)?
+    let live:Vec<extensions.registry.LiveDocument>=[extensions.registry.LiveDocument{tab:7u64,epoch:1u64,url:WORKER_URL}]
+    let w=open_worker_lifecycle(r,p)?
+    let other=open_worker_lifecycle(r,q)?
+    for n in 1u64..=16u64 {
+        extensions.registry.enqueue_message(mut r,t,7u64,1u64,WORKER_URL,"null")?
+        let WorkerDelivery.Handled{response}=dispatch_worker_lifecycle(mut r,mut w,live)? else { assert false; return }
+        assert response==.Some("${n}")
+    }
+    extensions.registry.enqueue_message(mut r,u,7u64,1u64,WORKER_URL,"null")?
+    let WorkerDelivery.Handled{response:independent}=dispatch_worker_lifecycle(mut r,mut other,live)? else { assert false; return }
+    assert independent==.Some("1")
+    extensions.registry.enqueue_message(mut r,t,7u64,1u64,WORKER_URL,"null")?
+    assert (try dispatch_worker_lifecycle(mut r,mut w,live)) is .Err(extensions.registry.RegistryError.Denied)
+    let restarted=open_worker_lifecycle(r,p)?
+    let WorkerDelivery.Handled{response:fresh}=dispatch_worker_lifecycle(mut r,mut restarted,live)? else { assert false; return }
+    assert fresh==.Some("1")
+    extensions.registry.revoke_origin(mut r,a,"https://example.com")?
+    assert (try dispatch_worker_lifecycle(mut r,mut restarted,live)) is .Err(extensions.registry.RegistryError.Denied)
+}
+
+test "retained response capability cannot answer a later event and failure closes lifecycle" {
+    let r=extensions.registry.new_registry(5u64,1u64)?
+    let source="var old;chrome.runtime.onMessage.addListener(function(m,s,reply){if(m){old=reply;reply('first');}else{old('forged');reply('second');}});"
+    let a=extensions.registry.install(mut r,WORKER_MANIFEST,worker_bundle(source))?
+    extensions.registry.grant_origin(mut r,a,"https://example.com")?
+    let p=extensions.registry.principal(r,a)?
+    let t=extensions.registry.plan_content(r,p,7u64,1u64,WORKER_URL)?
+    let live:Vec<extensions.registry.LiveDocument>=[extensions.registry.LiveDocument{tab:7u64,epoch:1u64,url:WORKER_URL}]
+    let w=open_worker_lifecycle(r,p)?
+    for msg in ["true","false","true"] { extensions.registry.enqueue_message(mut r,t,7u64,1u64,WORKER_URL,msg)? }
+    let WorkerDelivery.Handled{response}=dispatch_worker_lifecycle(mut r,mut w,live)? else { assert false; return }
+    assert response==.Some("\"first\"")
+    assert dispatch_worker_lifecycle(mut r,mut w,live)? is .Rejected
+    assert (try dispatch_worker_lifecycle(mut r,mut w,live)) is .Err(extensions.registry.RegistryError.Denied)
+    let .Some(remaining)=extensions.registry.take_message(mut r,p,live)? else { assert false; return }
+    assert remaining.json=="true"
+}
+
+test "worker clears previous response and explicit close preserves queued messages" {
+    let r=extensions.registry.new_registry(5u64,1u64)?
+    let a=extensions.registry.install(mut r,WORKER_MANIFEST,worker_bundle("chrome.runtime.onMessage.addListener(function(m,s,reply){if(m){reply(null);}});"))?
+    extensions.registry.grant_origin(mut r,a,"https://example.com")?
+    let p=extensions.registry.principal(r,a)?
+    let t=extensions.registry.plan_content(r,p,7u64,1u64,WORKER_URL)?
+    let live:Vec<extensions.registry.LiveDocument>=[extensions.registry.LiveDocument{tab:7u64,epoch:1u64,url:WORKER_URL}]
+    let w=open_worker_lifecycle(r,p)?
+    for msg in ["true","false","true"] { extensions.registry.enqueue_message(mut r,t,7u64,1u64,WORKER_URL,msg)? }
+    let WorkerDelivery.Handled{response:first}=dispatch_worker_lifecycle(mut r,mut w,live)? else { assert false;return }
+    let WorkerDelivery.Handled{response:second}=dispatch_worker_lifecycle(mut r,mut w,live)? else { assert false;return }
+    assert first==.Some("null") && second is .None
+    close_worker_lifecycle(mut w)
+    assert (try dispatch_worker_lifecycle(mut r,mut w,live)) is .Err(extensions.registry.RegistryError.Denied)
+    let .Some(remaining)=extensions.registry.take_message(mut r,p,live)? else { assert false;return }
+    assert remaining.json=="true"
+}

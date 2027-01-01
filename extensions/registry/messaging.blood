@@ -104,3 +104,10 @@ pub fn begin_ticket_exchange(mut r:Registry,ticket:ContentTicket,tab:u64,epoch:u
     enqueue_message(mut r,ticket,tab,epoch,url,json)?
     ticket.principal
 }
+
+/// Resolve the principal for a broker-owned exchange, without enqueueing.
+pub fn ticket_worker_principal(r:Registry,ticket:ContentTicket,tab:u64,epoch:u64,url:str)->Principal fails {RegistryError} {
+    let _=ticket_api_context(r,ticket,tab,epoch,url)?
+    let _=worker_source(r,ticket.principal)?
+    ticket.principal
+}

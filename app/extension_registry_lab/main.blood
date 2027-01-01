@@ -30,6 +30,9 @@ struct Report {
     pub worker_fresh: bool
     pub worker_rejected: bool
     pub worker_stale: bool
+    pub lifecycle_bounded: bool
+    pub lifecycle_stale_response: bool
+    pub lifecycle_revoked: bool
     pub exchange_response: bool
     pub exchange_isolated: bool
     pub exchange_deferred: bool
@@ -218,6 +221,44 @@ fn worker_demo() -> WorkerReport fails { extensions.registry.RegistryError } {
 }
 
 @derive(Copy)
+struct LifecycleReport {
+    bounded:bool
+    stale_response:bool
+    revoked:bool
+}
+
+fn lifecycle_demo()->LifecycleReport fails {extensions.registry.RegistryError} {
+    let r=extensions.registry.new_registry(9u64,1u64)?
+    let manifest=r###"{"manifest_version":3,"name":"lifecycle demo","version":"1","background":{"service_worker":"worker.js"},"content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###
+    let source="var count=0;var old;chrome.runtime.onMessage.addListener(function(m,s,reply){if(m){old('old');}count++;old=reply;reply(count);});"
+    let a=extensions.registry.install(mut r,manifest,worker_fixture(source))?
+    extensions.registry.grant_origin(mut r,a,"https://example.com")?
+    let p=extensions.registry.principal(r,a)?
+    let url="https://example.com/demo"
+    let t=extensions.registry.plan_content(r,p,9u64,1u64,url)?
+    let live:Vec<extensions.registry.LiveDocument>=[extensions.registry.LiveDocument{tab:9u64,epoch:1u64,url:url.clone()}]
+    let w=extensions.content_lab.open_worker_lifecycle(r,p)?
+    let counted=true
+    for n in 1u64..=16u64 {
+        extensions.registry.enqueue_message(mut r,t,9u64,1u64,url,"false")?
+        let extensions.content_lab.WorkerDelivery.Handled{response}=extensions.content_lab.dispatch_worker_lifecycle(mut r,mut w,live)? else { fail extensions.registry.RegistryError.BadValue }
+        counted=counted && response==.Some("${n}")
+    }
+    extensions.registry.enqueue_message(mut r,t,9u64,1u64,url,"false")?
+    let expired=(try extensions.content_lab.dispatch_worker_lifecycle(mut r,mut w,live)) is .Err(extensions.registry.RegistryError.Denied)
+    let fresh=extensions.content_lab.open_worker_lifecycle(r,p)?
+    let extensions.content_lab.WorkerDelivery.Handled{response}=extensions.content_lab.dispatch_worker_lifecycle(mut r,mut fresh,live)? else { fail extensions.registry.RegistryError.BadValue }
+    let bounded=counted && expired && response==.Some("1")
+    extensions.registry.enqueue_message(mut r,t,9u64,1u64,url,"true")?
+    let stale=extensions.content_lab.dispatch_worker_lifecycle(mut r,mut fresh,live)? is .Rejected
+    let closed=(try extensions.content_lab.dispatch_worker_lifecycle(mut r,mut fresh,live)) is .Err(extensions.registry.RegistryError.Denied)
+    let another=extensions.content_lab.open_worker_lifecycle(r,p)?
+    extensions.registry.revoke_origin(mut r,a,"https://example.com")?
+    let revoked=(try extensions.content_lab.dispatch_worker_lifecycle(mut r,mut another,live)) is .Err(extensions.registry.RegistryError.Denied)
+    LifecycleReport{bounded:bounded,stale_response:stale && closed,revoked:revoked}
+}
+
+@derive(Copy)
 struct ExchangeReport {
     response:bool
     isolated:bool
@@ -234,8 +275,8 @@ fn exchange_demo()->ExchangeReport fails {extensions.registry.RegistryError} {
     let r=extensions.registry.new_registry(7u64,1u64)?
     let manifest=r###"{"manifest_version":3,"name":"same name","version":"1","permissions":["storage"],"background":{"service_worker":"worker.js"},"content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###
     let content="var phase='before';chrome.runtime.sendMessage({value:'hi',tab:999},function(r){chrome.runtime.sendMessage(r,function(q){document.getElementById('out').textContent=q.value+' '+phase;chrome.storage.local.set({value:q.value},function(){});});});phase='after';"
-    let a=extensions.registry.install(mut r,manifest,exchange_fixture(content,"chrome.runtime.onMessage.addListener(function(m,s,reply){reply({value:m.value+' A '+s.tab.id});});"))?
-    let b=extensions.registry.install(mut r,manifest,exchange_fixture(content,"chrome.runtime.onMessage.addListener(function(m,s,reply){reply({value:m.value+' B '+s.tab.id});});"))?
+    let a=extensions.registry.install(mut r,manifest,exchange_fixture(content,"var count=0;chrome.runtime.onMessage.addListener(function(m,s,reply){count++;reply({value:m.value+' A '+s.tab.id+' '+count});});"))?
+    let b=extensions.registry.install(mut r,manifest,exchange_fixture(content,"var count=0;chrome.runtime.onMessage.addListener(function(m,s,reply){count++;reply({value:m.value+' B '+s.tab.id+' '+count});});"))?
     let bad=extensions.registry.install(mut r,manifest,exchange_fixture("document.getElementById('out').textContent='bad';chrome.storage.local.set({value:'bad'},function(){chrome.runtime.sendMessage(1,function(){});});","chrome.runtime.onMessage.addListener(function(m,s,reply){reply(1);missing();});"))?
     for id in [a,b,bad] {
         extensions.registry.grant_origin(mut r,id,"https://example.com")?
@@ -254,8 +295,8 @@ fn exchange_demo()->ExchangeReport fails {extensions.registry.RegistryError} {
     let isolated_before=extensions.registry.storage_get(r,pb,"value")? is .None
     let two=extensions.content_lab.run_ticket_message_transaction(mut page,mut r,tb,9u64,2u64,url)
     let second=engine.html.serialize_document(engine.js.session_document(page))
-    let response=one && two && first.contains("hi A 9 A 9") && second.contains("hi B 9 B 9")
-    let isolated=isolated_before && extensions.registry.storage_get(r,pa,"value")?==.Some("\"hi A 9 A 9\"") && extensions.registry.storage_get(r,pb,"value")?==.Some("\"hi B 9 B 9\"")
+    let response=one && two && first.contains("hi A 9 1 A 9 2") && second.contains("hi B 9 1 B 9 2")
+    let isolated=isolated_before && extensions.registry.storage_get(r,pa,"value")?==.Some("\"hi A 9 1 A 9 2\"") && extensions.registry.storage_get(r,pb,"value")?==.Some("\"hi B 9 1 B 9 2\"")
     let rollback=!extensions.content_lab.run_ticket_message_transaction(mut page,mut r,tc,9u64,2u64,url) && extensions.registry.storage_get(r,pc,"value")? is .None && engine.html.serialize_document(engine.js.session_document(page))==second
     let old=extensions.registry.plan_content(r,pa,10u64,1u64,url)?
     extensions.registry.enqueue_message(mut r,old,10u64,1u64,url,"\"existing\"")?
@@ -263,7 +304,7 @@ fn exchange_demo()->ExchangeReport fails {extensions.registry.RegistryError} {
     let live:Vec<extensions.registry.LiveDocument>=[extensions.registry.LiveDocument{tab:10u64,epoch:1u64,url:url.clone()}]
     let .Some(old_message)=extensions.registry.take_message(mut r,pa,live)? else { fail extensions.registry.RegistryError.BadValue }
     let pending=denied && old_message.tab==10u64 && old_message.json=="\"existing\"" && engine.html.serialize_document(engine.js.session_document(page))==second
-    ExchangeReport{response:response,isolated:isolated,deferred:first.contains("A 9 after") && second.contains("B 9 after"),rollback:rollback,pending:pending}
+    ExchangeReport{response:response,isolated:isolated,deferred:first.contains("A 9 2 after") && second.contains("B 9 2 after"),rollback:rollback,pending:pending}
 }
 
 fn demo() -> Report fails { extensions.registry.RegistryError } {
@@ -293,7 +334,8 @@ fn demo() -> Report fails { extensions.registry.RegistryError } {
     let msg = message_demo()?
     let worker=worker_demo()?
     let exchange=exchange_demo()?
-    Report {exchange_response:exchange.response,exchange_isolated:exchange.isolated,exchange_deferred:exchange.deferred,exchange_rollback:exchange.rollback,exchange_pending_preserved:exchange.pending,worker_response:worker.response,worker_isolated:worker.isolated,worker_fresh:worker.fresh,worker_rejected:worker.rejected,worker_stale:worker.stale,message_fifo:msg.fifo,message_isolated:msg.isolated,message_sender_verified:msg.sender,message_stale_denied:msg.stale,message_not_persisted:msg.ephemeral,message_quota:msg.quota,transaction_roundtrip:tx.roundtrip,transaction_isolated:tx.isolated,transaction_rollback:tx.rollback,native_api_isolated:api.isolated,api_callback_deferred:api.deferred,page_api_absent:api.page_absent,api_denied_after_revoke:api.denied,failed_api_rollback:api.rollback,separate_installations:a != b,default_denied:default_denied,isolated_storage:isolated,applied_content:applied,rendered_dom:html,stale_ticket_denied:stale_ticket_denied,revoked_storage_denied:revoked_storage_denied,runtime_enabled:false}
+    let lifecycle=lifecycle_demo()?
+    Report {lifecycle_bounded:lifecycle.bounded,lifecycle_stale_response:lifecycle.stale_response,lifecycle_revoked:lifecycle.revoked,exchange_response:exchange.response,exchange_isolated:exchange.isolated,exchange_deferred:exchange.deferred,exchange_rollback:exchange.rollback,exchange_pending_preserved:exchange.pending,worker_response:worker.response,worker_isolated:worker.isolated,worker_fresh:worker.fresh,worker_rejected:worker.rejected,worker_stale:worker.stale,message_fifo:msg.fifo,message_isolated:msg.isolated,message_sender_verified:msg.sender,message_stale_denied:msg.stale,message_not_persisted:msg.ephemeral,message_quota:msg.quota,transaction_roundtrip:tx.roundtrip,transaction_isolated:tx.isolated,transaction_rollback:tx.rollback,native_api_isolated:api.isolated,api_callback_deferred:api.deferred,page_api_absent:api.page_absent,api_denied_after_revoke:api.denied,failed_api_rollback:api.rollback,separate_installations:a != b,default_denied:default_denied,isolated_storage:isolated,applied_content:applied,rendered_dom:html,stale_ticket_denied:stale_ticket_denied,revoked_storage_denied:revoked_storage_denied,runtime_enabled:false}
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio } {

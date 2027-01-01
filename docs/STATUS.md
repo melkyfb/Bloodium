@@ -194,3 +194,18 @@ DOM/storage stay unchanged and unrelated pending messages are preserved.
 No real async worker process, concurrent routing, Promise support,
 `runtime.lastError` or production extension installation yet.
 See [extension roadmap](EXTENSIONS_MV3.md).
+
+## Bounded worker lifetime laboratory
+
+115 Blood unit tests and 139 accumulated integration groups (138 previously
+recorded plus one native lifecycle group), 254 aggregated checks.
+A broker-owned classic worker handle retains its globals and listener across
+up to 16 events, bound to an opaque installation revision. Explicit close,
+event failure, exhaustion and detected revocation discard the realm; an
+expired handle cannot consume another queued message. Each event has a unique
+response capability, so a retained old closure cannot answer the next event.
+Native content-message transactions reuse the realm for nested messages and
+dispose of it at completion or failure. Worker state is not persisted or
+shared across transactions. The single-message helper remains intentionally
+fresh. No asynchronous service worker scheduler, live extension IPC, Chrome
+Web Store integration or production extension compatibility is claimed.

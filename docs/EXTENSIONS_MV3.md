@@ -301,6 +301,35 @@ real extension install remain unimplemented. Ordinary page sessions do not
 receive Chrome objects; legacy read-only/content-transaction previews
 cannot send messages.
 
+## Bounded classic worker lifecycle
+
+The trusted broker can open an opaque worker lifecycle for one installation
+and permission revision. The immutable worker is initialized once per handle;
+its globals and listener persist for at most 16 delivered events. VM step and
+API call budgets remain cumulative. Explicit close, failed event, quota
+exhaustion, or detected authorization revocation disposes of the realm.
+A closed handle rejects further delivery without consuming pending messages.
+The broker can open a new handle only with a currently authorized principal;
+its script starts from scratch. State is neither serialized nor shared with
+another installation. Permission changes invalidate old handles at dispatch;
+this is not a background timer or asynchronous revocation scheduler.
+
+Each event receives a unique opaque response closure. A closure retained from
+an earlier event cannot respond to the current event; an erroneous invocation
+fails the event, discards any candidate response and closes the realm. The
+current response is cleared before dispatch, so absent response and explicit
+JSON null are distinct even after a prior reply. Replies are validated again
+at the broker. The existing single-event helper deliberately remains fresh.
+
+Within a synchronous content-message transaction, nested sendMessage calls
+now reuse this lifecycle. The lifecycle is disposed when the transaction
+returns, including rollback. No worker-side durable mutation or cross-
+transaction cache is supplied. The seccomp laboratory exercises retained
+globals, bounded restart, stale response closure rejection and revocation;
+separate worker processes, idle timers, asynchronous events, storage access,
+concurrent correlation and real browser-managed extension installation remain
+future work.
+
 ## Reproduce
 
 ```sh

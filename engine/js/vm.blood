@@ -91,7 +91,7 @@ struct Runtime {
     callbacks: Vec<DeferredCallback>
     worker: bool
     worker_registering: bool
-    worker_dispatching: bool
+    worker_response_fn: Option<u64>
     worker_listener: Option<Value>
     worker_response: Option<str>
     message_enabled: bool
@@ -735,7 +735,7 @@ fn call_func(mut rt: Runtime, id: u64, args: Vec<Value>, this_val: Value) -> Val
     }
     if id >= rt.funcs.len() { fail_rt(mut rt, "Invalid function handle"); return Value.Undefined }
     let f = rt.funcs[id].clone()
-    if f.program == std.u64.MAX { return worker_send_response(mut rt,args) }
+    if f.program == std.u64.MAX { return worker_send_response(mut rt,id,args) }
     if f.program >= rt.programs.len() || f.fidx >= rt.programs[f.program].funcs.len() { fail_rt(mut rt, "Invalid function program"); return Value.Undefined }
     let old_program = rt.program
     rt.program = f.program
@@ -2225,7 +2225,7 @@ fn init_runtime(doc: engine.dom.Document) -> Runtime {
         callbacks: []
         worker: false
         worker_registering: false
-        worker_dispatching: false
+        worker_response_fn: .None
         worker_listener: .None
         worker_response: .None
         message_enabled: false

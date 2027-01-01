@@ -23,15 +23,20 @@ pub fn run_ticket_message_transaction(mut page:engine.js.Session,mut r:extension
     // Only one request in an empty mailbox, synchronously dispatched using
     // the broker-owned tab snapshot. Other pending work is never consumed.
     let live:Vec<extensions.registry.LiveDocument>=[extensions.registry.LiveDocument{tab:tab,epoch:epoch,url:url.clone()}]
-    loop {
-        let .Some(request)=engine.js.next_message(realm) else { break }
-        let p=try {extensions.registry.begin_ticket_exchange(mut r,ticket,tab,epoch,url,request.json)?} catch {e => {let _=e;return false}}
-        let result=try {dispatch_worker_once(mut r,p,live)?} catch {e => {let _=e;return false}}
-        let WorkerDelivery.Handled{response}=result else { return false }
-        // Recheck document and permissions before handing the result back to
-        // the still-owned content realm; no response is routed by JS IDs alone.
-        let _=try {extensions.registry.ticket_api_context(r,ticket,tab,epoch,url)?} catch {e => {let _=e;return false}}
-        if !engine.js.complete_message(mut realm,request.id,response) { return false }
+    if engine.js.next_message(realm).is_some() {
+        let p=try {extensions.registry.ticket_worker_principal(r,ticket,tab,epoch,url)?} catch {e => {let _=e;return false}}
+        let worker=try {open_worker_lifecycle(r,p)?} catch {e => {let _=e;return false}}
+        loop {
+            let .Some(request)=engine.js.next_message(realm) else { break }
+            let current=try {extensions.registry.begin_ticket_exchange(mut r,ticket,tab,epoch,url,request.json)?} catch {e => {let _=e;return false}}
+            if current!=p { return false }
+            let result=try {dispatch_worker_lifecycle(mut r,mut worker,live)?} catch {e => {let _=e;return false}}
+            let WorkerDelivery.Handled{response}=result else { return false }
+            // Recheck document and permissions before invoking the callback.
+            let _=try {extensions.registry.ticket_api_context(r,ticket,tab,epoch,url)?} catch {e => {let _=e;return false}}
+            if !engine.js.complete_message(mut realm,request.id,response) { return false }
+        }
+        close_worker_lifecycle(mut worker)
     }
     if engine.js.session_failed(realm) { return false }
     let _=try {extensions.registry.ticket_api_context(r,ticket,tab,epoch,url)?} catch {e => {let _=e;return false}}
