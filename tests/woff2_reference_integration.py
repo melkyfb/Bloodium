@@ -2,7 +2,8 @@
 
 Run with SESSION_RENDERER=/path/to/hemato-session-renderer and a locally
 available licensed static TrueType font (e.g. Liberation Serif Regular).
-This test-only independent system Brotli encoder deliberately omits transforms.
+By default the test-only independent system Brotli encoder omits transforms.
+Pass --transformed to use the optional fontTools[woff] reference encoder.
 """
 import base64
 import ctypes as C
@@ -83,7 +84,20 @@ def resource(raw, ext):
 if __name__=='__main__':
     font=Path(sys.argv[1]).read_bytes()
     renderer=os.environ['SESSION_RENDERER']
-    woff2=wrap_static(font)
+    if '--transformed' in sys.argv[2:]:
+        import io
+        from fontTools.ttLib import TTFont
+        from fontTools.ttLib.woff2 import WOFF2Reader
+        face=TTFont(io.BytesIO(font), recalcTimestamp=False)
+        face.flavor='woff2'
+        output=io.BytesIO()
+        face.save(output)
+        woff2=output.getvalue()
+        tables=WOFF2Reader(io.BytesIO(woff2)).tables
+        assert tables['glyf'].transformed and tables['loca'].transformed
+        print('Transformed tables:', [tag for tag,t in tables.items() if t.transformed])
+    else:
+        woff2=wrap_static(font)
     assert len(woff2)<=524288
     print('Input SHA256:',hashlib.sha256(font).hexdigest())
     print('TTF bytes:',len(font),'WOFF2 bytes:',len(woff2))

@@ -21,8 +21,8 @@ Actual experimental HTTPS renderer frames from Pop!_OS, not mockups or
 screenshots of another engine. Alpha.5 shows bounded viewport reflow,
 gap-aware flex sizing, grid alignment, gradients and rounded backgrounds.
 The site's transformed variable Manrope font is not supported yet; these
-frames use Bloodium's portable fallback typography. Static null-transform
-WOFF2 and WOFF1 TrueType are separately verified against equivalent TTF faces.
+frames use Bloodium's portable fallback typography. Static WOFF2 (null-transform and transformed glyf/loca)
+and WOFF1 TrueType are separately verified against equivalent TTF faces.
 The [previous project-card capture](docs/screenshots/melky-tech-project-cards.png)
 shows the earlier static SVG and grid implementation. Full CSS layout,
 active scripts and web standards compliance remain in development.

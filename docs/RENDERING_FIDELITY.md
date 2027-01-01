@@ -194,3 +194,32 @@ test results, not compatibility percentages. Extension work remains deferred.
   194 Blood tests, 8 verified locked dependencies, three session/link/viewport
   process suites, seven X11 GUI suites, and the optional real-font test
   passed on Pop!_OS. No new release published.
+
+## Static WOFF2 glyph transforms
+
+- Reconstruct bounded static TrueType glyf and loca tables using the
+  [WOFF2 specification](https://www.w3.org/TR/WOFF2/#glyf_table_format).
+  Validate all seven stream extents and exact consumption, 255UInt16 and
+  all 128 coordinate flag forms (including off-curve flags), inferred or
+  explicit bounding boxes, contour endpoints, optional overlap flags,
+  composite argument widths and glyph indices, instruction lengths and
+  short/long loca offsets. Reject unsupported or malformed input; never
+  execute TrueType instructions. Bound output to 512 KiB, glyphs to 16,384,
+  contours to 1,024, points per glyph to 8,192 and components per composite
+  to 128; the downstream TrueType renderer remains independently bounded.
+- Cross-check head indexToLocFormat, maxp glyph count and loca original
+  length. Recompute actual SFNT glyph table length and checksums rather than
+  trusting the WOFF2 declared glyf original length.
+- 199 Blood tests passed, including a synthetic transformed font, exact
+  glyph masks and truncated/substream boundary cases. The session renderer
+  produced identical non-fallback pixels for original TTF, null-transform
+  WOFF2 and transformed WOFF2.
+- Independent FontTools (test-only) transformed Liberation Serif Regular:
+  SHA256 `350f4ffd773cae53560c63dca3d89a5070595614fde12f772bf43feb63d81064`,
+  TTF 393,692 bytes, WOFF2 147,068 bytes (fixed timestamp); rendered phrase pixels equal to TTF
+  and different from fallback. Reproduce in an isolated test venv with
+  `fonttools[woff]` installed:
+  `SESSION_RENDERER=/path/to/hemato-session-renderer python tests/woff2_reference_integration.py /usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf --transformed`.
+- This does not implement transformed hmtx, variable axes, hinting, general
+  Unicode shaping or all WOFF2 fonts. The variable Manrope asset on
+  melky.tech still falls back. No native font codec is linked into Bloodium.

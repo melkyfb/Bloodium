@@ -142,7 +142,7 @@ test "WOFF compressed tables reconstruct a real synthetic TrueType glyph" {
     assert decode_woff1(metadata).is_none()
 }
 
-/// MIME must agree with the selected container; transformed WOFF2 and CFF
+/// MIME must agree with the selected container; variable WOFF2 and CFF
 /// remain explicit fallbacks. All parsing occurs in the bounded renderer.
 pub fn decode_external_font(raw:[u8],mime:str,key:u64)->Option<FontAtlas> {
     if raw.len<4u64 || raw.len>WOFF_LIMIT {return .None}
