@@ -79,7 +79,8 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
         }
     }
     let fonts:Vec<gfx.raster.FontAtlas>=[]
-    let selected=gfx.raster.source_glyphs(load.html)
+    let prepared=bloodium.prepare_session_document(load.html)
+    let selected=prepared.glyphs.clone()
     let author_keys:Vec<u64>=[]
     for item in load.fonts {author_keys.push(engine.css.font_family_key(item.family))}
     for item in load.fonts {
@@ -96,7 +97,7 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
         }
     }
     if load.remote {for f in gfx.raster.bundled_fonts_selected(selected) {fonts.push(f.clone())}}
-    let doc=bloodium.open_session_resources(load.html,800u64,600u64,load.run_js,styles,images,fonts)
+    let doc=bloodium.open_prepared_session_resources(prepared,800u64,600u64,load.run_js,styles,images,fonts)
     let id = 1u32
     let epoch = load.epoch
     let responsive=false

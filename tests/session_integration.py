@@ -345,6 +345,13 @@ for weight in (400,700):
     frames=[portable_frame(cp,weight) for cp in ('中','日','あ','ア','?')]
     assert len(set(frames))==len(frames), 'portable CJK glyphs must be distinct'
 print('ok - portable CJK raster differs for Han, hiragana and katakana without author font')
+assert portable_frame("&#x4E2D;&#26085;&#x3042;")==portable_frame("中日あ")
+# An unrelated comment, raw script and attribute cannot consume the 32-glyph
+# selection budget before the visible body text.
+noise='АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежз'
+assert portable_frame(f'<!--{noise}--><script>/*{noise}*/</script><span data-unused="{noise}">中日あ</span>')==portable_frame("中日あ")
+print('ok - decoded character references and body text share literal glyph pixels')
+
 
 
 

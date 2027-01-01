@@ -217,3 +217,13 @@ existing regular/bold atlas profile. The same regular CJK masks are used
 for both weights with portable sans line metrics. No host files,
 arbitrary fallback discovery, extra author bytes or language-specific
 shaping are introduced. See [asset provenance](licenses/CJK_FALLBACK.md).
+
+Initial renderer sessions now select candidate supplemental glyphs from
+the decoded DOM in document order, not from raw HTML bytes. Comments,
+head, script, style, title, template and arbitrary attributes no longer
+consume the selection budget; image alt text participates. The same
+parsed DOM is passed to session opening. The 64 KiB source limit,
+32-scalar selection and separate author/trusted font resource caps
+remain unchanged. This is an initial-tree selection, not computed
+visibility, CSS generated content, dynamically changing glyph caches
+or general text shaping.

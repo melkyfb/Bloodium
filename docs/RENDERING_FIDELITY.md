@@ -963,3 +963,24 @@ W3C Japanese and Chinese labels and IANA Chinese/Japanese table rows
 now show real glyphs across both tested viewports. Four portfolio and
 LendLoop viewports remain byte-identical. The other scripts in the
 IANA table are still incomplete.
+
+### Initial DOM-based glyph selection
+
+Instead of sampling raw source, the session renderer prepares one
+parsed document and selects bounded candidate glyphs from its decoded
+text nodes and image alt attributes in document order. It ignores
+comments and head/script/style/title/template subtrees, plus unrelated
+attributes. The same document is used to open the session; no second
+HTML parse is needed. Iterative traversal is bounded to 65,536 visited
+nodes and pending entries, original HTML to 64 KiB for selection, and
+the existing 32 distinct supplemental glyphs globally. No font file,
+network or new IPC authority is added.
+
+Unit tests reproduce a head/script/comment that previously consumed the
+glyph budget and verify decoded CJK numeric references and alt text.
+The native integration compares exact RGBA frames for literal CJK,
+decimal/hexadecimal references, and unrelated Cyrillic metadata before
+the visible content. 278 Blood tests, offline check, build and native
+session/viewport/link suites passed; all eight prior site captures
+are byte-identical. This does not evaluate computed visibility or CSS
+pseudo-element content, nor dynamically extend the atlas after scripts.
