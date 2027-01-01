@@ -34,7 +34,7 @@ impl text.font.OutlineSink for Outline {
     fn close(mut sink:Outline) {add_segment(mut sink,sink.start)}
 }
 struct Mask {ok:bool,coverage:Vec<u8>}
-pub struct FontAtlas {pub key:u64,pub family_key:u64,pub weight:u16,pub vertical_em:f64,pub advances:Vec<u16>,masks:Vec<Mask>,mask_w:u64,mask_h:u64}
+pub struct FontAtlas {pub key:u64,pub family_key:u64,pub weight:u16,pub vertical_em:f64,pub extra_codes:Vec<u32>,pub advances:Vec<u16>,masks:Vec<Mask>,mask_w:u64,mask_h:u64}
 fn no_mask()->Mask {Mask{ok:false,coverage:[]}}
 
 fn outline_mask(edges:Vec<Segment>,advance:f64,ascent:f64,descent:f64)->Mask {
@@ -94,7 +94,13 @@ fn font_atlas_profile(raw:[u8],key:u64,mw:u64,mh:u64)->Option<FontAtlas> {
     let masks:Vec<Mask>=[]
     let advances:Vec<u16>=[]
     let rendered=0u64
-    for cp in 32u32..256u32 {
+    let extra_codes:Vec<u32>=[]
+    let codepoints:Vec<u32>=[]
+    for cp in 32u32..256u32 {codepoints.push(cp)}
+    // Selected punctuation and symbols used by ordinary European text.
+    // The base Latin-1 indices and bundled asset format remain unchanged.
+    for cp in [0x2010u32,0x2011u32,0x2012u32,0x2013u32,0x2014u32,0x2015u32,0x2018u32,0x2019u32,0x201au32,0x201cu32,0x201du32,0x201eu32,0x2022u32,0x2026u32,0x2030u32,0x2032u32,0x2033u32,0x2039u32,0x203au32,0x20acu32,0x2122u32,0x2190u32,0x2191u32,0x2192u32,0x2193u32,0x2212u32,0x2215u32,0x2713u32,0xfffdu32] {codepoints.push(cp)}
+    for cp in codepoints {
         let mask=no_mask()
         let advance_em=512u16
         if face.glyph_id(cp) is .Some(glyph) {
@@ -109,11 +115,15 @@ fn font_atlas_profile(raw:[u8],key:u64,mw:u64,mh:u64)->Option<FontAtlas> {
                 }
             }
         }
+        if cp>=256u32 {
+            if !mask.ok {continue}
+            extra_codes.push(cp)
+        }
         masks.push(mask)
         advances.push(advance_em)
     }
     if rendered==0u64 {return .None}
-    .Some(FontAtlas{key:key,family_key:key,weight:400u16,vertical_em:vertical_em,advances:advances,masks:masks,mask_w:mw,mask_h:mh})
+    .Some(FontAtlas{key:key,family_key:key,weight:400u16,vertical_em:vertical_em,extra_codes:extra_codes,advances:advances,masks:masks,mask_w:mw,mask_h:mh})
 }
 
 pub fn draw_atlas_text(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,color:u32,scale:u64,bold:bool) {
@@ -159,10 +169,15 @@ fn draw_atlas_mask_profile(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,c
     while i<value.len() {
         let d=std.text.decode_char(value,i)
         let cp:u32=d.c
-        let in_range=cp>=32u32 && cp<256u32
-        let advance=if in_range {h*atlas.advances[(cp-32u32).to_u64()].to_f64()/1024.0} else {h*0.5}
+        let idx=atlas.advances.len()
+        if cp>=32u32 && cp<256u32 {idx=(cp-32u32).to_u64()}
+        else {
+            for j in 0u64..atlas.extra_codes.len() {if atlas.extra_codes[j]==cp {idx=224u64+j;break}}
+        }
+        let in_range=idx<atlas.advances.len()
+        let advance=if in_range {h*atlas.advances[idx].to_f64()/1024.0} else {h*0.5}
         if pen<img.w.to_f64() && pen+advance>0.0 && y+mask_h>0.0 && y<img.h.to_f64() {
-            let mask=if in_range {atlas.masks[(cp-32u32).to_u64()].clone()} else {no_mask()}
+            let mask=if in_range {atlas.masks[idx].clone()} else {no_mask()}
             if mask.ok {sized_mask(mut img,mask.coverage.view_of(),atlas.mask_w,atlas.mask_h,pen,y,advance,mask_h,color)}
             else {
                 let g=if cp>=32u32 && cp<=126u32 {(cp-32u32).to_u64()} else {31u64}
@@ -215,7 +230,7 @@ fn decode_bundled_atlas(encoded:str,key:u64)->Option<FontAtlas> {
         advances.push(adv)
         masks.push(if flag==1u8 {Mask{ok:true,coverage:bytes[offset+3u64..offset+3u64+BUNDLED_W*BUNDLED_H].to_vec()}} else {no_mask()})
     }
-    .Some(FontAtlas{key:key,family_key:key,weight:400u16,vertical_em:2288.0/2048.0,advances:advances,masks:masks,mask_w:BUNDLED_W,mask_h:BUNDLED_H})
+    .Some(FontAtlas{key:key,family_key:key,weight:400u16,vertical_em:2288.0/2048.0,extra_codes:[],advances:advances,masks:masks,mask_w:BUNDLED_W,mask_h:BUNDLED_H})
 }
 
 /// Only these compile-time assets can own the internal fallback keys.

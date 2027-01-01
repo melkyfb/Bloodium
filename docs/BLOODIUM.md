@@ -111,3 +111,7 @@ anonymous text and auto-placed row spans.
 
 Font-dependent CSS lengths are resolved after the cascade determines
 font size; computed absolute line height remains fixed when inherited.
+
+Block auto margins and adjacent sibling margin collapse improve internal
+article layout; a bounded author glyph extension renders up to 29 common
+Unicode punctuation/symbol characters beyond Latin-1 when present.

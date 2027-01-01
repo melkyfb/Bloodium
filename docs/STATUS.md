@@ -328,3 +328,7 @@ with their labels and placeholders.
 Post-alpha.6: geometry and line-height resolve after the final font size,
 including inherited absolute line heights. 235 Blood tests pass, and
 same-bundle Firefox/Bloodium desktop/mobile first-fold geometry is close.
+
+Post-alpha.6: second public-page Firefox comparison (LendLoop case study),
+block auto margin centering, adjacent sibling margin collapse, and 29
+bounded author punctuation/symbol candidates. 237 Blood tests passed.

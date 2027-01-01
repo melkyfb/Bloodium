@@ -524,3 +524,31 @@ and portrait placement are closely aligned; glyph weights, line breaks,
 antialiasing and some spacing still differ. 235 Blood tests passed,
 session/viewport/link integrations and all six independent font frame
 comparisons passed. Actual renderer frames captured at both viewport sizes.
+
+### Post-alpha.6: second real-page differential validation
+
+Fresh HTTPS 200 was obtained from melky.tech/en/projects/lendloop/ using
+the current network worker. The same bounded resource bundle was rendered
+in Bloodium and the offline Firefox reference at 1600x900 and 480x800.
+The initial discrepancy was a left-aligned article because auto margins
+did not distribute residual width after max-width constrained an auto-width
+box. Block auto margins now account for fixed margins and center such boxes.
+Adjacent in-flow block sibling margins collapse using the largest positive
+plus most negative margin; collapsible whitespace alone between block
+siblings no longer produces a line. Parent-child and through-empty-block
+margin collapse are still outside this profile.
+
+The article's major headings, centered column, text paragraphs and flow
+panel align closely with the reference after the fix. The previously
+validated portfolio first fold did not regress. A bounded set of 29
+additional punctuation/symbol codepoints can now use an author's actual
+glyph outline and advance when present; Latin-1 indices and bundled
+asset format are unchanged. At most six author atlases each contain
+253 masks, or 9,326,592 bytes of coverage in the worst case plus metadata.
+Unsupported glyphs still fall back to the bitmap profile; generated CSS
+pseudo-element arrows and full Unicode font fallback are still missing.
+
+237 Blood tests passed; native session tests independently verify an extra
+Unicode glyph with identical reference outline/advance and all six real
+variable-font differential checks pass. Viewport and link checks passed.
+Actual captures exist for both public pages and both viewport sizes.

@@ -823,8 +823,10 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
     let ml = if e.ml_auto { 0.0 } else { e.ml }
     let mr = if e.mr_auto { 0.0 } else { e.mr }
     let outer_w = content_w + hb;
-    if width_override.is_none() && (style.width is engine.css.Dim.Px || style.width is engine.css.Dim.Percent) && width_override.is_none() {
-        let leftover = cb_w - outer_w;
+    if width_override.is_none() {
+        // An auto-width box may become narrower through max-width. Fixed
+        // margins must be deducted before distributing the remaining space.
+        let leftover = cb_w - outer_w - ml - mr;
         if e.ml_auto && e.mr_auto {
             if leftover > 0.0 { ml = leftover / 2.0; mr = leftover / 2.0 }
         } else if e.ml_auto {
@@ -883,6 +885,8 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
         let kids = engine.dom.children_of(doc, node)
         let cur_y = box.content_y
         let batch: Vec<engine.dom.NodeId> = []
+        let previous_block=false
+        let previous_margin=0.0
         for c in kids {
             let ck = engine.dom.kind(doc, c)
             let block_level = false
@@ -893,11 +897,23 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
             }
             if block_level {
                 if batch.len() > 0 {
-                    cur_y = flush_inline_batch(mut box, doc, cs, batch, cur_y)
+                    let end=flush_inline_batch(mut box,doc,cs,batch,cur_y)
+                    if end!=cur_y {previous_block=false}
+                    cur_y=end
                     batch.clear()
                 }
-                let child = layout_block(doc, cs, c, box.content_x, cur_y, box.content_w, 0.0, Option.None)
+                let next_y=cur_y
+                if previous_block {
+                    let mt=edges_of(cs.get(c),box.content_w).mt
+                    // Adjacent in-flow block margins combine their largest
+                    // positive and most negative value, not their sum.
+                    let collapsed=std.num.max(0.0,std.num.max(previous_margin,mt))+std.num.min(0.0,std.num.min(previous_margin,mt))
+                    next_y+=collapsed-previous_margin-mt
+                }
+                let child = layout_block(doc, cs, c, box.content_x, next_y, box.content_w, 0.0, Option.None)
                 cur_y = child.y + child.h + child.margin_bottom
+                previous_block=true
+                previous_margin=child.margin_bottom
                 box.children.push(child)
             } else {
                 batch.push(c)
@@ -943,7 +959,12 @@ fn flush_inline_batch(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.c
             }
         }
     }
-    if tokens.len() == 0 { return cur_y }
+    // Collapsible whitespace alone between block siblings is not a line.
+    let meaningful=false
+    for tok in tokens {
+        if !(tok.kind is TokenKind.Space) || tok.style.white_space is engine.css.WhiteSpace.Pre {meaningful=true;break}
+    }
+    if !meaningful {return cur_y}
     layout_inline_tokens(mut box,cs, tokens, box.content_x, cur_y, box.content_w)
 }
 
@@ -1627,7 +1648,7 @@ test "proportional font advances control both width and wrap opportunity" {
     let widths=Vec.filled(224u64,512u16)
     widths[(87u32-32u32).to_u64()]=1024u16
     widths[(105u32-32u32).to_u64()]=256u16
-    cs.font_metrics.push(engine.css.FontMetrics{key:engine.css.font_family_key("Demo"),vertical_em:1.0,advances:widths})
+    cs.font_metrics.push(engine.css.FontMetrics{key:engine.css.font_family_key("Demo"),vertical_em:1.0,extra_codes:[],advances:widths})
     let b=find_box(layout_document(doc,cs,200.0,100.0).root,engine.dom.find_first(doc,doc.root,"p")) ?? layout_document(doc,cs,200.0,100.0).root
     assert b.text.len()==2u64
     assert b.text[0].text=="WWW" && b.text[0].w==48.0
@@ -1876,7 +1897,7 @@ test "ch sizes use selected zero advance and lh sizes use final line height" {
     let cs=engine.css.compute_document_styles(doc,400.0,200.0)
     let widths=Vec.filled(224u64,512u16)
     widths[16u64]=768u16
-    cs.font_metrics.push(engine.css.FontMetrics{key:engine.css.font_family_key("Demo"),vertical_em:1.0,advances:widths})
+    cs.font_metrics.push(engine.css.FontMetrics{key:engine.css.font_family_key("Demo"),vertical_em:1.0,extra_codes:[],advances:widths})
     let r=layout_document(doc,cs,400.0,200.0)
     let p=find_box(r.root,engine.dom.find_first(doc,doc.root,"p"))??r.root
     assert p.w==150.0 && p.h==90.0
@@ -1912,4 +1933,24 @@ test "numeric flex shorthand uses zero basis for equal card widths" {
     let r=layout_document(doc,cs,400.0,200.0)
     let row=find_box(r.root,engine.css.query_selector(doc,doc.root,".row"))??r.root
     assert row.children[0u64].w==145.0 && row.children[1u64].w==145.0 && row.children[1u64].x==155.0
+}
+
+test "auto block margins center a max-width constrained auto width" {
+    let doc=engine.html.parse("<style>body{margin:0}main{max-width:200px;margin:0 auto}aside{box-sizing:border-box;width:100px;margin-left:20px;margin-right:auto;padding:10px}</style><main><aside></aside></main>")
+    let cs=engine.css.compute_document_styles(doc,300.0,200.0)
+    let r=layout_document(doc,cs,300.0,200.0)
+    let main=find_box(r.root,engine.dom.find_first(doc,doc.root,"main"))??r.root
+    let aside=find_box(r.root,engine.dom.find_first(doc,doc.root,"aside"))??r.root
+    assert main.w==200.0 && main.x==50.0 && main.margin_left==50.0 && main.margin_right==50.0
+    assert aside.x==70.0 && aside.w==100.0 && aside.margin_right==80.0
+}
+
+test "whitespace between block siblings does not create a line and vertical margins collapse" {
+    let doc=engine.html.parse("<style>body{margin:0}div{height:20px}#a{margin-bottom:30px}#b{margin-top:20px;margin-bottom:10px}#c{margin-top:-5px}</style><div id=a></div> \n <div id=b></div>\n<div id=c></div>")
+    let cs=engine.css.compute_document_styles(doc,300.0,250.0)
+    let r=layout_document(doc,cs,300.0,250.0)
+    let a=find_box(r.root,engine.css.query_selector(doc,doc.root,"#a"))??r.root
+    let b=find_box(r.root,engine.css.query_selector(doc,doc.root,"#b"))??r.root
+    let c=find_box(r.root,engine.css.query_selector(doc,doc.root,"#c"))??r.root
+    assert a.y==0.0 && b.y==50.0 && c.y==75.0
 }

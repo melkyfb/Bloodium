@@ -509,7 +509,7 @@ pub struct ComputedStyle {
 }
 
 /// Bounded shared font advances in 1/1024-em units, Latin-1 codepoints 32..255.
-pub struct FontMetrics {pub key:u64,pub vertical_em:f64,pub advances:Vec<u16>}
+pub struct FontMetrics {pub key:u64,pub vertical_em:f64,pub extra_codes:Vec<u32>,pub advances:Vec<u16>}
 
 pub struct ComputedStyles {
     pub entries: Vec<ComputedStyle>
@@ -522,11 +522,16 @@ pub fn ComputedStyles.empty() -> ComputedStyles {
 
 pub fn glyph_width(cs:ComputedStyles,style:Style,cp:u32)->f64 {
     let height=std.num.clamp(style.font_size,4.0,256.0)
-    if cp>=32u32 && cp<256u32 && style.font_family!=0u64 {
+    if style.font_family!=0u64 {
         for font in cs.font_metrics {
-            if font.key==style.font_family && font.advances.len()==224u64 {
-                let base=height*std.num.min(font.advances[(cp-32u32).to_u64()].to_u64(),4096u64).to_f64()/1024.0
-                return std.num.max(base*0.25,base+style.letter_spacing)
+            if font.key==style.font_family && font.advances.len()==224u64+font.extra_codes.len() {
+                let idx=font.advances.len()
+                if cp>=32u32 && cp<256u32 {idx=(cp-32u32).to_u64()}
+                else {for j in 0u64..font.extra_codes.len() {if font.extra_codes[j]==cp {idx=224u64+j;break}}}
+                if idx<font.advances.len() {
+                    let base=height*std.num.min(font.advances[idx].to_u64(),4096u64).to_f64()/1024.0
+                    return std.num.max(base*0.25,base+style.letter_spacing)
+                }
             }
         }
     }

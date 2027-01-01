@@ -268,7 +268,7 @@ def font_frame(raw,mime):
     variable_doc['fonts']=[{'family':'referenceface','base':'https://example.com/','href':'/font','url':'https://example.com/font','mime':mime,'data':base64.b64encode(raw).decode()}]
     p=start()
     try:
-        send(p,stream_load(json.dumps(variable_doc,separators=(',',':')).encode(),flags=3))
+        send(p,stream_load(json.dumps(variable_doc,ensure_ascii=False,separators=(',',':')).encode(),flags=3))
         _,_,pixels=reply(p,1,21)
         p.stdin.close();assert p.wait(timeout=5)==0
         return pixels
@@ -291,3 +291,13 @@ assert medium_variable!=regular_variable and medium_variable!=bold_variable
 variable_doc['html']=variable_doc['html'].replace('font-weight:550','font-weight:580')
 assert font_frame(woff2_variable(),'font/woff2')==medium_variable
 print('ok - CSS intermediate 550/580 weights select the independently validated 550 face')
+
+# Author-provided punctuation outside Latin-1 uses the real glyph and
+# advance instead of collapsing to the bitmap question-mark fallback.
+from fixtures.font_fixture import ttf_extra_punctuation
+variable_doc['html']=variable_doc['html'].replace('font-weight:580','font-weight:400')
+latin=font_frame(ttf_extra_punctuation(),'font/ttf')
+variable_doc['html']=variable_doc['html'].replace('AAAA','‹‹‹‹')
+punctuation=font_frame(ttf_extra_punctuation(),'font/ttf')
+assert punctuation==latin
+print('ok - author Unicode punctuation uses its exact glyph and advance')
