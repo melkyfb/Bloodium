@@ -170,8 +170,9 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
         }
         return width
     }
+    let (before,after)=engine.css.generated_text(cs,node)
     let width: f64 = 0.0
-    let run: f64 = 0.0
+    let run: f64 = collapsed_width(cs,style,before)
     let max_run: f64 = 0.0
     for c in engine.dom.children_of(doc, node) {
         let ck = engine.dom.kind(doc, c)
@@ -202,13 +203,15 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
             run = run + inline_intrinsic(doc, cs, c, cst)
         }
     }
+    run+=collapsed_width(cs,style,after)
     if run > max_run { max_run = run }
     if max_run > width { width = max_run }
     width
 }
 
 fn inline_intrinsic(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: engine.dom.NodeId, style: engine.css.Style) -> f64 {
-    let total: f64 = 0.0
+    let (before,after)=engine.css.generated_text(cs,node)
+    let total: f64 = collapsed_width(cs,style,before)+collapsed_width(cs,style,after)
     for c in engine.dom.children_of(doc, node) {
         let ck = engine.dom.kind(doc, c)
         if ck is engine.dom.NodeKind.Text {
@@ -368,6 +371,8 @@ fn collect_inline(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node:
     }
     let self_style = cs.get(node)
     if self_style.display is engine.css.Display.None { return }
+    let (before,after)=engine.css.generated_text(cs,node)
+    if before.len()>0u64 {push_text_tokens(mut tokens,before,self_style)}
     for c in engine.dom.children_of(doc, node) {
         let ck = engine.dom.kind(doc, c)
         if ck is engine.dom.NodeKind.Text {
@@ -403,6 +408,7 @@ fn collect_inline(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node:
         }
         collect_inline(doc, cs, c, cst, cb_w, mut tokens)
     }
+    if after.len()>0u64 {push_text_tokens(mut tokens,after,self_style)}
 }
 
 // ---------------------------------------------------------------------------
@@ -411,7 +417,7 @@ fn collect_inline(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node:
 
 /// Shifts a box and its entire subtree by (dx, dy). Needed when an already-laid-out inline-block
 /// or flex item is positioned at its final coordinates.
-fn translate_box(mut b: LayoutBox, dx: f64, dy: f64) {
+pub fn translate_box(mut b: LayoutBox, dx: f64, dy: f64) {
     if dx == 0.0 && dy == 0.0 { return }
     b.x = b.x + dx
     b.y = b.y + dy
@@ -427,6 +433,29 @@ fn translate_box(mut b: LayoutBox, dx: f64, dy: f64) {
         translate_box(mut c, dx, dy)
         b.children[i] = c
     }
+}
+
+/// Bounds for the limited isolated leaf quarter-turn paint path. The
+/// layout box stays untransformed; paint and hit testing share this gate.
+pub fn quarter_turn_bounds(b:LayoutBox)->Option<(f64,f64,u64,u64)> {
+    if b.style.quarter_turn==0u8 || b.style.quarter_turn>3u8 || b.children.len()>0u64 || b.w<=0.0 || b.h<=0.0 || b.w>256.0 || b.h>256.0 || b.text.len()>32u64 {return .None}
+    let x=b.x
+    let y=b.y
+    let right=b.x+b.w
+    let bottom=b.y+b.h
+    for run in b.text {
+        x=std.num.min(x,run.x)
+        y=std.num.min(y,run.y)
+        right=std.num.max(right,run.x+run.w+std.num.max(0.0,-run.letter_spacing))
+        bottom=std.num.max(bottom,run.y+run.h)
+    }
+    let w=right-x
+    let h=bottom-y
+    if !(w>0.0 && w<=512.0 && h>0.0 && h<=512.0) {return .None}
+    let iw=w.to_u64()+if w>w.to_u64().to_f64() {1u64} else {0u64}
+    let ih=h.to_u64()+if h>h.to_u64().to_f64() {1u64} else {0u64}
+    if iw*ih>65536u64 {return .None}
+    .Some((x,y,iw,ih))
 }
 
 struct LineItem {
@@ -885,6 +914,8 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
         let kids = engine.dom.children_of(doc, node)
         let cur_y = box.content_y
         let batch: Vec<engine.dom.NodeId> = []
+        let (before,after)=engine.css.generated_text(cs,node)
+        let pending_before=before
         let previous_block=false
         let previous_margin=0.0
         for c in kids {
@@ -896,8 +927,9 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
                 block_level = is_block_display(cst.display)
             }
             if block_level {
-                if batch.len() > 0 {
-                    let end=flush_inline_batch(mut box,doc,cs,batch,cur_y)
+                if batch.len()>0u64 || pending_before.len()>0u64 {
+                    let end=flush_inline_batch(mut box,doc,cs,batch,cur_y,pending_before,"")
+                    pending_before=""
                     if end!=cur_y {previous_block=false}
                     cur_y=end
                     batch.clear()
@@ -919,8 +951,8 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
                 batch.push(c)
             }
         }
-        if batch.len() > 0 {
-            cur_y = flush_inline_batch(mut box, doc, cs, batch, cur_y)
+        if batch.len()>0u64 || pending_before.len()>0u64 || after.len()>0u64 {
+            cur_y=flush_inline_batch(mut box,doc,cs,batch,cur_y,pending_before,after)
         }
         flow_bottom = cur_y
     }
@@ -937,8 +969,9 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
     box
 }
 
-fn flush_inline_batch(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.css.ComputedStyles, batch: Vec<engine.dom.NodeId>, cur_y: f64) -> f64 {
+fn flush_inline_batch(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.css.ComputedStyles, batch: Vec<engine.dom.NodeId>, cur_y: f64,before:str,after:str) -> f64 {
     let tokens: Vec<InlineToken> = []
+    if before.len()>0u64 {push_text_tokens(mut tokens,before,box.style)}
     for n in batch {
         let k = engine.dom.kind(doc, n)
         if k is engine.dom.NodeKind.Text {
@@ -959,6 +992,7 @@ fn flush_inline_batch(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.c
             }
         }
     }
+    if after.len()>0u64 {push_text_tokens(mut tokens,after,box.style)}
     // Collapsible whitespace alone between block siblings is not a line.
     let meaningful=false
     for tok in tokens {
@@ -1249,11 +1283,20 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
         for c in items {
             let cst = flex_item_style(doc,cs,c,box.style)
             let ce = edges_of(cst, box.content_w)
-            let cw = if cst.width is engine.css.Dim.Auto {
-                std.num.max<f64>(0.0, box.content_w - ce.ml - ce.mr - ce.pl - ce.pr - ce.bl - ce.br)
-            } else { 0.0 }
-            let ov: Option<f64> = if cst.width is engine.css.Dim.Auto { Option.Some(cw) } else { Option.None }
-            let cb = layout_flex_item(doc,cs,c,box.style,box.content_x,y,box.content_w,ov)
+            let available=std.num.max(0.0,box.content_w-ce.ml-ce.mr-ce.pl-ce.pr-ce.bl-ce.br)
+            let cw=if box.style.align_items is engine.css.Align.Stretch && !ce.ml_auto && !ce.mr_auto {available}
+                else {std.num.min(available,max_content_width(doc,cs,c,cst))}
+            let ov:Option<f64>=if cst.width is engine.css.Dim.Auto {.Some(cw)} else {.None}
+            let cb=layout_flex_item(doc,cs,c,box.style,box.content_x,y,box.content_w,ov)
+            let spare=std.num.max(0.0,box.content_w-cb.w-cb.margin_left-cb.margin_right)
+            if ce.ml_auto || ce.mr_auto {
+                let left=if ce.ml_auto && ce.mr_auto {spare/2.0} else if ce.ml_auto {spare} else {0.0}
+                let right=spare-left
+                translate_box(mut cb,left,0.0)
+                cb.margin_left+=left
+                cb.margin_right+=right
+            } else if box.style.align_items is engine.css.Align.Center {translate_box(mut cb,spare/2.0,0.0)}
+            else if box.style.align_items is engine.css.Align.End {translate_box(mut cb,spare,0.0)}
             box.children.push(cb)
             y = y + box.children[box.children.len() - 1].h + box.children[box.children.len() - 1].margin_top + box.children[box.children.len() - 1].margin_bottom + row_gap
         }
@@ -1953,4 +1996,29 @@ test "whitespace between block siblings does not create a line and vertical marg
     let b=find_box(r.root,engine.css.query_selector(doc,doc.root,"#b"))??r.root
     let c=find_box(r.root,engine.css.query_selector(doc,doc.root,"#c"))??r.root
     assert a.y==0.0 && b.y==50.0 && c.y==75.0
+}
+
+test "generated pseudo strings contribute to layout without creating DOM nodes" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:20px}.row{display:flex;gap:5px}span:before{content:'X'}span::after{content:'Y'}#off::before{content:none}#off::after{content:none}</style><div class=row><span></span><span id=off></span>Next</div>")
+    let cs=engine.css.compute_document_styles(doc,300.0,100.0)
+    let r=layout_document(doc,cs,300.0,100.0)
+    let row=find_box(r.root,engine.css.query_selector(doc,doc.root,".row"))??r.root
+    let span=engine.dom.find_first(doc,doc.root,"span")
+    let b=find_box(r.root,span)??r.root
+    assert b.text.len()==2u64 && b.text[0u64].text=="X" && b.text[1u64].text=="Y"
+    assert b.w==20.0 && row.children[2u64].x==30.0
+    assert engine.dom.text_content(doc,span)=="" && engine.css.query_selector(doc,doc.root,"span::before").is_none()
+}
+
+test "column flex aligns intrinsic text and explicit-width items on the cross axis" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:20px}.column{display:flex;flex-direction:column;width:200px;align-items:center;gap:5px}.fixed{height:20px;width:60px}.end{align-items:flex-end}.stretch{align-items:stretch}</style><div class=column id=center>AB<div class=fixed></div></div><div class='column end' id=end>AB<div class=fixed></div></div><div class='column stretch' id=stretch>AB</div>")
+    let cs=engine.css.compute_document_styles(doc,300.0,300.0)
+    let r=layout_document(doc,cs,300.0,300.0)
+    let center=find_box(r.root,engine.css.query_selector(doc,doc.root,"#center"))??r.root
+    let end=find_box(r.root,engine.css.query_selector(doc,doc.root,"#end"))??r.root
+    let stretch=find_box(r.root,engine.css.query_selector(doc,doc.root,"#stretch"))??r.root
+    assert center.children[0u64].w==20.0 && center.children[0u64].x==90.0
+    assert center.children[1u64].x==70.0 && center.children[1u64].y>center.children[0u64].y
+    assert end.children[0u64].x==180.0 && end.children[1u64].x==140.0
+    assert stretch.children[0u64].w==200.0 && stretch.children[0u64].x==0.0
 }

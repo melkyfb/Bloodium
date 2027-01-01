@@ -332,3 +332,8 @@ same-bundle Firefox/Bloodium desktop/mobile first-fold geometry is close.
 Post-alpha.6: second public-page Firefox comparison (LendLoop case study),
 block auto margin centering, adjacent sibling margin collapse, and 29
 bounded author punctuation/symbol candidates. 237 Blood tests passed.
+
+Post-alpha.6: bounded pseudo-element strings, directional arrow fallback,
+column flex cross-axis alignment and leaf-only quarter-turn painting
+with matching inverse hit testing. 242 Blood tests passed; LendLoop's
+mobile flow diagram now closely matches the static Firefox reference.

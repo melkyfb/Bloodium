@@ -115,3 +115,8 @@ font size; computed absolute line height remains fixed when inherited.
 Block auto margins and adjacent sibling margin collapse improve internal
 article layout; a bounded author glyph extension renders up to 29 common
 Unicode punctuation/symbol characters beyond Latin-1 when present.
+
+Generated literal before/after content is isolated from the DOM and
+cascade-limited. Arrow fallback masks, column flex alignment and bounded
+leaf quarter-turn transforms improve responsive content; general
+pseudo-element boxes and transform composition remain future work.

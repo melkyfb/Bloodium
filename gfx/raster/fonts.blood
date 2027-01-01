@@ -175,13 +175,12 @@ fn draw_atlas_mask_profile(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,c
             for j in 0u64..atlas.extra_codes.len() {if atlas.extra_codes[j]==cp {idx=224u64+j;break}}
         }
         let in_range=idx<atlas.advances.len()
-        let advance=if in_range {h*atlas.advances[idx].to_f64()/1024.0} else {h*0.5}
+        let advance=if in_range {h*atlas.advances[idx].to_f64()/1024.0} else {fallback_base(cp,h)}
         if pen<img.w.to_f64() && pen+advance>0.0 && y+mask_h>0.0 && y<img.h.to_f64() {
             let mask=if in_range {atlas.masks[idx].clone()} else {no_mask()}
             if mask.ok {sized_mask(mut img,mask.coverage.view_of(),atlas.mask_w,atlas.mask_h,pen,y,advance,mask_h,color)}
             else {
-                let g=if cp>=32u32 && cp<=126u32 {(cp-32u32).to_u64()} else {31u64}
-                sized_mask(mut img,bitmap_mask(g,bold).view_of(),8u64,16u64,pen,y+(mask_h-h)/2.0,advance,h,color)
+                sized_mask(mut img,fallback_mask(cp,bold).view_of(),8u64,16u64,pen,y+(mask_h-h)/2.0,advance,h,color)
             }
         }
         pen+=std.num.max(advance*0.25,advance+spacing)

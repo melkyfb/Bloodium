@@ -17,6 +17,7 @@ pub struct Rule {
     pub declarations: Vec<Declaration>
     pub origin: u8
     pub order: u64
+    pub generated:u8
 }
 
 pub struct Stylesheet {
@@ -343,7 +344,7 @@ fn parse_sheet_bounded(input:str,origin:u8,vw:f64,vh:f64,level:u64)->Stylesheet 
                     let sub=parse_sheet_bounded(inner,origin,vw,vh,level+1u64)
                     for r in sub.rules {
                         if rules.len()>=4096u64 {break}
-                        rules.push(Rule{selectors:r.selectors.clone(),declarations:r.declarations.clone(),origin:r.origin,order:order})
+                        rules.push(Rule{selectors:r.selectors.clone(),declarations:r.declarations.clone(),origin:r.origin,order:order,generated:r.generated})
                         order+=1u64
                     }
                 }
@@ -371,12 +372,33 @@ fn parse_sheet_bounded(input:str,origin:u8,vw:f64,vh:f64,level:u64)->Stylesheet 
         if depth != 0 { break }
         let block = if j > block_start { text[block_start..j].clone() } else { "" }
         i = j + 1
-        let selectors = parse_selector_list(prelude.clone())
-        if selectors.len() == 0 { continue }
         let decls = parse_declarations_block(block)
         if decls.len() == 0 { continue }
-        rules.push(Rule { selectors: selectors, declarations: decls, origin: origin, order: order })
-        order = order + 1
+        let normal:Vec<Selector>=[]
+        let before:Vec<Selector>=[]
+        let after:Vec<Selector>=[]
+        for piece in split_selector_list(prelude) {
+            let selector=piece.trim()
+            let kind=0u8
+            let suffix=0u64
+            for (name,k) in [("::before",1u8),("::after",2u8),(":before",1u8),(":after",2u8)] {
+                if selector.ends_with(name) {kind=k;suffix=name.len();break}
+            }
+            let base=if suffix>0u64 {selector[0u64..selector.len()-suffix].trim()} else {selector.clone()}
+            if parse_selector(if base.len()==0u64 && kind>0u8 {"*"} else {base}) is .Some(sel) {
+                if kind==1u8 {sel.spec_type+=1u32;before.push(sel)}
+                else if kind==2u8 {sel.spec_type+=1u32;after.push(sel)}
+                else {normal.push(sel)}
+            }
+        }
+        if normal.len()>0u64 {rules.push(Rule{selectors:normal,declarations:decls.clone(),origin:origin,order:order,generated:0u8})}
+        let has_content=false
+        for d in decls {if d.name=="content" {has_content=true;break}}
+        if has_content {
+            if before.len()>0u64 && rules.len()<4096u64 {rules.push(Rule{selectors:before,declarations:decls.clone(),origin:origin,order:order,generated:1u8})}
+            if after.len()>0u64 && rules.len()<4096u64 {rules.push(Rule{selectors:after,declarations:decls.clone(),origin:origin,order:order,generated:2u8})}
+        }
+        order+=1u64
     }
     Stylesheet { rules: rules }
 }
@@ -511,13 +533,21 @@ pub struct ComputedStyle {
 /// Bounded shared font advances in 1/1024-em units, Latin-1 codepoints 32..255.
 pub struct FontMetrics {pub key:u64,pub vertical_em:f64,pub extra_codes:Vec<u32>,pub advances:Vec<u16>}
 
+pub struct GeneratedText {pub node:engine.dom.NodeId,pub before:str,pub after:str}
+
 pub struct ComputedStyles {
+    pub generated:Vec<GeneratedText>
     pub entries: Vec<ComputedStyle>
     pub font_metrics:Vec<FontMetrics>
 }
 
 pub fn ComputedStyles.empty() -> ComputedStyles {
-    ComputedStyles { entries: [],font_metrics:[] }
+    ComputedStyles { entries: [],font_metrics:[],generated:[] }
+}
+
+pub fn generated_text(cs:ComputedStyles,node:engine.dom.NodeId)->(str,str) {
+    for g in cs.generated {if g.node.index==node.index {return (g.before.clone(),g.after.clone())}}
+    ("","")
 }
 
 pub fn glyph_width(cs:ComputedStyles,style:Style,cp:u32)->f64 {
@@ -535,7 +565,8 @@ pub fn glyph_width(cs:ComputedStyles,style:Style,cp:u32)->f64 {
             }
         }
     }
-    std.num.max(height*0.125,height*0.5+style.letter_spacing)
+    let base=height*if cp>=0x2190u32 && cp<=0x2193u32 {0.75} else {0.5}
+    std.num.max(base*0.25,base+style.letter_spacing)
 }
 
 pub fn text_advance(cs:ComputedStyles,style:Style,value:str)->f64 {
@@ -668,17 +699,28 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         },
         "transform" => {
             let low=std.text.ascii_lower_str(v)
-            if low=="none" {s.translate_x=Dim.Px{v:0.0};s.translate_y=Dim.Px{v:0.0}}
+            if low=="none" {s.translate_x=Dim.Px{v:0.0};s.translate_y=Dim.Px{v:0.0};s.quarter_turn=0u8}
+            else if low.starts_with("rotate(") && low.ends_with("deg)") && low.len()>11u64 {
+                let angle=low[7u64..low.len()-4u64].trim()
+                let turn:Option<u8>=match angle {
+                    "0"|"360"|"-360"=>.Some(0u8),
+                    "90"|"-270"=>.Some(1u8),
+                    "180"|"-180"=>.Some(2u8),
+                    "270"|"-90"=>.Some(3u8),
+                    _=>.None,
+                }
+                if turn is .Some(q) {s.quarter_turn=q;s.translate_x=Dim.Px{v:0.0};s.translate_y=Dim.Px{v:0.0}}
+            }
             else if low.starts_with("translatex(") && low.ends_with(")") {
-                if parse_dim(low[11u64..low.len()-1u64],fs,root_fs,vw,vh) is .Some(d) {s.translate_x=d;s.translate_y=Dim.Px{v:0.0}}
+                if parse_dim(low[11u64..low.len()-1u64],fs,root_fs,vw,vh) is .Some(d) {s.translate_x=d;s.translate_y=Dim.Px{v:0.0};s.quarter_turn=0u8}
             } else if low.starts_with("translatey(") && low.ends_with(")") {
-                if parse_dim(low[11u64..low.len()-1u64],fs,root_fs,vw,vh) is .Some(d) {s.translate_y=d;s.translate_x=Dim.Px{v:0.0}}
+                if parse_dim(low[11u64..low.len()-1u64],fs,root_fs,vw,vh) is .Some(d) {s.translate_y=d;s.translate_x=Dim.Px{v:0.0};s.quarter_turn=0u8}
             } else if low.starts_with("translate(") && low.ends_with(")") {
                 let args=top_level_split(low[10u64..low.len()-1u64],44u8)
                 if args.len()==1u64 || args.len()==2u64 {
                     if parse_dim(args[0u64],fs,root_fs,vw,vh) is .Some(x) {
-                        if args.len()==1u64 {s.translate_x=x;s.translate_y=Dim.Px{v:0.0}}
-                        else if parse_dim(args[1u64],fs,root_fs,vw,vh) is .Some(y) {s.translate_x=x;s.translate_y=y}
+                        if args.len()==1u64 {s.translate_x=x;s.translate_y=Dim.Px{v:0.0};s.quarter_turn=0u8}
+                        else if parse_dim(args[1u64],fs,root_fs,vw,vh) is .Some(y) {s.translate_x=x;s.translate_y=y;s.quarter_turn=0u8}
                     }
                 }
             }
@@ -984,6 +1026,7 @@ fn collect_candidates(doc: engine.dom.Document, id: engine.dom.NodeId, sheets: V
     for sheet in sheets {
         for rule in sheet.rules {
             global_order+=1u64
+            if rule.generated!=0u8 {continue}
             let matched = false
             let best_id: u32 = 0u32
             let best_class: u32 = 0u32
@@ -1044,14 +1087,58 @@ pub fn compute_styles(doc: engine.dom.Document, author_sheets: Vec<Stylesheet>, 
     let sheets: Vec<Stylesheet> = [ua]
     for s in author_sheets { sheets.push(s.clone()) }
     let root_fs: f64 = 16.0
+    let pseudos:Vec<Stylesheet>=[]
+    for sheet in sheets {
+        let rules:Vec<Rule>=[]
+        for rule in sheet.rules {if rule.generated!=0u8 {rules.push(rule.clone())}}
+        if rules.len()>0u64 {pseudos.push(Stylesheet{rules:rules})}
+    }
     let result = ComputedStyles.empty()
     let root_style = Style.initial()
-    compute_recursive(doc,doc.root,root_style,sheets,vw,vh,root_fs,[],mut result)
+    compute_recursive(doc,doc.root,root_style,sheets,pseudos,vw,vh,root_fs,[],mut result)
     result
 }
 
 // Cascade priorities are preserved within each dependent property, but em
 // lengths and absolute line-height must resolve against the final font size.
+// Static literal generated text only. Pseudo-element selectors are not
+// exposed to DOM queries, and URL/attr/counter/content escapes are refused.
+fn literal_content(raw:str)->Option<str> {
+    let text=raw.trim()
+    if text=="none" || text=="normal" {return .Some("")}
+    if text.len()<2u64 || text.len()>130u64 {return .None}
+    let q=text.byte(0u64)
+    if (q!=34u8 && q!=39u8) || text.byte(text.len()-1u64)!=q {return .None}
+    let part=text[1u64..text.len()-1u64]
+    for b in std.bytes.of_str(part) {if b==q || b==92u8 {return .None}}
+    .Some(part.clone())
+}
+fn generated_content(doc:engine.dom.Document,node:engine.dom.NodeId,sheets:Vec<Stylesheet>,kind:u8)->str {
+    let candidates:Vec<Candidate>=[]
+    let order=0u64
+    for sheet in sheets {
+        for rule in sheet.rules {
+            order+=1u64
+            if rule.generated!=kind {continue}
+            let best:Option<Selector>=.None
+            for sel in rule.selectors {
+                if matches_selector(doc,node,sel) {
+                    if best.is_none() || specificity_gt(sel,best??sel) {best=.Some(sel.clone())}
+                }
+            }
+            if best is .Some(sel) {
+                for d in rule.declarations {
+                    if d.name=="content" && literal_content(d.value).is_some() {
+                        insert_candidate_after_sorted(mut candidates,Candidate{name:d.name.clone(),value:d.value.clone(),important:d.important,origin:rule.origin,spec_id:sel.spec_id,spec_class:sel.spec_class,spec_type:sel.spec_type,order:order,inline:false})
+                    }
+                }
+            }
+        }
+    }
+    if candidates.len()==0u64 {return ""}
+    literal_content(candidates[candidates.len()-1u64].value)??""
+}
+
 fn font_dependent_property(name:str)->bool {
     name.starts_with("margin-") || name.starts_with("padding-") ||
     (name.starts_with("border-") && name.ends_with("-width")) ||
@@ -1063,11 +1150,11 @@ fn font_dependent_property(name:str)->bool {
     name=="transform"
 }
 
-fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_style: Style, sheets: Vec<Stylesheet>, vw: f64, vh: f64, root_fs: f64,parent_vars:Vec<Variable>,mut out: ComputedStyles) {
+fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_style: Style, sheets: Vec<Stylesheet>, pseudos:Vec<Stylesheet>, vw: f64, vh: f64, root_fs: f64,parent_vars:Vec<Variable>,mut out: ComputedStyles) {
     let k = engine.dom.kind(doc, id)
     if k is engine.dom.NodeKind.Document || k is engine.dom.NodeKind.Fragment {
         for c in engine.dom.children_of(doc, id) {
-            compute_recursive(doc,c,parent_style,sheets,vw,vh,root_fs,parent_vars,mut out)
+            compute_recursive(doc,c,parent_style,sheets,pseudos,vw,vh,root_fs,parent_vars,mut out)
         }
         return
     }
@@ -1111,9 +1198,14 @@ fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_sty
             st.width=Dim.Px{v:std.num.clamp(w,0.0,4096.0)}
         }
     }
+    if pseudos.len()>0u64 && out.generated.len()<256u64 && !(st.display is Display.None) {
+        let before=generated_content(doc,id,pseudos,1u8)
+        let after=generated_content(doc,id,pseudos,2u8)
+        if before.len()>0u64 || after.len()>0u64 {out.generated.push(GeneratedText{node:id,before:before,after:after})}
+    }
     out.entries.push(ComputedStyle { node: id, style: st })
     for c in engine.dom.children_of(doc, id) {
-        compute_recursive(doc,c,st,sheets,vw,vh,root_fs,vars,mut out)
+        compute_recursive(doc,c,st,sheets,pseudos,vw,vh,root_fs,vars,mut out)
     }
 }
 

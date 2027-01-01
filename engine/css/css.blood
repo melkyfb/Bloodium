@@ -318,6 +318,7 @@ pub struct Style {
     pub inset_left:Dim
     pub translate_x:Dim
     pub translate_y:Dim
+    pub quarter_turn:u8
     pub color: u32
     pub background_color: u32
     pub gradient:LinearGradient
@@ -391,6 +392,7 @@ pub fn Style.initial() -> Style {
         inset_left:Dim.Auto
         translate_x:Dim.Px{v:0.0}
         translate_y:Dim.Px{v:0.0}
+        quarter_turn:0u8
         color: COLOR_BLACK
         background_color: COLOR_TRANSPARENT
         gradient:LinearGradient.initial()

@@ -80,7 +80,18 @@ fn hit(b: engine.layout.LayoutBox, x: f64, document_y: f64, document_scroll:f64,
         if !n.is_none() { return n }
     }
     if b.style.visibility is engine.css.Visibility.Hidden || b.style.opacity <= 0.0 { return engine.dom.NodeId.none() }
-    if x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h { return b.node }
+    let hx=x
+    let hy=y
+    if engine.layout.quarter_turn_bounds(b).is_some() {
+        let cx=b.x+b.w/2.0
+        let cy=b.y+b.h/2.0
+        let dx=x-cx
+        let dy=y-cy
+        let (rx,ry)=match b.style.quarter_turn {1u8=>(dy,-dx),2u8=>(-dx,-dy),_=>(-dy,dx)}
+        hx=cx+rx
+        hy=cy+ry
+    }
+    if hx >= b.x && hy >= b.y && hx < b.x + b.w && hy < b.y + b.h { return b.node }
     engine.dom.NodeId.none()
 }
 

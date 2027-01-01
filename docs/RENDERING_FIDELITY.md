@@ -552,3 +552,24 @@ pseudo-element arrows and full Unicode font fallback are still missing.
 Unicode glyph with identical reference outline/advance and all six real
 variable-font differential checks pass. Viewport and link checks passed.
 Actual captures exist for both public pages and both viewport sizes.
+
+### Post-alpha.6: generated content and mobile diagram fidelity
+
+Bounded literal `::before` and `::after` content participates in the
+cascade and intrinsic/inline layout without introducing DOM nodes. The
+profile accepts one quoted string of at most 128 bytes or none/normal;
+pseudo-specific geometry, counters, escape sequences and generated flex
+or grid items remain outside this profile. Four directional arrow masks
+provide a measured fallback when author glyphs are absent. Column flex
+cross-axis alignment now honors center, end and stretch for auto widths.
+A bounded leaf-only quarter-turn paint and inverse hit-test profile
+supports multiples of 90 degrees; arbitrary angles, transform lists and
+transform origins are not yet supported.
+
+Both LendLoop viewport captures now show their flow arrows. At 480x800,
+the LendLoop article's title, paragraph, panel and centered vertical flow
+closely match the exact-bundle Firefox reference. The arrow shapes and
+font rasterization differ. The portfolio first fold remains close in
+both tested viewports. 242 Blood tests passed, and local session,
+viewport and link integrations passed. These are static rendering
+comparisons, not general web compatibility or security certification.
