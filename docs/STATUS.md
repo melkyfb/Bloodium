@@ -8,11 +8,11 @@ Scope: trusted local/loopback laboratory plus explicit static public HTTPS CLI e
 | --- | --- | --- |
 | HTML/DOM | Tolerant tokenizer, implied tags, common entities, arena IDs with generations, DOM mutations | Full WHATWG insertion modes, streaming, Encoding Standard, WPT |
 | CSS | Subset of selectors, shorthands, cascade, inline styles, linked CSS, inherited custom properties, partial media queries and UA defaults | Complete CSS syntax and CSSOM, dynamic pseudo-classes, broader properties |
-| Layout/paint | Blocks, inlines, wrapping, simple flex and fractional grid, CPU text/background/border, bounded PNG/JPEG/WebP and direct TrueType | Comprehensive grid, tables, floats, margin collapse, SVG, WOFF2, Unicode shaping, transforms, compositor |
+| Layout/paint | Blocks, inlines, wrapping, gap-aware flex and fractional grid, CPU text/background/border, bounded PNG/JPEG/WebP, direct TrueType, WOFF1 and static null-transform WOFF2 | Comprehensive grid, tables, floats, margin collapse, SVG, transformed/variable WOFF2, Unicode shaping, transforms, compositor |
 | JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
 | Network | HTTP/1.1 GET, strict framing, 32 KiB headers, 16 MiB decompression cap, bounded loopback worker with five-second broker deadline and same-origin redirects; experimental HTTPS CLI using pinned unaudited Blood TLS 1.3, no remote JS | HTTP/2/3, full Fetch policies and streams, kernel network isolation, deadlines in legacy direct headless mode, cookies/cache |
-| Browser UI | Fixed verified 800×600 X11/XWayland content with adaptive public chrome, separate navigation status, standard keyboard shortcuts, four bounded tabs with independent histories/snapshots, page clicks/scroll, experimental static HTTPS with cancellable acquisition and same-origin link/resource policy | Native Wayland/Windows adapters, general URL navigation, persistent inactive tab renderers, async renderer, viewport reflow, complete hit testing |
+| Browser UI | X11/XWayland fixed 800×600 compatibility mode and opt-in bounded viewport reflow up to 1920×1200 with adaptive public chrome, separate navigation status, standard keyboard shortcuts, four bounded tabs with independent histories/snapshots, page clicks/scroll, experimental static HTTPS with cancellable acquisition and same-origin link/resource policy | Native Wayland/Windows adapters, general URL navigation, persistent inactive tab renderers, async renderer, full CSS responsiveness, complete hit testing |
 | Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp and per-process CPU/address-space/core limits with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
 | Release | Linux X11 and Windows headless pre-alpha artifact CI | Windows GUI, dependency/SBOM audit, signed distribution and updates |
 
@@ -293,3 +293,7 @@ The actual default HTTP client also rejects test DNS answers resolving to
 loopback; the production path retains system roots and real DNS, with no
 trust overrides. These tests are not evidence of a complete PKI/crypto audit.
 No remote JS, credentials or private browsing. See [network lab](NETWORK_LAB.md).
+
+Post-alpha.4 layout polish: bounded Grid item alignment and row-local
+measurement, with single-row preferred artwork height. See
+[rendering fidelity](RENDERING_FIDELITY.md) for verified tests and limits.

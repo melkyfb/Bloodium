@@ -224,3 +224,30 @@ try:
     p.stdin.close();assert p.wait(timeout=5)==0
 finally:stop(p)
 print('ok - WOFF1 compressed TrueType renders identically; MIME mismatch falls back')
+
+# Static WOFF2 is a genuinely different resource from the fallback. Compare
+# the same-engine pixels with its original synthetic TTF; transformed tables
+# and MIME mismatches must not get selected as valid author fonts.
+from fixtures.font_fixture import woff2
+data=woff2()
+woff2_asset={'family':family,'base':'https://example.com/','href':'/f.woff2','url':'https://example.com/f.woff2','mime':'font/woff2','data':base64.b64encode(data).decode()}
+doc['fonts']=[woff2_asset]
+p=start()
+try:
+    send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+    _,_,pixels=reply(p,1,21)
+    assert pixels==with_font and pixels!=fallback
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+transformed=bytearray(data);transformed[50]=11
+for payload,mime in [(transformed,'font/woff2'),(data,'font/ttf')]:
+    woff2_asset['data']=base64.b64encode(payload).decode()
+    woff2_asset['mime']=mime
+    p=start()
+    try:
+        send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+        _,_,pixels=reply(p,1,21)
+        assert pixels==fallback
+        p.stdin.close();assert p.wait(timeout=5)==0
+    finally:stop(p)
+print('ok - static WOFF2 renders exact source TTF pixels, not fallback; transforms and MIME mismatch fall back')

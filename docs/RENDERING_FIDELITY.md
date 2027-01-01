@@ -86,3 +86,111 @@ test results, not compatibility percentages. Extension work remains deferred.
   flex navigation, skip-link translate, rounded corners and CSS gradients.
   The real site uses data: and same-origin Manrope/Hanken variable WOFF2,
   which still need robust WOFF2 transformed tables and unicode-range selection.
+
+## Next branch — presentation/layout polish (not included in alpha.4)
+- Single bounded CSS linear-gradient layer, two to four percentage stops,
+  angles/cardinal directions, premultiplied sRGB interpolation, background
+  shorthand reset and fallback color. Uniform pixel/percentage border radius
+  clips background colors/gradients; border and descendant clipping, shadows,
+  radial/repeating gradients and multi-layer composition remain pending.
+  Synthetic pixel regression plus CSS parser tests raise total to 176.
+  Session integration passed; actual melky.tech shows rounded CTA and
+  visible LendLoop/Robot Fleet gradient artwork. This is a separate post-release
+  development branch, not the alpha.4 artifact.
+- Bounded stable CSS `order` for flex/grid children and row `flex-wrap: wrap`
+  with line-local grow/shrink, gaps and positioning; column wrapping,
+  wrap-reverse, flex basis/shrink factors and full automatic minimum size
+  behavior remain incomplete. Single translateX/translateY/translate
+  applied only to positioned boxes, using their own percentage basis;
+  flow is unchanged. Real melky.tech shows ordered separate navigation row
+  and skip link correctly translated away while unfocused; header sizing,
+  word spacing and viewport reflow still incomplete. 178 Blood tests and
+  session/link integration passed; real screenshot verified.
+- CSS `aspect-ratio` (bounded numeric or width/height) now sets the preferred
+  automatic cross dimension, with explicit heights taking precedence and
+  nonempty content allowed to expand. Logical padding/margin inline/block
+  one/two-value shorthands map to horizontal LTR physical sides; vertical
+  writing modes are not supported. Regression for artwork box dimensions,
+  179 Blood tests and session integration passed.
+- Grid item alignment now supports bounded `justify-items`, `align-items`
+  and one/two-value `place-items`; row-local alignment measures children
+  first, and one-row artwork honors its preferred explicit/aspect-ratio
+  height. Auto-width non-stretch items shrink to measured content.
+  Full track sizing, multi-row height distribution and self alignment remain
+  pending. Two red/green geometry regressions; 181 Blood tests, session/link
+  integration, and actual portfolio artwork alignment verified.
+- Explicit `inherit`, `initial` and `unset` are now retained in the
+  cascade for the supported typography, color, decoration and visibility
+  fields, rather than being dropped before UA rules are applied. This
+  fixes default blue underlined project links and incorrect inherited
+  button fonts on the actual portfolio. Decoration propagation remains
+  a simplified profile; other CSS-wide properties remain incomplete.
+  183 Blood tests and session/link integration passed.
+- Definite pixel min/max widths now contribute to atomic inline intrinsic
+  sizing. The actual navigation's minimum-size PT/EN controls remain on
+  the same row rather than wrapping into the header. Regression and
+  184 Blood tests, session/link integration and live-page capture passed.
+- Bounded viewport-fixed layer: up to 128 fixed elements, document-order
+  overlay above normal flow, left/right inset auto width, viewport
+  offsets and positioned translations. Scroll paint and click targeting
+  share viewport coordinates, tested against an overlapping link. No
+  transformed containing blocks, arbitrary z-index stacking, full
+  opposing vertical inset sizing or sticky positioning yet. On the
+  actual portfolio the header now stays fixed during scroll; its
+  transparent CSS state remains because remote scripts that toggle the
+  pinned class are disabled. 186 Blood tests plus session/link
+  integration passed.
+
+- Opt-in responsive viewport: negotiated BLS3 resize, actual media-query
+  reflow without replaying scripts, bounded 1920×1200 RGBA, exact correlated
+  dimensions, new-coordinate hit testing and dimension-tagged tab snapshots.
+  The earlier BLS1/BLS2 fixture and public load formats remain working;
+  prior fixed mode is preserved. 188 Blood tests, legacy session/link/web
+  GUI and new process/real X11 responsive regressions passed. Actual
+  melky.tech was rendered at 480×800, 1280×720 and 1600×900; layout changes
+  rather than merely scaling pixels. Typography at large sizes and flex
+  intrinsic spacing still needed polish at this point; see the subsequent
+  flex and WOFF2 milestones below.
+  Xvfb executable unavailable on this local machine; the release script
+  now includes responsive tests in CI. No new release published.
+
+- Flex row max-content measurement now sums participating outer item widths
+  and horizontal gaps (column uses the widest item), ignoring whitespace-only
+  anonymous nodes and out-of-flow nodes. Distinct nonnegative pixel-resolved
+  row/column gaps work for flex and fractional grid. Explicit shrink factors,
+  definite min/max constraints and nowrap automatic minima are respected
+  with bounded redistribution; full min-content and flex-basis sizing,
+  percentage gaps, and the complete Flexbox algorithm remain future work.
+  The same public melky.tech capture at 1600×900 and 480×800 now shows the
+  navigation as separated single-line labels instead of cramped text.
+
+- Initial static WOFF2 profile based on [W3C WOFF2](https://www.w3.org/TR/WOFF2/):
+  pinned pure-Blood Brotli (v0.0.28, no FFI or added capabilities), canonical
+  UIntBase128, known/custom table tags, duplicate and range checks, at most
+  64 tables and 512 KiB reconstructed SFNT. Exact decompressed length is
+  computed from the directory, not trusted from the header; output tables
+  are sorted and checksummed, then passed through the existing TrueType
+  atlas parser. Unsupported transforms, variable tables, collections,
+  CFF, metadata/private blocks, malformed Brotli and MIME mismatches fail
+  closed. WOFF1/TTF remain preferred when present; same-origin network and
+  IPC resource quotas remain unchanged. The decoder is a deliberately
+  narrow laboratory subset, not audited or complete WOFF2 conformance.
+  The original synthetic TTF and independently compressed WOFF2 produced
+  identical rendered pixels and differed from the fallback. A second
+  offline optional test using the installed unmodified Liberation Serif
+  Regular (OFL 1.1, SHA-256
+  `350f4ffd773cae53560c63dca3d89a5070595614fde12f772bf43feb63d81064`)
+  also produced identical TTF/WOFF2 pixels, distinct from fallback:
+  393,692-byte TTF, 184,008-byte WOFF2. Reproduce with
+  `SESSION_RENDERER=/path/to/hemato-session-renderer python3 tests/woff2_reference_integration.py /usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf`.
+  Only this optional test uses the host reference Brotli encoder; no font
+  or native codec is included in the product by this test.
+  Live melky.tech/en returned HTTP 200 with one same-origin Manrope variable
+  WOFF2 resource (Cyrillic subset), which has transformed glyf/loca and
+  variable tables; it intentionally falls back. Desktop and narrow
+  captures show the improved flex spacing, not Manrope selection.
+  Next: bounded reverse glyf/loca transforms, hmtx transform, variable
+  glyph/metric interpolation, and CSS unicode-range/weight/source selection.
+  194 Blood tests, 8 verified locked dependencies, three session/link/viewport
+  process suites, seven X11 GUI suites, and the optional real-font test
+  passed on Pop!_OS. No new release published.

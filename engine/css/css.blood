@@ -313,8 +313,12 @@ pub struct Style {
     pub inset_right:Dim
     pub inset_bottom:Dim
     pub inset_left:Dim
+    pub translate_x:Dim
+    pub translate_y:Dim
     pub color: u32
     pub background_color: u32
+    pub gradient:LinearGradient
+    pub corner_radius:Dim
     pub font_size: f64
     pub font_family:u64
     pub font_mono_fallback:bool
@@ -330,6 +334,7 @@ pub struct Style {
     pub opacity: f64
     pub width: Dim
     pub height: Dim
+    pub aspect_ratio:f64
     pub min_width: Dim
     pub max_width: Dim
     pub min_height: Dim
@@ -355,9 +360,14 @@ pub struct Style {
     pub grid_tracks:GridTracks
     pub grid_span:u64
     pub flex_direction: FlexDirection
+    pub flex_wrap:bool
+    pub item_order:i64
     pub justify_content: Justify
     pub align_items: Align
-    pub gap: f64
+    pub justify_items: Align
+    pub row_gap: f64
+    pub column_gap: f64
+    pub flex_shrink: f64
     pub flex_grow: f64
     pub line_height: f64
     pub list_bullet: bool
@@ -371,8 +381,12 @@ pub fn Style.initial() -> Style {
         inset_right:Dim.Auto
         inset_bottom:Dim.Auto
         inset_left:Dim.Auto
+        translate_x:Dim.Px{v:0.0}
+        translate_y:Dim.Px{v:0.0}
         color: COLOR_BLACK
         background_color: COLOR_TRANSPARENT
+        gradient:LinearGradient.initial()
+        corner_radius:Dim.Px{v:0.0}
         font_size: 16.0
         font_family:0u64
         font_mono_fallback:false
@@ -388,6 +402,7 @@ pub fn Style.initial() -> Style {
         opacity: 1.0
         width: Dim.Auto
         height: Dim.Auto
+        aspect_ratio:0.0
         min_width: Dim.Auto
         max_width: Dim.Auto
         min_height: Dim.Auto
@@ -413,9 +428,14 @@ pub fn Style.initial() -> Style {
         grid_tracks:GridTracks.initial()
         grid_span:1u64
         flex_direction: FlexDirection.Row
+        flex_wrap:false
+        item_order:0i64
         justify_content: Justify.Start
         align_items: Align.Stretch
-        gap: 0.0
+        justify_items: Align.Stretch
+        row_gap: 0.0
+        column_gap: 0.0
+        flex_shrink: 1.0
         flex_grow: 0.0
         line_height: 1.25
         list_bullet: false

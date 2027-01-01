@@ -70,16 +70,16 @@ pub fn paint_scrolled_resources(doc:engine.dom.Document,cs:engine.css.ComputedSt
     img
 }
 
-fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64, scroll: f64,images:Vec<ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>) {
+fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64, document_scroll: f64,images:Vec<ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>) {
     if depth > 256u64 { return }
     let s = b.style
+    let scroll=if s.position is engine.css.Position.Fixed {0.0} else {document_scroll}
     if s.display is engine.css.Display.None { return }
     if !(s.visibility is engine.css.Visibility.Hidden) {
         let opacity_visible = s.opacity > 0.0
         if opacity_visible {
-            if engine.css.color_alpha(s.background_color) > 0u8 && b.node.index != propagated_index {
-                gfx.raster.fill_rect(mut img, b.x, b.y - scroll, b.w, b.h, s.background_color)
-            }
+            let bg=if b.node.index==propagated_index {0u32} else {s.background_color}
+            paint_background(mut img,b.x,b.y-scroll,b.w,b.h,bg,s.gradient,s.corner_radius)
             if s.border_top_width > 0.0 {
                 gfx.raster.fill_rect(mut img, b.x, b.y - scroll, b.w, s.border_top_width, s.border_top_color)
             }
@@ -187,4 +187,15 @@ test "SVG text is painted as bounded static glyphs, not separate HTML layout" {
     }
     assert blue>0u64
     assert img.px[(50u64*100u64+10u64)*4u64]==255u8
+}
+
+test "CSS linear gradient and rounded background paint distinct colors and clipped corners" {
+    let doc=engine.html.parse("<style>body{margin:0;background:#ffffff}div{width:100px;height:50px;border-radius:12px;background:linear-gradient(90deg,#ff0000,#0000ff)}</style><div></div>")
+    let cs=engine.css.compute_document_styles(doc,120.0,60.0)
+    let res=engine.layout.layout_document(doc,cs,120.0,60.0)
+    let img=paint_viewport(doc,cs,res,60u64)
+    let a=(25u64*120u64+10u64)*4u64
+    let b=(25u64*120u64+90u64)*4u64
+    assert img.px[a]>img.px[a+2u64] && img.px[b+2u64]>img.px[b]
+    assert img.px[0u64]==255u8 && img.px[1u64]==255u8 && img.px[2u64]==255u8
 }

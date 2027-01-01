@@ -38,3 +38,10 @@ def woff():
         tables+=padded
         offset+=len(padded)
     return struct.pack('>4sIIHHIHHIIIII',b'wOFF',flavor,offset,count,0,len(raw),1,0,0,0,0,0,0)+directory+tables
+
+
+def woff2():
+    """Static null-transform wrapper of ttf(); reference Brotli encoder, q9, w16.
+    Directory is reversed to exercise SFNT table sorting. No runtime native codec.
+    """
+    return bytes.fromhex("774f463200010000000000b800070000000001580000007a0001000000000000000000000000000000000000000000000420cb06030802240136ca22002ca21a00995875dbdd3b7868a609ec058324b1b7e4c6230ce120c3c64b3b5b9e68186000dc5dd2df47c3c96e94f06c3ac47dd370c8238f5392d496765d2b7cfd83abf3d17ad1002463b0add71a00bf710aa528f498b7ef69cfc1a5a104b63d21c2f055c2be2489e005fc27327bd8d59ee0e8447f79ee553eea5e05")

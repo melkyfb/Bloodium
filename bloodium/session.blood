@@ -49,16 +49,34 @@ pub fn session_scroll(mut s: DocumentSession, y: u64) {
     s.scroll = std.num.min(y, session_max_scroll(s))
 }
 
+/// Recompute style/layout with real viewport units and media queries without
+/// restarting the document, replaying script or changing its network authority.
+pub fn session_resize(mut s:DocumentSession,w:u64,h:u64)->bool {
+    if w==0u64 || h==0u64 || w>1920u64 || h>1200u64 {return false}
+    s.width=w;s.height=h
+    s.styles=engine.css.compute_document_styles_external(s.doc,w.to_f64(),h.to_f64(),s.external)
+    apply_image_sizes(s.doc,mut s.styles,s.images)
+    apply_font_metrics(mut s.styles,s.fonts)
+    s.layout=engine.layout.layout_document(s.doc,s.styles,w.to_f64(),h.to_f64())
+    s.scroll=std.num.min(s.scroll,session_max_scroll(s))
+    true
+}
+
+pub fn session_viewport(s:DocumentSession)->(u16,u16) {(s.width.to_u16(),s.height.to_u16())}
+
 pub fn session_offset(s: DocumentSession) -> u64 { s.scroll }
 
 /// Reverse paint order; only the represented visible box subtree is hit-tested.
 /// Inline spans that have no independent layout boxes do not get their own target yet.
-fn hit(b: engine.layout.LayoutBox, x: f64, y: f64, depth: u64) -> engine.dom.NodeId {
+fn hit(b: engine.layout.LayoutBox, x: f64, document_y: f64, document_scroll:f64, depth: u64) -> engine.dom.NodeId {
     if depth > 256u64 || b.style.display is engine.css.Display.None { return engine.dom.NodeId.none() }
+    let fixed=b.style.position is engine.css.Position.Fixed
+    let y=if fixed {document_y-document_scroll} else {document_y}
+    let scroll=if fixed {0.0} else {document_scroll}
     let i = b.children.len()
     while i > 0u64 {
         i -= 1u64
-        let n = hit(b.children[i], x, y, depth + 1u64)
+        let n = hit(b.children[i], x, y, scroll, depth + 1u64)
         if !n.is_none() { return n }
     }
     if b.style.visibility is engine.css.Visibility.Hidden || b.style.opacity <= 0.0 { return engine.dom.NodeId.none() }
@@ -100,7 +118,7 @@ pub fn session_click(mut s:DocumentSession,x:u64,y:u64)->LinkIntent {session_cli
 
 pub fn session_click_mode(mut s: DocumentSession, x: u64, y: u64, remote:bool) -> LinkIntent {
     if x >= s.width || y >= s.height || session_failed(s) { return .Noop }
-    let node = hit(s.layout.root, x.to_f64(), (y + s.scroll).to_f64(), 0u64)
+    let node = hit(s.layout.root, x.to_f64(), (y + s.scroll).to_f64(),s.scroll.to_f64(), 0u64)
     if node.is_none() { return .Noop }
     let link = nearest_link(s.doc, node)
     let canceled = false

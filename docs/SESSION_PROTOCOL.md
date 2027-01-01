@@ -1,4 +1,4 @@
-# BLS1 / BLS2 persistent document session
+# BLS1 / BLS2 / BLS3 persistent document session
 
 ## Scope and topology
 
@@ -66,8 +66,8 @@ by kind-5 chunk messages with the same ID and epoch, zero-based index in
 the x field, zero y/flags/reserved, and exactly min(4,072, remaining) body
 bytes. Every header is checked before reading the body. No JS flag is
 accepted. The complete byte stream is decoded as UTF-8 only after all
-chunks arrive, preserving split codepoints. Subsequent commands and frames
-use BLS1 exclusively. A wrong epoch, missing/duplicate index, oversize or
+chunks arrive, preserving split codepoints. Subsequent commands and frames use BLS1 (and BLS2 typed href responses)
+unless a BLS3 resize is explicitly negotiated. A wrong epoch, missing/duplicate index, oversize or
 truncated body fails closed, without rendering a partial document.
 
 The broker writes the bounded wire message with nonblocking pipe writes and
@@ -94,7 +94,7 @@ height capped at 16,384px. Painting translates y coordinates into a fixed-size
 raster and clips fill loops before conversion, preventing enormous off-screen
 rectangles from driving huge paint loops. No full-document raster is allocated
 for scrolling. Keyboard DOM events, input controls, text selection, focus,
-resize/reflow, native Wayland/Win32 and general network navigation remain pending. Both renderers lower RLIMIT_AS to at most 512 MiB, RLIMIT_CPU to 15 cumulative CPU seconds, and RLIMIT_CORE to zero before reading input, preserving stricter inherited values.
+full resize scheduling, native Wayland/Win32 and general network navigation remain pending. Both renderers lower RLIMIT_AS to at most 512 MiB, RLIMIT_CPU to 15 cumulative CPU seconds, and RLIMIT_CORE to zero before reading input, preserving stricter inherited values.
 
 ## Reproduction
 
@@ -128,3 +128,39 @@ URL; only bounded same-origin links are allowed and the network worker
 refuses cross-origin redirects before transport. The broker independently
 validates the returned final origin. Remote JS, download and new-window
 actions remain disabled.
+
+
+## BLS3 negotiated viewport
+
+The opt-in Linux shell `--responsive-web-ui` begins with the unchanged
+BLS1/BLS2 document load and 800×600 response. The trusted broker may then send
+a BLS3 version-3 kind-6 resize command (24-byte header, zero flags, reserved
+and body; width and height in x/y). Width 1..1920, height 1..1200; maxima
+are independent and cap RGBA bytes at 9,216,000. The current document
+epoch and next sequential ID are required. A successful resize recomputes
+media queries, style, image/font metrics and layout, clamps scroll, and
+repaints without replaying scripts or acquiring any network resource.
+
+After negotiation all further resize, click and scroll requests are BLS3.
+The renderer rejects BLS1 downgrades, BLS3 input before negotiation,
+stale IDs/epochs, and click coordinates outside the negotiated viewport.
+A response is BLS3 kind 4 with the usual flags and scroll coordinates,
+a four-byte little-endian (width,height) prefix, exact tightly packed RGBA,
+and an optional bounded href only for a click. The broker knows dimensions
+before sending and rejects inconsistent declared body size before reading
+the entire response; it checks the dimension prefix independently (including
+swapped equal-area dimensions), flags, correlation, scroll and exact length.
+A failed event aborts the child, preserving its last verified raster and
+navigation state. Renderer limits and link authority remain unchanged.
+
+The X11 shell coalesces pending configure events to the latest window size
+before requesting resize. Inactive tabs keep a bounded snapshot tagged with
+its dimensions and history; allocation must succeed before swapping tabs.
+Each new document starts at legacy size then requests the active viewport.
+Native pixel allocation and layout stay separate. Windows larger than caps
+are clipped rather than allocating beyond policy; renderer operations are
+still synchronous, and the cumulative request/lifetime limits still apply.
+The original --experimental-web-ui mode remains fixed-size for compatibility.
+Responsive mode does not imply complete CSS/JS, high-DPI or Web Platform
+conformance. Tests: `viewport_integration.py` and
+`viewport_gui_integration.py` (real X11 window with synthetic public content).

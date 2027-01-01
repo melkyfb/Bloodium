@@ -129,11 +129,24 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
         return
     }
     if value == "inherit" || value == "initial" || value == "unset" {
-        // Inheritance is the default for inherited fields and child styles start from
-        // inherited values; `initial`/`unset` are approximated by ignoring the declaration.
+        // Preserve supported CSS-wide keywords through the cascade.
+        // The winning declaration must override the UA or earlier author value.
+        let property=if name=="text-decoration" {"text-decoration-line"} else {name}
+        out.push(Declaration{name:property,value:value,important:important})
         return
     }
     if name=="inset" {expand_four(mut out,"","",value,important);return}
+    if name=="padding-inline" || name=="padding-block" || name=="margin-inline" || name=="margin-block" {
+        let parts=split_tokens(value)
+        if parts.len()==1u64 || parts.len()==2u64 {
+            let prefix=if name.starts_with("padding") {"padding-"} else {"margin-"}
+            let first=if name.ends_with("-inline") {"left"} else {"top"}
+            let second=if name.ends_with("-inline") {"right"} else {"bottom"}
+            out.push(Declaration{name:"${prefix}${first}",value:parts[0u64].clone(),important:important})
+            out.push(Declaration{name:"${prefix}${second}",value:parts[parts.len()-1u64].clone(),important:important})
+        }
+        return
+    }
     if name == "margin" {
         expand_four(mut out, "margin-", "", value, important)
         return
@@ -163,13 +176,16 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
         return
     }
     if name == "background" {
-        let tokens = split_tokens(value)
-        let chose = "transparent"
-        for tok in tokens {
-            if tok == "none" { chose = "transparent" }
-            else if parse_color(tok.clone()).is_some() { chose = tok.clone() }
+        let chose="transparent"
+        let gradient="none"
+        for layer in top_level_split(value,44u8) {
+            if gradient=="none" && parse_linear_gradient(layer.trim()).is_some() {gradient=layer.trim().clone()}
+            for tok in split_tokens(layer) {
+                if parse_color(tok.clone()).is_some() {chose=tok.clone()}
+            }
         }
-        out.push(Declaration { name: "background-color", value: chose, important: important })
+        out.push(Declaration{name:"background-color",value:chose,important:important})
+        out.push(Declaration{name:"background-image",value:gradient,important:important})
         return
     }
     if name == "text-decoration" {
@@ -567,9 +583,45 @@ fn parse_border_width(value: str, fs: f64, root_fs: f64, vw: f64, vh: f64) -> Op
     }
 }
 
-fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: f64, vw: f64, vh: f64) {
+fn parse_item_align(value:str)->Option<Align> {
+    match std.text.ascii_lower_str(value) {
+        "center"=>.Some(Align.Center),
+        "end"|"flex-end"=>.Some(Align.End),
+        "start"|"flex-start"=>.Some(Align.Start),
+        "stretch"|"normal"=>.Some(Align.Stretch),
+        _=>.None,
+    }
+}
+
+fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f64, vw: f64, vh: f64) {
     let fs = s.font_size
+    let parent_fs=parent.font_size
     let v = value.trim()
+    if v=="inherit" || v=="initial" || v=="unset" {
+        // Supported inherited typography fields and text-decoration-line.
+        // Decoration propagation remains simplified in this layout profile.
+        let inherited=name!="text-decoration-line" && name!="background-color"
+        let src=if v=="inherit" || (v=="unset" && inherited) {parent} else {Style.initial()}
+        match name {
+            "color"=>{s.color=src.color},
+            "background-color"=>{s.background_color=src.background_color},
+            "text-decoration-line"=>{s.underline=src.underline;s.line_through=src.line_through},
+            "font-family"=>{s.font_family=src.font_family;s.font_mono_fallback=src.font_mono_fallback},
+            "font-size"=>{s.font_size=src.font_size},
+            "font-weight"=>{s.font_weight=src.font_weight},
+            "font-style"=>{s.italic=src.italic},
+            "line-height"=>{s.line_height=src.line_height},
+            "font"=>{
+                s.font_family=src.font_family;s.font_mono_fallback=src.font_mono_fallback
+                s.font_size=src.font_size;s.font_weight=src.font_weight;s.italic=src.italic;s.line_height=src.line_height
+            },
+            "text-align"=>{s.text_align=src.text_align},
+            "white-space"=>{s.white_space=src.white_space},
+            "visibility"=>{s.visibility=src.visibility},
+            _=>(),
+        }
+        return
+    }
     match name {
         "display" => {
             let low = std.text.ascii_lower_str(v.clone())
@@ -585,6 +637,23 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             else if low == "table-cell" { s.display = Display.InlineBlock }
             else if low == "inline-flex" { s.display = Display.InlineFlex }
         },
+        "transform" => {
+            let low=std.text.ascii_lower_str(v)
+            if low=="none" {s.translate_x=Dim.Px{v:0.0};s.translate_y=Dim.Px{v:0.0}}
+            else if low.starts_with("translatex(") && low.ends_with(")") {
+                if parse_dim(low[11u64..low.len()-1u64],fs,root_fs,vw,vh) is .Some(d) {s.translate_x=d;s.translate_y=Dim.Px{v:0.0}}
+            } else if low.starts_with("translatey(") && low.ends_with(")") {
+                if parse_dim(low[11u64..low.len()-1u64],fs,root_fs,vw,vh) is .Some(d) {s.translate_y=d;s.translate_x=Dim.Px{v:0.0}}
+            } else if low.starts_with("translate(") && low.ends_with(")") {
+                let args=top_level_split(low[10u64..low.len()-1u64],44u8)
+                if args.len()==1u64 || args.len()==2u64 {
+                    if parse_dim(args[0u64],fs,root_fs,vw,vh) is .Some(x) {
+                        if args.len()==1u64 {s.translate_x=x;s.translate_y=Dim.Px{v:0.0}}
+                        else if parse_dim(args[1u64],fs,root_fs,vw,vh) is .Some(y) {s.translate_x=x;s.translate_y=y}
+                    }
+                }
+            }
+        }
         "position" => {
             let low = std.text.ascii_lower_str(v.clone())
             if low == "relative" { s.position = Position.Relative }
@@ -596,10 +665,38 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             let c = parse_color(v.clone())
             if c is .Some(col) { s.color = col }
         },
+        "background-image" => {
+            if v=="none" {s.gradient=LinearGradient.initial()}
+            else if parse_linear_gradient(v) is .Some(g) {s.gradient=g}
+        }
+        "border-radius" => {
+            let parts=split_tokens(v)
+            if parts.len()==1u64 {
+                if parse_dim(parts[0u64],fs,root_fs,vw,vh) is .Some(d) {
+                    if !(d is Dim.Auto) {s.corner_radius=d}
+                }
+            }
+        }
         "background-color" => {
             let c = parse_color(v.clone())
             if c is .Some(col) { s.background_color = col }
         },
+        "aspect-ratio" => {
+            if v=="auto" {s.aspect_ratio=0.0}
+            else {
+                let parts=top_level_split(v,47u8)
+                if parts.len()==1u64 || parts.len()==2u64 {
+                    let a:Option<f64>=try std.num.parse_f64(parts[0u64].trim())
+                    let b:Option<f64>=if parts.len()==2u64 {try std.num.parse_f64(parts[1u64].trim())} else {.Some(1.0)}
+                    if a is .Some(n) {if b is .Some(d) {
+                        if n>0.0 && d>0.0 && !std.f64.is_nan(n) && !std.f64.is_nan(d) && !std.f64.is_infinite(n) && !std.f64.is_infinite(d) {
+                            let r=n/d
+                            if r>=0.01 && r<=100.0 {s.aspect_ratio=r}
+                        }
+                    }}
+                }
+            }
+        }
         "font-family" => {s.font_family=font_family_key(value);s.font_mono_fallback=font_mono_fallback(value)}
         "font-size" => {
             let f = parse_font_size(v.clone(), parent_fs, root_fs, vw, vh)
@@ -722,6 +819,14 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             if low == "border-box" { s.box_sizing_border = true }
             else if low == "content-box" { s.box_sizing_border = false }
         },
+        "flex-wrap" => {
+            if v=="wrap" {s.flex_wrap=true}
+            else if v=="nowrap" {s.flex_wrap=false}
+        }
+        "order" => {
+            let n:Option<i64>=try std.num.parse_i64(v)
+            if n is .Some(order) {s.item_order=std.num.clamp(order,-1000i64,1000i64)}
+        }
         "flex-direction" => {
             let low = std.text.ascii_lower_str(v.clone())
             if low == "column" || low == "column-reverse" { s.flex_direction = FlexDirection.Column }
@@ -734,18 +839,36 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             else if low == "space-between" { s.justify_content = Justify.SpaceBetween }
             else if low == "flex-start" || low == "start" || low == "left" { s.justify_content = Justify.Start }
         },
-        "align-items" => {
-            let low = std.text.ascii_lower_str(v.clone())
-            if low == "center" { s.align_items = Align.Center }
-            else if low == "flex-end" || low == "end" { s.align_items = Align.End }
-            else if low == "flex-start" || low == "start" { s.align_items = Align.Start }
-            else if low == "stretch" { s.align_items = Align.Stretch }
+        "align-items" => {if parse_item_align(v) is .Some(a) {s.align_items=a}},
+        "justify-items" => {if parse_item_align(v) is .Some(a) {s.justify_items=a}},
+        "place-items" => {
+            let parts=split_tokens(v)
+            if parts.len()==1u64 || parts.len()==2u64 {
+                let a=parse_item_align(parts[0u64])
+                let j=if parts.len()==2u64 {parse_item_align(parts[1u64])} else {a}
+                if a is .Some(align) && j is .Some(justify) {s.align_items=align;s.justify_items=justify}
+            }
         },
         "grid-column" => {if parse_grid_span(value) is .Some(span) {s.grid_span=span}},
         "grid-template-columns" => {if parse_grid_tracks(v) is .Some(tracks) {s.grid_tracks=tracks}}
-        "gap" | "row-gap" | "column-gap" => {
-            let d = parse_dim(v.clone(), fs, root_fs, vw, vh)
-            if d is .Some(Dim.Px { v: px }) { s.gap = px }
+        "gap" => {
+            let parts=split_tokens(v)
+            if parts.len()==1u64 || parts.len()==2u64 {
+                let r=parse_dim(parts[0u64],fs,root_fs,vw,vh)
+                let c=if parts.len()==2u64 {parse_dim(parts[1u64],fs,root_fs,vw,vh)} else {r}
+                if r is .Some(Dim.Px{v:row}) && c is .Some(Dim.Px{v:col}) {
+                    if row>=0.0 && col>=0.0 {s.row_gap=row;s.column_gap=col}
+                }
+            }
+        },
+        "row-gap" | "column-gap" => {
+            if parse_dim(v.clone(),fs,root_fs,vw,vh) is .Some(Dim.Px{v:px}) && px>=0.0 {
+                if name=="row-gap" {s.row_gap=px} else {s.column_gap=px}
+            }
+        },
+        "flex-shrink" => {
+            let parsed:Option<f64>=try std.num.parse_f64(v)
+            if parsed is .Some(f) && f>=0.0 && f<=10000.0 {s.flex_shrink=f}
         },
         "flex-grow" | "flex" => {
             let f = try { std.num.parse_f64(v.clone())? } catch { std.Malformed { .. } => 0.0 }
@@ -864,9 +987,9 @@ fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_sty
                 if resolve_vars(c.value,vars,[],0u64) is .Some(value) {
                     let expanded:Vec<Declaration>=[]
                     expand_declaration(mut expanded,c.name,value,c.important)
-                    for d in expanded {apply_property(mut st,d.name,d.value,parent_style.font_size,root_fs,vw,vh)}
+                    for d in expanded {apply_property(mut st,d.name,d.value,parent_style,root_fs,vw,vh)}
                 }
-            } else {apply_property(mut st,c.name,c.value,parent_style.font_size,root_fs,vw,vh)}
+            } else {apply_property(mut st,c.name,c.value,parent_style,root_fs,vw,vh)}
         }
     }
     if engine.dom.tag_name(doc,id)=="svg" {
@@ -1011,4 +1134,22 @@ test "HTML dialog is hidden until open attribute is present" {
     let cs=compute_document_styles(doc,400.0,300.0)
     assert cs.get(query_selector(doc,doc.root,"#closed")).display is Display.None
     assert cs.get(query_selector(doc,doc.root,"#opened")).display is Display.Block
+}
+
+test "explicit inherited colors and decorations override lower priority UA links" {
+    let doc=engine.html.parse("<style>body{color:#123456}a{color:inherit;text-decoration:inherit}#reset{color:initial;text-decoration:initial}</style><a id=normal>linked</a><div style='color:#abcdef;text-decoration:underline'><a id=parent>parent</a><a id=reset>reset</a></div>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let normal=cs.get(query_selector(doc,doc.root,"#normal"))
+    let parent=cs.get(query_selector(doc,doc.root,"#parent"))
+    let reset=cs.get(query_selector(doc,doc.root,"#reset"))
+    assert normal.color==0xff123456u32 && !normal.underline
+    assert parent.color==0xffabcdefu32 && parent.underline
+    assert reset.color==COLOR_BLACK && !reset.underline
+}
+
+test "font inherit resets lower priority font size weight and family" {
+    let doc=engine.html.parse("<style>body{font-size:22px;font-weight:500;font-family:Demo}button{font-size:10px;font-family:monospace;font-weight:bold}button{font:inherit}</style><button>hello</button>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let b=cs.get(query_selector(doc,doc.root,"button"))
+    assert b.font_size==22.0 && b.font_weight==500u16 && b.font_family==font_family_key("Demo")
 }

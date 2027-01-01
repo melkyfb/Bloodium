@@ -142,15 +142,49 @@ test "WOFF compressed tables reconstruct a real synthetic TrueType glyph" {
     assert decode_woff1(metadata).is_none()
 }
 
-/// MIME must agree with the selected container; raw CFF and WOFF2 remain
-/// explicit fallbacks. All parsing occurs in the bounded renderer.
+/// MIME must agree with the selected container; transformed WOFF2 and CFF
+/// remain explicit fallbacks. All parsing occurs in the bounded renderer.
 pub fn decode_external_font(raw:[u8],mime:str,key:u64)->Option<FontAtlas> {
     if raw.len<4u64 || raw.len>WOFF_LIMIT {return .None}
     if mime=="font/woff" || mime=="application/font-woff" {
         let .Some(sfnt)=decode_woff1(raw) else {return .None}
         return font_atlas(sfnt,key)
     }
+    if mime=="font/woff2" {
+        let .Some(sfnt)=decode_woff2_static(raw) else {return .None}
+        return font_atlas(sfnt,key)
+    }
     if mime!="font/ttf" && mime!="font/sfnt" && mime!="application/x-font-ttf" {return .None}
     if std.bytes.load_u32_be(raw,0u64)!=0x00010000u32 {return .None}
     font_atlas(raw,key)
+}
+
+
+test "static WOFF2 wrapper selects a real named TrueType glyph" {
+    let raw=std.enc.hex_decode_vec("774f463200010000000000b800070000000001580000007a0001000000000000000000000000000000000000000000000420cb06030802240136ca22002ca21a00995875dbdd3b7868a609ec058324b1b7e4c6230ce120c3c64b3b5b9e68186000dc5dd2df47c3c96e94f06c3ac47dd370c8238f5392d496765d2b7cfd83abf3d17ad1002463b0add71a00bf710aa528f498b7ef69cfc1a5a104b63d21c2f055c2be2489e005fc27327bd8d59ee0e8447f79ee553eea5e05")?
+    let .Some(atlas)=decode_external_font(raw,"font/woff2",10u64) else {assert false;return}
+    assert atlas.key==10u64 && atlas.advances[33u64]==614u16 && atlas.masks[33u64].ok
+    let .Some(sfnt)=decode_woff2_static(raw) else {assert false;return}
+    assert sfnt_checksum(sfnt)==0xb1b0afbau32
+    assert decode_external_font(raw,"font/woff",10u64).is_none()
+    assert decode_external_font(raw,"font/ttf",10u64).is_none()
+    let transformed=raw.clone()
+    transformed[50u64]=11u8
+    assert decode_woff2_static(transformed).is_none()
+    let duplicate=raw.clone()
+    duplicate[52u64]=4u8
+    assert decode_woff2_static(duplicate).is_none()
+    let bad=raw.clone()
+    bad[49u64]=128u8
+    assert decode_woff2_static(bad).is_none()
+    let length=raw.clone()
+    length[49u64]=31u8
+    assert decode_woff2_static(length).is_none()
+    let metadata=raw.clone()
+    metadata[31u64]=1u8
+    assert decode_woff2_static(metadata).is_none()
+    let oversized=raw.clone()
+    oversized[23u64]=255u8
+    assert decode_woff2_static(oversized).is_none()
+    assert decode_woff2_static(raw[0u64..raw.len()-1u64]).is_none()
 }

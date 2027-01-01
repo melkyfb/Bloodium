@@ -7,6 +7,9 @@ pub struct LiveSession {
     id: u32
     epoch: u32
     remote:bool
+    responsive:bool
+    width:u16
+    height:u16
 }
 
 pub struct SessionStart {
@@ -21,7 +24,7 @@ pub const MAX_INTERACTIVE_HTML: u64 = 4072u64
 const SESSION_LIFETIME_NS: u64 = 600000000000u64
 const SESSION_RESPONSE_NS: u64 = 5000000000u64
 
-fn receive_frame(mut child: std.sys.IoChild, id: u32, epoch: u32) -> Option<bloodium.ipc.SessionFrame> needs { std.sys.Clock } {
+fn receive_frame(mut child: std.sys.IoChild, id: u32, epoch: u32,responsive:bool,w:u16,h:u16) -> Option<bloodium.ipc.SessionFrame> needs { std.sys.Clock } {
     let expected = bloodium.ipc.HEADER_SIZE
     let started = std.sys.Clock.now()
     let out = std.bytes.Bytes.new()
@@ -31,12 +34,12 @@ fn receive_frame(mut child: std.sys.IoChild, id: u32, epoch: u32) -> Option<bloo
         let n = try { child.read_stdout_within(mut out, SESSION_RESPONSE_NS - elapsed)? } catch { std.sys.IoError { .. } => return .None }
         if n==0u64 {return .None}
         if out.len()>=bloodium.ipc.HEADER_SIZE {
-            let .Some(size)=bloodium.ipc.session_response_size(out.view_of(),id,epoch) else {return .None}
+            let .Some(size)=if responsive {bloodium.ipc.viewport_response_size(out.view_of(),id,epoch,w,h)} else {bloodium.ipc.session_response_size(out.view_of(),id,epoch)} else {return .None}
             expected=bloodium.ipc.HEADER_SIZE+size
             if out.len()>expected {return .None}
         }
     }
-    bloodium.ipc.session_decode_response(out.view_of(), id, epoch)
+    if responsive {bloodium.ipc.viewport_decode_response(out.view_of(),id,epoch,w,h)} else {bloodium.ipc.session_decode_response(out.view_of(),id,epoch)}
 }
 
 /// Do not let a stopped or malicious renderer block on a full input pipe.
@@ -77,19 +80,23 @@ fn start_session_mode(renderer:str,epoch:u32,html:str,run_js:bool,remote:bool,st
     let child = try { std.sys.spawn_io(cmd, options)? } catch { std.sys.IoError { .. } => return .None }
     let sent = send_bounded(mut child,request)
     if !sent { child.abort(); return .None }
-    let .Some(frame) = receive_frame(mut child, 1u32, epoch) else { child.abort(); return .None }
+    let .Some(frame) = receive_frame(mut child, 1u32, epoch,false,bloodium.ipc.MAX_RASTER_WIDTH,bloodium.ipc.MAX_RASTER_HEIGHT) else { child.abort(); return .None }
     if frame.link != bloodium.ipc.LinkIntent.Noop { child.abort(); return .None }
-    .Some(SessionStart { session: LiveSession { child: child, id: 1u32, epoch: epoch,remote:remote }, frame: frame })
+    .Some(SessionStart { session: LiveSession { child: child, id: 1u32, epoch: epoch,remote:remote,responsive:false,width:frame.width,height:frame.height }, frame: frame })
 }
 
 pub fn session_event(mut s: LiveSession, kind: u8, x: u16, y: u16) -> Option<bloodium.ipc.SessionFrame> needs { std.sys.Clock } {
     if s.id >= bloodium.ipc.SESSION_MAX_MESSAGES { return .None }
     let next = s.id + 1u32
-    let request = bloodium.ipc.session_command(kind, next, s.epoch, x, y)
+    let responsive=s.responsive || kind==6u8
+    let w=if kind==6u8 {x} else {s.width}
+    let h=if kind==6u8 {y} else {s.height}
+    if kind==2u8 && (x>=w || y>=h) {return .None}
+    let request=if responsive {bloodium.ipc.viewport_command(kind,next,s.epoch,x,y)} else {bloodium.ipc.session_command(kind,next,s.epoch,x,y)}
     if request.len() == 0u64 { return .None }
     let sent = send_bounded(mut s.child,request)
     if !sent { return .None }
-    let .Some(frame) = receive_frame(mut s.child, next, s.epoch) else { return .None }
+    let .Some(frame) = receive_frame(mut s.child, next, s.epoch,responsive,w,h) else { return .None }
     if kind != 2u8 && frame.link != bloodium.ipc.LinkIntent.Noop { return .None }
     // Capabilities are known by the broker, not by renderer-provided flags.
     // In particular, a compromised remote renderer must not make its forged
@@ -97,10 +104,11 @@ pub fn session_event(mut s: LiveSession, kind: u8, x: u16, y: u16) -> Option<blo
     if frame.link is .Href{..} && !s.remote {return .None}
     if s.remote && (frame.link is .Home || frame.link is .Demo) {return .None}
     s.id = next
+    s.responsive=responsive;s.width=w;s.height=h
     .Some(frame)
 }
 
 pub fn close_session(move s: LiveSession) needs { std.sys.Process } {
-    let LiveSession { child, id: _, epoch: _,remote:_ } = move s
+    let LiveSession { child, id: _, epoch: _,remote:_,responsive:_,width:_,height:_ } = move s
     child.abort()
 }
