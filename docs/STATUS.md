@@ -209,3 +209,16 @@ dispose of it at completion or failure. Worker state is not persisted or
 shared across transactions. The single-message helper remains intentionally
 fresh. No asynchronous service worker scheduler, live extension IPC, Chrome
 Web Store integration or production extension compatibility is claimed.
+
+## Correlated overlapping request laboratory
+
+119 Blood unit tests and 140 accumulated integration groups (139 previously
+recorded plus one correlated request group), 259 aggregated checks.
+Broker-owned handles bind outstanding requests to the originating document,
+installation, profile instance and revision; queued, dispatched and completed
+requests share a 16-entry cap. Out-of-order reply collection, cancellation,
+stale navigation, duplicate or foreign completion and revision changes are
+tested. A single-owner pump executes bounded classic worker events; real
+content realms receive individual callbacks even when replies are collected in
+reverse order. No background threading, automatic timeouts, live IPC or
+automatic persistent content-session routing is claimed.

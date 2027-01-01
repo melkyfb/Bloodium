@@ -330,6 +330,33 @@ separate worker processes, idle timers, asynchronous events, storage access,
 concurrent correlation and real browser-managed extension installation remain
 future work.
 
+## Correlated asynchronous-routing foundation
+
+A separate broker-owned queue models multiple outstanding requests, with
+opaque monotonically allocated request handles scoped to the installation,
+profile instance and permission revision. The original content ticket binds
+each request to its tab, navigation epoch and URL. At most 16 entries per
+installation across queued, dispatched and completed states, 4 KiB canonical
+JSON per payload or reply. A request is dispatched once; completions may arrive
+out of order but cannot cross installations or documents. A successful poll
+consumes a single response; pending, rejected, absent and JSON null are distinct.
+
+The broker supplies its complete validated live-document inventory at
+dispatch, completion and reply collection. Stale entries in all phases are
+discarded, permission revisions clear the queue, and explicit cancellation
+invalidates late completion. No requests or IDs survive profile recovery.
+An explicit cancellation is the foundation for later deadline handling;
+there is no clock-driven timeout yet.
+
+The trusted single-owner pump connects the queue to the existing bounded
+classic worker lifecycle. The native seccomp laboratory runs two independent
+content realms with actual sendMessage callbacks, submits both requests,
+pumps the worker, and collects replies in reverse order. The earlier
+transactional synchronous bridge remains available and unchanged. This
+milestone provides correlation for overlapping requests, not parallel or
+interruptible execution, a production service-worker scheduler, live IPC or
+automatic renderer-session lifetime management.
+
 ## Reproduce
 
 ```sh

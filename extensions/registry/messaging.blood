@@ -43,6 +43,14 @@ fn current_document(message: RuntimeMessage, live: Vec<LiveDocument>) -> bool {
     false
 }
 
+fn validate_live(live:Vec<LiveDocument>) fails {RegistryError} {
+    if live.len()>MAX_LIVE_DOCUMENTS { fail RegistryError.Quota }
+    let seen: Set<u64> = Set.new()
+    for doc in live {
+        if doc.tab==0u64 || doc.epoch==0u64 || doc.url.len()>MESSAGE_MAX_URL || !seen.insert(doc.tab) { fail RegistryError.BadValue }
+    }
+}
+
 /// Only an authorized principal for the receiving installation can consume
 /// its queue. Caller must supply the complete current-document inventory
 /// from the trusted broker. Stale documents are discarded; live messages
@@ -50,11 +58,7 @@ fn current_document(message: RuntimeMessage, live: Vec<LiveDocument>) -> bool {
 pub fn take_message(mut r: Registry, worker: Principal, live: Vec<LiveDocument>) -> Option<RuntimeMessage> fails { RegistryError } {
     let i = authorized(r,worker)?
     if r.entries[i].manifest.background_worker.is_empty() { fail RegistryError.Unsupported }
-    if live.len()>MAX_LIVE_DOCUMENTS { fail RegistryError.Quota }
-    let seen: Set<u64> = Set.new()
-    for doc in live {
-        if doc.tab==0u64 || doc.epoch==0u64 || doc.url.len()>MESSAGE_MAX_URL || !seen.insert(doc.tab) { fail RegistryError.BadValue }
-    }
+    validate_live(live)?
     let result: Option<RuntimeMessage> = .None
     let keep: Vec<RuntimeMessage> = []
     for message in r.entries[i].mailbox {

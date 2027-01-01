@@ -50,12 +50,14 @@ struct Installation {
     origins: Vec<str>
     storage: Vec<StorageEntry>
     mailbox: Vec<RuntimeMessage>
+    requests: Vec<PendingRequest>
 }
 
 pub struct Registry {
     priv profile: u64
     priv instance: u64
     priv next: u64
+    priv next_request: u64
     priv entries: Vec<Installation>
 }
 
@@ -63,7 +65,7 @@ pub struct Registry {
 /// manager/broker. The lab caller must not reuse an instance ID in one profile.
 pub fn new_registry(profile: u64, instance: u64) -> Registry fails { RegistryError } {
     if profile == 0u64 || instance == 0u64 { fail RegistryError.BadRegistry }
-    Registry { profile: profile, instance: instance, next: 1u64, entries: [] }
+    Registry { profile: profile, instance: instance, next: 1u64, next_request:1u64, entries: [] }
 }
 
 pub fn installed_count(r: Registry) -> u64 { r.entries.len() }
@@ -106,7 +108,7 @@ pub fn install(mut r: Registry, manifest_json: str, files: Vec<PackageFile>) -> 
     if !validate_bundle(m,files,manifest_json.len()) { fail RegistryError.BadBundle }
     let id = InstallId { profile: r.profile, instance: r.instance, serial: r.next }
     r.next += 1u64
-    r.entries.push(Installation {id:id, revision:1u64, enabled:true, manifest:m, manifest_json:manifest_json.clone(), files:files.clone(), storage_allowed:false, origins:[], storage:[], mailbox:[]})
+    r.entries.push(Installation {id:id, revision:1u64, enabled:true, manifest:m, manifest_json:manifest_json.clone(), files:files.clone(), storage_allowed:false, origins:[], storage:[], mailbox:[], requests:[]})
     id
 }
 
@@ -132,6 +134,7 @@ fn advance(mut e: Installation) fails { RegistryError } {
     if e.revision == std.u64.MAX { fail RegistryError.Quota }
     e.revision += 1u64
     e.mailbox = []
+    e.requests = []
 }
 
 pub fn principal(r: Registry, id: InstallId) -> Principal fails { RegistryError } {

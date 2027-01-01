@@ -54,3 +54,24 @@ pub fn dispatch_worker_lifecycle(mut r:extensions.registry.Registry,mut w:Worker
     close_worker_lifecycle(mut w)
     .Rejected
 }
+
+/// Trusted single-owner event pump. Select one queued correlated request for
+/// this worker, execute it synchronously, publish only its correlated result.
+/// Multiple documents can have outstanding requests without stealing replies.
+pub fn dispatch_correlated_once(mut r:extensions.registry.Registry,mut w:WorkerLifecycle,live:Vec<extensions.registry.LiveDocument>)->bool fails {extensions.registry.RegistryError} {
+    let p=w.principal
+    let _=try {extensions.registry.worker_source(r,p)?} catch {e => {close_worker_lifecycle(mut w); fail e}}
+    if w.realms.is_empty() {fail extensions.registry.RegistryError.Denied}
+    let .Some(request)=extensions.registry.take_request(mut r,p,live)? else {return false}
+    let m=request.message
+    let result=engine.js.dispatch_worker_message(mut w.realms[0],m.json,m.tab,m.url)
+    if !engine.js.worker_session_open(w.realms[0]) {close_worker_lifecycle(mut w)}
+    let reply=if result is engine.js.WorkerResult.Handled{response} {
+        extensions.registry.RequestReply.Handled{response:response.clone()}
+    } else {
+        close_worker_lifecycle(mut w)
+        extensions.registry.RequestReply.Rejected
+    }
+    try {extensions.registry.finish_request(mut r,p,request.handle,live,reply)?} catch {e => {close_worker_lifecycle(mut w);fail e}}
+    true
+}
