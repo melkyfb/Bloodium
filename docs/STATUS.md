@@ -139,3 +139,14 @@ Native seccomp tests cover read-after-write, remove/clear, different installatio
 values, snapshot recovery and rollback; ordinary page scripts still have no
 Chrome API global. Durable profile save remains a separate trusted operation.
 No real extension, production messaging, event/Promise fidelity or live IPC yet.
+
+
+## Native distributions (CI gate)
+
+The release workflow pins the verified upstream Blood v0.0.28 platform
+archives and SHA-256 hashes, builds and tests Linux and Windows separately,
+packages source-revision metadata and hashes, and only publishes a tagged
+pre-release when both native build/test jobs succeed. Linux includes the
+registered local X11/XWayland GUI and laboratories; Windows is explicitly
+headless CLI only, with no GUI or renderer sandbox. Windows compatibility is
+not claimed until its native CI succeeds. See [distribution instructions](RELEASES.md).

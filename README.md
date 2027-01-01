@@ -4,6 +4,13 @@ HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reu
 
 **Status: pre-alpha laboratory software.** Only trusted local fixtures and loopback HTTP are supported for laboratory testing. No HTTPS, site isolation or production security claim. Renderer children install a preliminary Linux x86-64 seccomp filter plus per-process CPU/address-space/core-dump limits; direct headless mode remains trusted-only. A fixed-size X11/XWayland laboratory viewport now supports two explicitly registered local pages, an address field, history, reload, page clicks, registered internal links and wheel scrolling with a persistent sandboxed document renderer. This is not a general web browser or native Wayland backend. No Windows build is verified.
 
+## Pre-alpha distributions
+
+The native distribution pipeline produces a Linux X11/XWayland laboratory
+archive and a Windows x86-64 headless-only archive after their independent CI
+checks pass. See [distribution instructions](docs/RELEASES.md). Neither package
+is a production web browser; Windows has no GUI/sandbox implementation yet.
+
 ## Build and test
 
 The verified compiler is Blood v0.0.28. The workspace currently has no external Blood package dependencies; the Linux preview links the system X11 client library.

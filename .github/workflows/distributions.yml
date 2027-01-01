@@ -1,0 +1,98 @@
+name: Native laboratory distributions
+on:
+  push:
+    branches: [main, feature/bloodium-engine]
+    tags: ['v0.*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      BLOOD_CPU: x86-64
+      BLOOD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install native build and GUI-test dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang lld libx11-dev xvfb xauth x11-utils
+      - name: Download and verify pinned Blood toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/blood-0.0.28-linux-x86_64.tar.gz"
+          curl --fail --show-error --location --retry 3 'https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz' -o "$archive"
+          echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/blood"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
+          test -x "$RUNNER_TEMP/blood/blood"
+          test -s "$RUNNER_TEMP/blood/std-store/sysroot.k2"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+          echo "BLOOD_STD_STORE=$RUNNER_TEMP/blood/std-store" >> "$GITHUB_ENV"
+      - name: Build, test and package Linux
+        run: bash scripts/release-linux.sh dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-x86_64
+          path: dist/hemato-browser-linux-x86_64.tar.gz*
+          if-no-files-found: error
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      BLOOD_CPU: x86-64
+      BLOOD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Download and verify pinned Blood toolchain
+        shell: pwsh
+        run: |
+          $archive=Join-Path $env:RUNNER_TEMP 'blood-0.0.28-windows-x86_64.zip'
+          Invoke-WebRequest 'https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-windows-x86_64.zip' -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant() -ne '096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b') { throw 'Blood toolchain SHA-256 mismatch' }
+          $toolchain=Join-Path $env:RUNNER_TEMP 'blood'
+          Expand-Archive -Path $archive -DestinationPath $toolchain
+          if (-not (Test-Path "$toolchain/blood.exe") -or -not (Test-Path "$toolchain/std-store/sysroot.k2")) { throw 'Invalid Blood toolchain layout' }
+          $toolchain | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "BLOOD_STD_STORE=$toolchain/std-store" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Build, test and package native Windows headless
+        shell: pwsh
+        run: |
+          # Select the installed Visual Studio x64 SDK and LLVM compiler.
+          $vswhere="${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC C++ SDK unavailable' }
+          $dev=Join-Path $vs 'Common7\Tools\Launch-VsDevShell.ps1'
+          & $dev -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $env:Path="C:\Program Files\LLVM\bin;$env:Path"
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue) -or -not (Get-Command lld-link -ErrorAction SilentlyContinue)) { throw 'Clang/LLD unavailable' }
+          & scripts/release-windows.ps1 -OutDir dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-x86_64-headless
+          path: dist/hemato-browser-windows-x86_64-headless.zip*
+          if-no-files-found: error
+  prerelease:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v0.')
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verify archives and publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c hemato-browser-linux-x86_64.tar.gz.sha256
+          sha256sum -c hemato-browser-windows-x86_64-headless.zip.sha256
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "Bloodium $GITHUB_REF_NAME (laboratory)" --notes 'Pre-alpha trusted-fixture laboratory. Linux: experimental X11/XWayland GUI. Windows: headless CLI only, no GUI or renderer sandbox. Both native build and integration jobs passed. Do not use for personal or untrusted browsing.' hemato-browser-linux-x86_64.tar.gz hemato-browser-linux-x86_64.tar.gz.sha256 hemato-browser-windows-x86_64-headless.zip hemato-browser-windows-x86_64-headless.zip.sha256
