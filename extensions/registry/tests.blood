@@ -139,3 +139,45 @@ test "storage replacement quota considers final transaction and rejects ambiguou
     assert (try storage_set(mut r,p,[StorageEntry {key:"old",json:"1"},StorageEntry {key:"old",json:"2"}])) is .Err(RegistryError.BadValue)
     assert storage_get(r,p,"old")? == .Some("0")
 }
+
+test "snapshot recovery preserves separate storage but never restores permissions or principals" {
+    let r = new_registry(1u64,10u64)?
+    let a = install(mut r,SAMPLE,fixture("first"))?
+    let b = install(mut r,SAMPLE,fixture("second"))?
+    grant_api(mut r,a,"storage")?
+    grant_api(mut r,b,"storage")?
+    let pa = principal(r,a)?
+    let pb = principal(r,b)?
+    storage_set(mut r,pa,[StorageEntry {key:"secret",json:"123"}])?
+    storage_set(mut r,pb,[StorageEntry {key:"secret",json:"456"}])?
+    grant_origin(mut r,a,"https://a.example.com")?
+    let snapshot = encode_snapshot(r)?
+    assert (try decode_snapshot(snapshot,2u64,11u64)) is .Err(RegistryError.Denied)
+    assert (try decode_snapshot(snapshot,1u64,10u64)) is .Err(RegistryError.Denied)
+    let recovered = decode_snapshot(snapshot,1u64,11u64)?
+    let ids = installed_ids(recovered)
+    assert ids.len() == 2u64 && ids[0] != a && ids[1] != b
+    assert denied_get(recovered,pa) && denied_get(recovered,pb)
+    assert denied_get(recovered,principal(recovered,ids[0])?)
+    assert (try plan_content(recovered,principal(recovered,ids[0])?,1u64,1u64,"https://a.example.com/articles/one")) is .Err(RegistryError.Denied)
+    grant_api(mut recovered,ids[0],"storage")?
+    grant_api(mut recovered,ids[1],"storage")?
+    assert storage_get(recovered,principal(recovered,ids[0])?,"secret")? == .Some("123")
+    assert storage_get(recovered,principal(recovered,ids[1])?,"secret")? == .Some("456")
+}
+
+test "snapshot rejects corrupt or altered schema and never resurrects removed installations" {
+    let r = new_registry(1u64,10u64)?
+    let id = install(mut r,SAMPLE,fixture("x"))?
+    grant_api(mut r,id,"storage")?
+    storage_set(mut r,principal(r,id)?,[StorageEntry {key:"secret",json:"true"}])?
+    uninstall(mut r,id)?
+    let snapshot = encode_snapshot(r)?
+    assert (try decode_snapshot("{",1u64,11u64)) is .Err(RegistryError.BadValue)
+    assert (try decode_snapshot(snapshot.replace("\"schema\":1","\"schema\":2"),1u64,11u64)) is .Err(RegistryError.BadValue)
+    let recovered = decode_snapshot(snapshot,1u64,11u64)?
+    assert installed_count(recovered) == 0u64
+    let fresh = install(mut recovered,SAMPLE,fixture("x"))?
+    grant_api(mut recovered,fresh,"storage")?
+    assert storage_get(recovered,principal(recovered,fresh)?,"secret")? is .None
+}

@@ -11,7 +11,8 @@ The initial milestones are a strict Manifest V3 inspector, an in-memory broker r
 sandboxed one-shot content-script realm experiment. None of these tools performs a real installation,
 unpacks archives, launches an existing extension, reads a browser profile, grants real
 permissions, or changes the GUI. The runtime does not currently expose
-`chrome.*` APIs. An internal storage backend model is available, not a JS binding or persistent profile store. The inspector's runtime_enabled field is always false.
+`chrome.*` APIs. An internal storage backend model is available, not a JS binding. A separate trusted test-profile manager can persist synthetic
+bundles and settings. The inspector's runtime_enabled field is always false.
 The grant-origin argument is only a simulated exact-origin approval for tests,
 not stored consent. Do not run third-party extension content with these tools.
 
@@ -78,8 +79,8 @@ package extraction.
   to 128. Batch writes are bounded, quota is checked on the final candidate,
   and failure cannot partially commit. Revoking storage permission denies
   further access without silently deleting values; uninstall deletes that
-  installation's data. No persistence or Chrome storage.local JavaScript
-  binding yet. The lab quota is deliberately smaller than Chrome's.
+  installation's data. A separate trusted profile snapshot laboratory persists this backend; no
+  Chrome storage.local JavaScript binding yet. The lab quota is deliberately smaller than Chrome's.
 - `extensions/content_lab.run_ticket_once` verifies a broker-issued document
   ticket and runs only the registered JS files in its synthetic isolated realm,
   preserving rollback. CSS, worker lifecycle, long-lived listeners and Chrome
@@ -97,7 +98,7 @@ package extraction.
 | E1 (partial, in-memory bundle registry implemented) | Trusted package/install manager: unpacked directory then signed CRX3, stable public-key ID, verified package/signature, version/updates, atomic install/revoke, per-profile storage | archive traversal/symlink/zip bomb/duplicate path/unsigned tampering rejected; no remote code execution |
 | E2 (partial, broker model and synthetic ticket implemented) | Extension principal + user-mediated exact-origin/host/API grants, optional permission request/revoke, browser-owned document epochs; persistent isolated content worlds sharing DOM through checked handles | page cannot obtain extension globals/authority, one extension cannot access another, navigation/revocation invalidates old messages, no privileged context from page input |
 | E3 | MV3 background service worker life cycle, runtime messaging/events, extension origin and resource loader, isolated storage | wake/suspend/error/restart; typed sender/origin attribution, no external message unless authorized, quotas and API capability checks |
-| E4 (partial, in-memory storage backend only) | chrome.storage.local/session, runtime, tabs/activeTab, scripting, action/popup, options, alarms, contextMenus | per-extension/private profiles, UI/gesture-required operations, explicit allowlist, permission tests and compatibility fixtures |
+| E4 (partial, storage backend and trusted snapshot lab) | chrome.storage.local/session, runtime, tabs/activeTab, scripting, action/popup, options, alarms, contextMenus | per-extension/private profiles, UI/gesture-required operations, explicit allowlist, permission tests and compatibility fixtures |
 | E5 | declarativeNetRequest, webRequest subset, webNavigation, downloads, notifications, cookies, sessions/windows and identity at individually reviewed security gates | safe rule engine, approved per-site scopes, browser-mediated credentials and sensitive APIs, no arbitrary proxying |
 | E6 | Broader ECMAScript/WebAssembly, Web APIs, verified CRX3 update/store integration evaluation | representative real MV3 extensions tested under isolated profile, independent security review, check store terms/availability; no claim of universal compatibility |
 
@@ -108,12 +109,45 @@ isolation and extension principal tests pass. The existing browser gates for
 TLS/PKI, real navigation, standards and sandbox review remain prerequisites.
 No arbitrary user extension is installed by this commit.
 
+## Trusted profile persistence laboratory
+
+The broker codec writes canonical, versioned JSON with the profile number,
+previous broker instance, monotonic next serial, exact synthetic bundle and
+per-installation setting records. A fresh instance with the same profile
+reconstructs the registry only after checking every package, resource, serial,
+JSON value, quota and record. Duplicate/unknown fields, unsupported schema,
+wrong profiles and immediate instance reuse fail closed. No API or site grant,
+revision, principal or content ticket is persisted; disabled state is retained.
+The caller must allocate fresh instance IDs on every restart, and explicitly
+reapprove grants before any recovered settings become accessible. Uninstall
+removes the saved package and settings on the next successful snapshot.
+
+`extensions/profile` is a separate filesystem-capable, trusted broker module.
+It reads regular files with a bounded 8 MiB envelope and refuses a final path
+symlink; writes a mode-0600 sibling staging file using `std.sys.AtomicFile`,
+flushes it and atomically replaces the snapshot, then syncs the parent directory.
+A post-rename sync error is distinguishable from failure before publication.
+This requires a single writer and a private, broker-owned directory with a
+fixed path; parent-directory symlinks, cross-process locking, real profile ID
+allocation, rollback protection, authenticated/encrypted storage and crash
+fault injection are not implemented. Canonical JSON is validation, not
+cryptographic integrity. Do not read a browser's existing profile or use this
+laboratory with untrusted packages, credentials or third-party extension data.
+
+The separate `app.extension_profile_lab` is operator-only and does not run
+extension scripts. Its native integration test launches independent processes
+against a temporary directory, verifies private file permissions, two same-name
+bundles, revoked/default grants, foreign/missing profiles, malformed/oversized
+files, final symlinks, invalid schema/serial/settings and durable uninstall.
+The renderer/extension execution sandboxes do not receive a filesystem grant.
+
 ## Reproduce
 
 ```sh
 blood build --offline --release app.extension_inspect.main -o build/hemato-extension-inspect
 blood build --offline --release app.extension_lab.main -o build/hemato-extension-lab
 blood build --offline --release app.extension_registry_lab.main -o build/hemato-extension-registry-lab
+blood build --offline --release app.extension_profile_lab.main -o build/hemato-extension-profile-lab
 build/hemato-extension-inspect --inspect < examples/extensions/hello/manifest.json
 build/hemato-extension-inspect --preview-url https://example.com/demo --grant-origin https://example.com < examples/extensions/hello/manifest.json
 build/hemato-extension-lab < examples/extensions/hello/realm-fixture.json
@@ -121,6 +155,7 @@ printf "demo\n" | build/hemato-extension-registry-lab
 INSPECTOR="$PWD/build/hemato-extension-inspect" python3 tests/extensions_integration.py
 EXTENSION_LAB="$PWD/build/hemato-extension-lab" python3 tests/extension_realm_integration.py
 REGISTRY_LAB="$PWD/build/hemato-extension-registry-lab" python3 tests/extension_registry_integration.py
+PROFILE_LAB="$PWD/build/hemato-extension-profile-lab" python3 tests/extension_profile_integration.py
 ```
 
 The fixture URL is only a string used to test the policy; no request is made to
@@ -132,8 +167,9 @@ A disposable test profile with two trusted unpacked MV3 fixtures must prove
 that each sees only its own value for the same storage key, that revoking one
 site grant removes its injection authority without deleting its setting, and
 that a normal restart preserves the authorized extension's own settings while a
-fresh profile does not see them. Persistent installation identity, protected
-storage and grant reconstruction are not implemented yet. Compare only the
+fresh profile does not see them. The disposable snapshot laboratory now verifies recovery and uninstall across
+separate processes, denies a different profile and rejects final-component symlinks.
+Production profile identity, protected storage and grant reconstruction remain pending. Compare only the
 claimed API subset with a fresh Chrome test profile; do not use user
 credentials or third-party extensions for this milestone.
 

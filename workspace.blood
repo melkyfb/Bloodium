@@ -13,6 +13,7 @@ Workspace {
         "core/ipc",
         "extensions/manifest",
         "extensions/registry",
+        "extensions/profile",
         "extensions/content_lab",
         "core/broker",
         "core/sandbox",
@@ -25,6 +26,7 @@ Workspace {
         "app/extension_inspect",
         "app/extension_lab",
         "app/extension_registry_lab",
+        "app/extension_profile_lab",
         "app/browser",
     ]
 }

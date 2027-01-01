@@ -93,3 +93,20 @@ The real seccomp lab tests two same-name installs, distinct values under an
 identical key, content ticket execution and revocation. No persisted profile,
 actual installation, Chrome JS API bindings or background worker runtime yet.
 See [extension roadmap](EXTENSIONS_MV3.md).
+
+
+## Trusted extension profile persistence laboratory
+
+87 Blood unit tests and 128 integration groups (123 previously recorded plus
+5 profile lab groups), 215 aggregated checks. Strict canonical versioned
+snapshots retain exact synthetic packages, monotonic installation serials and
+isolated JSON settings across real executable restarts. A fresh broker instance
+revalidates all records and restores no grants or old handles. A dedicated
+trusted filesystem module uses bounded no-follow regular-file reads, mode-0600
+atomic replacement, stable file and directory sync, with staged failure
+reporting. Integration tests cover two identical names, wrong/missing profiles,
+corrupted/oversized/symlinked state, injected grant fields, invalid serials and
+uninstall persistence. Only disposable trusted profiles are supported; real
+profile identity allocation, directory anchoring, encryption/authentication,
+crash fault injection, Chrome JS bindings and background workers remain pending.
+See [extension roadmap](EXTENSIONS_MV3.md).

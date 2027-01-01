@@ -1,5 +1,5 @@
 /// Trusted broker-side registry model for synthetic unpacked text bundles.
-/// No real package installation, CRX signature, persistence or renderer IPC yet.
+/// No real package installation, CRX signature or renderer IPC yet.
 namespace extensions.registry
 
 @derive(Copy, Eq, Show)
@@ -10,6 +10,7 @@ const MAX_EXTENSIONS: u64 = 64u64
 const MAX_FILES: u64 = 64u64
 const MAX_ORIGINS: u64 = 64u64
 
+@derive(std.Json)
 pub struct PackageFile {
     pub path: str
     pub content: str
@@ -43,6 +44,7 @@ struct Installation {
     revision: u64
     enabled: bool
     manifest: extensions.manifest.Manifest
+    manifest_json: str
     files: Vec<PackageFile>
     storage_allowed: bool
     origins: Vec<str>
@@ -103,7 +105,7 @@ pub fn install(mut r: Registry, manifest_json: str, files: Vec<PackageFile>) -> 
     if !validate_bundle(m,files,manifest_json.len()) { fail RegistryError.BadBundle }
     let id = InstallId { profile: r.profile, instance: r.instance, serial: r.next }
     r.next += 1u64
-    r.entries.push(Installation {id:id, revision:1u64, enabled:true, manifest:m, files:files.clone(), storage_allowed:false, origins:[], storage:[]})
+    r.entries.push(Installation {id:id, revision:1u64, enabled:true, manifest:m, manifest_json:manifest_json.clone(), files:files.clone(), storage_allowed:false, origins:[], storage:[]})
     id
 }
 

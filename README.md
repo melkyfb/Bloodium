@@ -80,6 +80,8 @@ laboratory inspects manifests and requested permissions, evaluates conservative
 URL patterns and simulated explicit origin grants, and demonstrates a
 sandboxed isolated one-shot content script changing a DOM snapshot. The trusted in-memory registry also models local package identity, explicit
 origin/API consent, revocable document tickets, and isolated transactional JSON
-storage. It does not install real extensions or implement Chrome JS APIs,
-persistent profile storage, background workers, or store compatibility.
+storage. A trusted disposable profile lab persists synthetic package settings
+across processes using validated snapshots and durable atomic replacement. It
+does not install real extensions or implement Chrome JS APIs, production
+profile management, background workers, or store compatibility.
 See [MV3 architecture, tests, and roadmap](docs/EXTENSIONS_MV3.md).

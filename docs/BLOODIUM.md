@@ -48,7 +48,9 @@ No Chromium source was copied. If later porting code rather than implementing fr
 
 Chrome Manifest V3 compatibility is now an explicit requirement. Keep extension
 principals, permission decisions and worker lifecycle outside the page
-interpreter. See the [MV3 compatibility roadmap](EXTENSIONS_MV3.md).
+interpreter. A separate trusted profile module owns durable snapshot I/O;
+renderers never acquire filesystem capabilities or restore grants from disk.
+See the [MV3 compatibility roadmap](EXTENSIONS_MV3.md).
 
 
 ### Future embedder focus policy
