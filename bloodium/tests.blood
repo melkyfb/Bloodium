@@ -176,8 +176,8 @@ test "cached scrolling is invalidated on resize and JavaScript layout changes" {
     assert m==70u64 && resized.w==120u64 && resized.h==70u64 && resized.px==session_raster(s).px
 }
 
-test "fixed positioning inline SVG and rotation preserve conservative full raster fallback" {
-    for feature in ["<div style='position:fixed;top:2px;left:3px;height:30px;width:40px;background:red'></div>","<svg width='40' height='40'><rect width='40' height='40' fill='red'></rect></svg>","<div style='transform:rotate(90deg);width:40px;height:40px;background:red'></div>"] {
+test "rotation preserves conservative full raster fallback" {
+    for feature in ["<div style='transform:rotate(90deg);width:40px;height:40px;background:red'></div>"] {
         let s=open_session("<style>body{margin:0}section{height:400px;background:blue}</style>${feature}<section></section>",100u64,80u64,false)
         let _=session_raster_cached(mut s)
         session_scroll(mut s,10u64)
@@ -203,4 +203,64 @@ test "incremental raster matches fractional rounded decoded images and alpha com
         assert rows==std.num.min(delta,117u64)
         assert img.px==session_raster(s).px
     }
+}
+
+test "fixed header and footer bands reuse unaffected rows and match reference paint" {
+    let html="<style>body{margin:0;background:#ddd}article{height:145px;background:linear-gradient(to bottom,#224466,#d0e0f0)}.head{position:fixed;top:0;left:0;width:180px;height:25px;background:rgba(255,80,40,.55);border:2px solid #333;border-radius:6px}.head p{font-size:15px;line-height:1.1;margin:0}.foot{position:fixed;bottom:0;right:0;width:90px;height:18px;background:rgba(20,100,180,.8)}.flow{position:absolute;top:75px;left:50px;width:30px;height:90px;background:rgba(0,255,30,.3)}</style><article><p>First</p></article><div class=head><p>Fixed heading</p></div><article><p>Second</p></article><div class=foot></div><div class=flow></div><article><p>Third</p></article><article><p>Fourth</p></article>"
+    let s=open_session_resources(html,180u64,180u64,false,[],[],gfx.raster.bundled_fonts())
+    let _=session_raster_cached(mut s)
+    for offset in [1u64,17u64,39u64,31u64,12u64,0u64,120u64,125u64] {
+        session_scroll(mut s,offset)
+        let (actual,rows)=session_raster_cached(mut s)
+        assert actual.px==session_raster(s).px
+        if offset!=120u64 {assert rows<180u64}
+    }
+}
+
+test "fixed descendant overflow and moving ancestor clip do not leave scroll ghosts" {
+    let html="<style>body{margin:0;background:#eee}.outer{height:120px;overflow:hidden;border:3px solid #000}.fixed{position:fixed;top:35px;left:10px;width:80px;height:22px;background:#f90}.outside{position:relative;top:25px;height:50px;background:rgba(255,0,50,.6)}.content{height:500px;background:linear-gradient(to bottom,#123456,#abcdef)}</style><div class=outer><div class=fixed><div class=outside></div></div><div class=content></div></div><div class=content></div>"
+    let s=open_session(html,130u64,180u64,false)
+    let _=session_raster_cached(mut s)
+    for offset in [8u64,16u64,30u64,22u64,10u64,0u64] {
+        session_scroll(mut s,offset)
+        let (actual,rows)=session_raster_cached(mut s)
+        assert actual.px==session_raster(s).px
+        assert rows<180u64
+    }
+}
+
+test "full viewport fixed overlay safely falls back to full paint" {
+    let s=open_session("<style>body{margin:0}section{height:400px;background:blue}.overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(255,0,0,.2)}</style><section></section><div class=overlay></div>",100u64,80u64,false)
+    let _=session_raster_cached(mut s)
+    session_scroll(mut s,5u64)
+    let (img,rows)=session_raster_cached(mut s)
+    assert rows==80u64 && img.px==session_raster(s).px
+}
+
+test "scroll damage repaints complete visible SVG extents including fixed icons" {
+    let html="<style>body{margin:0;background:#ddd}article{height:180px;background:linear-gradient(to bottom,#224466,#d0e0f0)}.head{position:fixed;top:0;left:0;width:140px;height:28px;background:#eee}.chart{display:block;width:180px;height:70px;margin:5.3px}</style><article></article><svg class=chart viewBox='0 0 180 70'><rect width='180' height='70' fill='#aaffdd'/><path d='M4 10 C 55 68 110 2 174 65' fill='none' stroke='#112233' stroke-width='3'/><text x='15' y='32' fill='#330000'>Chart</text></svg><article></article><div class=head><svg width='24' height='24' viewBox='0 0 24 24'><path d='M4 4 L20 20 M20 4 L4 20' fill='none' stroke='red' stroke-width='2'/></svg></div><article></article>"
+    let s=open_session_resources(html,200u64,180u64,false,[],[],gfx.raster.bundled_fonts())
+    let _=session_raster_cached(mut s)
+    for offset in [4u64,16u64,50u64,80u64,110u64,150u64,177u64,182u64,170u64,120u64,80u64,0u64] {
+        session_scroll(mut s,offset)
+        let (img,rows)=session_raster_cached(mut s)
+        assert img.px==session_raster(s).px
+        if offset==4u64 || offset==16u64 || offset==182u64 {assert rows<180u64}
+    }
+}
+
+
+test "SVG clipped work budget is recomputed for the whole visible viewport" {
+    let points=""
+    for _ in 0u64..50u64 {points.push("2,2 142,2 142,118 2,118 ")}
+    let html="<style>body{margin:0;background:#112233}section{height:80px;background:#334455}.long{height:500px;background:#8899aa}</style><section></section><svg width='144' height='120' viewBox='0 0 144 120' style='display:block'><polygon points='${points}' fill='#ee5500'/><rect x='10' y='10' width='15' height='15' fill='white'/></svg><div class=long></div>"
+    let s=open_session(html,160u64,160u64,false)
+    let (initial,_)=session_raster_cached(mut s)
+    // The large polygon crosses the work cap at different viewport clips.
+    for offset in [5u64,20u64,50u64,80u64,110u64,135u64,150u64,160u64,110u64,50u64,0u64] {
+        session_scroll(mut s,offset)
+        let (img,_)=session_raster_cached(mut s)
+        assert img.px==session_raster(s).px
+    }
+    assert session_raster(s).px==initial.px
 }

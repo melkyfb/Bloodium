@@ -114,7 +114,10 @@ html = (b"<style>body{margin:0;background:white}.card{height:321.7px;"
         b"border:3px solid #345678;border-radius:14px;overflow:hidden;"
         b"background:linear-gradient(33deg,#abcdde,#243648);font-size:21.5px}"
         b"p{margin:8.5px;line-height:1.3}</style>"
-        + b"<div class=card><p>Text at fractional offsets</p></div>"*7)
+        + b"<div class=card><p>Text at fractional offsets</p></div>"*3
+        + b"<svg width='260' height='100' viewBox='0 0 260 100' style='display:block'><path d='M0 4 C 50 94 130 6 250 97' fill='none' stroke='red' stroke-width='3'/><text x='12' y='34'>Scrolled SVG</text></svg>"
+        + b"<div class=card><p>Text at fractional offsets</p></div>"*4
+        + b"<div style='position:fixed;top:0;left:0;width:100%;height:30px;background:rgba(30,40,50,.7)'><svg width='24' height='24'><rect width='20' height='20' fill='red'/></svg></div>")
 w, h = 960, 540
 a, b = [subprocess.Popen([str(renderer)], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]

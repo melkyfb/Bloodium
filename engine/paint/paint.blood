@@ -42,7 +42,7 @@ pub fn paint_layout(doc: engine.dom.Document, cs: engine.css.ComputedStyles, res
     if h_u > MAX_CANVAS_HEIGHT { h_u = MAX_CANVAS_HEIGHT }
     let w_u = if res.width < 1.0 { 1u64 } else { res.width.to_u64() }
     let img = gfx.raster.Image.new(w_u, h_u, bg)
-    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64, 0.0,[],[])
+    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64, 0.0,0u64,h_u,[],[])
     img
 }
 
@@ -52,7 +52,7 @@ pub fn paint_viewport(doc: engine.dom.Document, cs: engine.css.ComputedStyles, r
     let (bg, propagated_index) = canvas_background(doc, cs)
     let width = if res.width < 1.0 { 1u64 } else { res.width.to_u64() }
     let img = gfx.raster.Image.new(width, height, bg)
-    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64, 0.0,[],[])
+    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64, 0.0,0u64,height,[],[])
     img
 }
 
@@ -65,14 +65,26 @@ pub fn paint_scrolled_resources(doc:engine.dom.Document,cs:engine.css.ComputedSt
     let (bg, propagated_index) = canvas_background(doc, cs)
     let width = if res.width < 1.0 { 1u64 } else { res.width.to_u64() }
     let img = gfx.raster.Image.new(width,height,bg)
-    paint_box(mut img,doc,cs,res.root,propagated_index,0u64,scroll_y.to_f64(),images,fonts)
+    paint_box(mut img,doc,cs,res.root,propagated_index,0u64,scroll_y.to_f64(),0u64,height,images,fonts)
     img
 }
 
-fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64, document_scroll: f64,images:Vec<ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>) {
+/// Paint one row band of the current viewport. The document's scroll and
+/// band origin are independent: fixed subtrees reset only document scroll.
+pub fn paint_viewport_band(doc:engine.dom.Document,cs:engine.css.ComputedStyles,res:engine.layout.LayoutResult,top:u64,height:u64,viewport_height:u64,scroll_y:u64,images:Vec<ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>)->gfx.raster.Image {
+    let (bg,propagated_index)=canvas_background(doc,cs)
+    let width=if res.width<1.0 {1u64} else {res.width.to_u64()}
+    if width>1920u64 || viewport_height>1200u64 || top>=viewport_height || height==0u64 || height>viewport_height-top {return gfx.raster.Image.new(0u64,0u64,0u32)}
+    let img=gfx.raster.Image.new(width,height,bg)
+    paint_box(mut img,doc,cs,res.root,propagated_index,0u64,scroll_y.to_f64(),top,viewport_height,images,fonts)
+    img
+}
+
+fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64, document_scroll: f64,band_origin:u64,viewport_height:u64,images:Vec<ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>) {
     if depth > 256u64 { return }
     let s = b.style
-    let scroll=if s.position is engine.css.Position.Fixed {0.0} else {document_scroll}
+    let anchored_scroll=if s.position is engine.css.Position.Fixed {0.0} else {document_scroll}
+    let scroll=anchored_scroll+band_origin.to_f64()
     if s.display is engine.css.Display.None || engine.css.completely_clipped(s) { return }
     if !(s.visibility is engine.css.Visibility.Hidden) && s.opacity>0.0 {
         if engine.layout.quarter_turn_bounds(b) is .Some((ox,oy,w,h)) {
@@ -84,7 +96,7 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
             engine.layout.translate_box(mut local,-ox,-oy)
             local.style.quarter_turn=0u8
             let layer=gfx.raster.Image.new(w,h,0u32)
-            paint_box(mut layer,doc,cs,local,propagated_index,depth+1u64,0.0,images,fonts)
+            paint_box(mut layer,doc,cs,local,propagated_index,depth+1u64,0.0,0u64,h,images,fonts)
             for yy in 0u64..h {
                 for xx in 0u64..w {
                     let off=(yy*w+xx)*4u64
@@ -133,7 +145,7 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
                 clipped=true
             }
             if engine.dom.tag_name(doc,b.node)=="svg" {
-                paint_svg(mut img,doc,cs,fonts,b.node,b.content_x,b.content_y-scroll,b.content_w,b.content_h)
+                paint_svg_in_band(mut img,doc,cs,fonts,b.node,b.content_x,b.content_y-anchored_scroll,b.content_w,b.content_h,band_origin,viewport_height)
                 if clipped {gfx.raster.pop_paint_clip(mut img)}
                 return
             }
@@ -190,7 +202,7 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
         clipped=true
     }
     for c in b.children {
-        paint_box(mut img, doc, cs, c, propagated_index, depth + 1u64, scroll,images,fonts)
+        paint_box(mut img, doc, cs, c, propagated_index, depth + 1u64, anchored_scroll,band_origin,viewport_height,images,fonts)
     }
     if clipped {gfx.raster.pop_paint_clip(mut img)}
 }

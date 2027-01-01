@@ -252,7 +252,7 @@ This is CPU raster presentation with a retained backing drawable, not
 Chromium-style GPU layer composition or incremental tile rasterization.
 
 
-### Incremental vertical raster
+### Initial incremental vertical raster
 
 The document session retains one bounded previous viewport only when its
 paint tree is scroll-reusable. An overlapping integer scroll moves
@@ -263,3 +263,17 @@ conservatively retain the full-render path. This preserves the existing
 renderer/broker boundary and native protocol; each response remains a
 complete correlated frame. Tiled damage tracking, fixed-layer
 composition and incremental upload are not yet implemented.
+
+
+### Fixed-position and SVG row damage
+
+The renderer retains the same bounded previous viewport, plus a small
+per-layout damage profile. During a scroll, both real and shifted old
+fixed positions are invalidated, and visible inline SVG spans are
+repainted at their original logical viewport coordinates. The updated
+document is painted in normal order into complete disjoint row bands,
+so clipping, overlapping content and transparency do not depend on a
+separately reordered fixed layer. No changed protocol or renderer
+capabilities; entire correlated RGBA frames still go to the broker.
+Rotated scratch layers, an exhausted planning bound, and a fully damaged
+viewport retain full rasterization.

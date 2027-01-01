@@ -31,26 +31,39 @@ pub fn Image.new(w: u64, h: u64, color: u32) -> Image {
     Image { w: w, h: h, px: px, clips:[] }
 }
 
-/// Retain the overlapping rows of an existing viewport and replace only the
-/// newly exposed vertical strip. Move the old byte buffer; copy_within has
-/// memmove semantics for overlapping ranges. This helper never paints.
+/// Shift the retained overlap. The caller must overwrite newly exposed
+/// rows and all other damage before using the result.
+pub fn shift_scroll_rows(mut img:Image,delta:u64,down:bool)->bool {
+    if img.w==0u64 || img.w>1920u64 || img.h==0u64 || img.h>1200u64 ||
+       delta==0u64 || delta>=img.h || !img.clips.is_empty() ||
+       img.px.len()!=img.w*img.h*4u64 {return false}
+    let raw=std.mem.replace(mut img.px,[])
+    let bytes=std.bytes.Bytes.from_vec(move raw)
+    let exposed=delta*img.w*4u64
+    let retained=(img.h-delta)*img.w*4u64
+    if down {bytes.copy_within(0u64,exposed,retained)}
+    else {bytes.copy_within(exposed,0u64,retained)}
+    img.px=bytes.into_vec()
+    true
+}
+
+/// Replace complete rows only; no blending against stale cached pixels.
+pub fn overwrite_scroll_band(mut img:Image,band:Image,top:u64)->bool {
+    if img.w==0u64 || img.w>1920u64 || img.h==0u64 || img.h>1200u64 ||
+       band.w!=img.w || top>=img.h || band.h==0u64 || band.h>img.h-top ||
+       !img.clips.is_empty() || !band.clips.is_empty() ||
+       img.px.len()!=img.w*img.h*4u64 || band.px.len()!=band.w*band.h*4u64 {return false}
+    img.px.copy_from_slice(top*img.w*4u64,band.px.view_of(),0u64,band.px.len())
+    true
+}
+
+/// Retain the overlap and replace the exposed vertical strip.
 pub fn merge_scroll_strip(move previous:Image,strip:Image,down:bool)->Option<Image> {
-    if previous.w==0u64 || previous.w>1920u64 || previous.h==0u64 || previous.h>1200u64 ||
-        strip.w!=previous.w || strip.h==0u64 || strip.h>=previous.h ||
-        !previous.clips.is_empty() || !strip.clips.is_empty() ||
-        previous.px.len()!=previous.w*previous.h*4u64 || strip.px.len()!=strip.w*strip.h*4u64 {return .None}
-    let Image{w,h,px,clips:_}=move previous
-    let bytes=std.bytes.Bytes.from_vec(move px)
-    let exposed=strip.h*w*4u64
-    let retained=(h-strip.h)*w*4u64
-    if down {
-        bytes.copy_within(0u64,exposed,retained)
-        bytes.copy_from_slice(retained,strip.px.view_of(),0u64,exposed)
-    } else {
-        bytes.copy_within(exposed,0u64,retained)
-        bytes.copy_from_slice(0u64,strip.px.view_of(),0u64,exposed)
-    }
-    .Some(Image{w:w,h:h,px:bytes.into_vec(),clips:[]})
+    let img=move previous
+    if !shift_scroll_rows(mut img,strip.h,down) {return .None}
+    let top=if down {img.h-strip.h} else {0u64}
+    if !overwrite_scroll_band(mut img,strip,top) {return .None}
+    .Some(move img)
 }
 
 test "scroll strip moves overlapping rows in both directions and rejects invalid strips" {
