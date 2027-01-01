@@ -1040,7 +1040,8 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         }
         "flex-direction" => {
             let low = std.text.ascii_lower_str(v.clone())
-            if low == "column" || low == "column-reverse" { s.flex_direction = FlexDirection.Column }
+            if low == "column" { s.flex_direction = FlexDirection.Column }
+            else if low == "column-reverse" { s.flex_direction = FlexDirection.ColumnReverse }
             else if low == "row" { s.flex_direction = FlexDirection.Row }
             else if low == "row-reverse" { s.flex_direction = FlexDirection.RowReverse }
         },
@@ -1049,6 +1050,8 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             if low == "center" { s.justify_content = Justify.Center }
             else if low == "flex-end" || low == "end" || low == "right" { s.justify_content = Justify.End }
             else if low == "space-between" { s.justify_content = Justify.SpaceBetween }
+            else if low == "space-around" { s.justify_content = Justify.SpaceAround }
+            else if low == "space-evenly" { s.justify_content = Justify.SpaceEvenly }
             else if low == "flex-start" || low == "start" || low == "left" { s.justify_content = Justify.Start }
         },
         "align-items" => {if parse_item_align(v) is .Some(a) {s.align_items=a}},

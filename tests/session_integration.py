@@ -374,3 +374,25 @@ hostile=b'<svg width="20" height="20"><rect width="20" height="20" fill="red"/><
 pixels=svg_frame(hostile)
 assert rgb(pixels,10,20)=='112233'
 print('ok - inert SVG raster renders separately; active SVG is not painted')
+
+# End-to-end raster oracle for the main-axis geometry: gaps are fixed,
+# remaining space is distributed, and reversed columns retain source order.
+flex=b"""<style>
+body{margin:0;background:#ffffff}
+.row{display:flex;width:300px;column-gap:12px;justify-content:space-around}
+.row div{width:60px;height:20px}
+.col{display:flex;flex-direction:column-reverse;width:80px;height:190px;row-gap:10px;justify-content:space-evenly}
+.col div{width:40px;height:30px}
+.red{background:#ff0000}.green{background:#00ff00}
+</style><div class=row><div class=red></div><div class=green></div></div><div class=col><div class=red></div><div class=green></div></div>"""
+p=start()
+try:
+    send(p,frame(1,1,37,body=flex))
+    _,_,pixels=reply(p,1,37)
+    points={(10,10):'ffffff',(45,10):'ff0000',(195,10):'ffffff',(200,10):'00ff00',
+            (10,65):'00ff00',(10,105):'ffffff',(10,145):'ff0000'}
+    assert all(rgb(pixels,x,y)==expected for (x,y),expected in points.items()), {
+        (x,y):(rgb(pixels,x,y),expected) for (x,y),expected in points.items()}
+    p.stdin.close();assert p.wait(timeout=5)==0
+    print('ok - flex main-axis distributed spacing and column-reverse reach expected renderer pixels')
+finally:stop(p)
