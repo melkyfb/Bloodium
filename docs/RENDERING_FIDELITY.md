@@ -66,3 +66,23 @@ test results, not compatibility percentages. Extension work remains deferred.
   The official pure Blood Brotli package is discoverable at the pinned
   0.0.28 commit, but WOFF2 transformed glyf/loca reconstruction requires
   separate validation; do not prefer unsupported WOFF2 over working WOFF1.
+- Static inline SVG subset: bounded atomic viewport/viewBox with aspect fit,
+  rect/circle/ellipse/line/polyline/polygon/groups, ordinary and elliptical
+  paths (M/L/H/V/C/Q/A/Z, absolute and relative) with bounded flattening and
+  nonzero winding fill; static text via clipped scratch raster. No active
+  SVG, external href, script, image, foreignObject, transform/filter or
+  animation execution. Unsupported commands invalidate the path, rather than
+  drawing partial malformed input. Fixed 128-shape/256-point/2M work budget
+  per SVG. Reference [SVG 2 paths](https://www.w3.org/TR/SVG2/paths.html) and
+  [arc conversion](https://www.w3.org/TR/SVG2/implnote.html).
+- Inline-flex now preserves anonymous text items and shrink-to-fit inline
+  placement. Explicit grid full-row (1/-1) and bounded auto span support
+  eliminate real portfolio card overlap. Closed HTML dialogs are hidden by
+  default UA style; no modal interaction or remote script enabled.
+  Public melky.tech shows CTA text, removed closed-menu overlay, and SVG
+  Colabora/Robot Fleet illustrations and cards laid out without overlap.
+  174 Blood tests passed; synthetic headless/session/link tests and real
+  screenshot captures verified. Remaining visual gaps include wrapped/ordered
+  flex navigation, skip-link translate, rounded corners and CSS gradients.
+  The real site uses data: and same-origin Manrope/Hanken variable WOFF2,
+  which still need robust WOFF2 transformed tables and unicode-range selection.

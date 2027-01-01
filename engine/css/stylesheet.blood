@@ -426,6 +426,8 @@ td, th { display: inline-block; padding-left: 4px; padding-right: 4px; }
 th { font-weight: bold; text-align: center; }
 
 [hidden] { display: none; }
+dialog { display: block; }
+dialog:not([open]) { display: none; }
 
 
 "#
@@ -581,7 +583,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             else if low == "table" { s.display = Display.Table }
             else if low == "table-row" || low == "table-row-group" || low == "table-header-group" || low == "table-footer-group" { s.display = Display.Block }
             else if low == "table-cell" { s.display = Display.InlineBlock }
-            else if low == "inline-flex" { s.display = Display.Flex }
+            else if low == "inline-flex" { s.display = Display.InlineFlex }
         },
         "position" => {
             let low = std.text.ascii_lower_str(v.clone())
@@ -739,6 +741,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             else if low == "flex-start" || low == "start" { s.align_items = Align.Start }
             else if low == "stretch" { s.align_items = Align.Stretch }
         },
+        "grid-column" => {if parse_grid_span(value) is .Some(span) {s.grid_span=span}},
         "grid-template-columns" => {if parse_grid_tracks(v) is .Some(tracks) {s.grid_tracks=tracks}}
         "gap" | "row-gap" | "column-gap" => {
             let d = parse_dim(v.clone(), fs, root_fs, vw, vh)
@@ -864,6 +867,13 @@ fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_sty
                     for d in expanded {apply_property(mut st,d.name,d.value,parent_style.font_size,root_fs,vw,vh)}
                 }
             } else {apply_property(mut st,c.name,c.value,parent_style.font_size,root_fs,vw,vh)}
+        }
+    }
+    if engine.dom.tag_name(doc,id)=="svg" {
+        if st.display is .Inline {st.display=Display.InlineBlock}
+        if st.width is .Auto {
+            let w=svg_length(doc,id,"width")??300.0
+            st.width=Dim.Px{v:std.num.clamp(w,0.0,4096.0)}
         }
     }
     out.entries.push(ComputedStyle { node: id, style: st })
@@ -994,4 +1004,11 @@ test "responsive width media and source order respect actual viewport" {
     let body=engine.dom.find_first(doc,doc.root,"body")
     assert compute_document_styles(doc,800.0,600.0).get(body).background_color==0xff123456u32
     assert compute_document_styles(doc,500.0,600.0).get(body).background_color==0xff111111u32
+}
+
+test "HTML dialog is hidden until open attribute is present" {
+    let doc=engine.html.parse("<dialog id=closed><button>Close</button></dialog><dialog id=opened open>Open</dialog>")
+    let cs=compute_document_styles(doc,400.0,300.0)
+    assert cs.get(query_selector(doc,doc.root,"#closed")).display is Display.None
+    assert cs.get(query_selector(doc,doc.root,"#opened")).display is Display.Block
 }

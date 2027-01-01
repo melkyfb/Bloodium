@@ -92,6 +92,10 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
             if s.border_right_width > 0.0 {
                 gfx.raster.fill_rect(mut img, b.x + b.w - s.border_right_width, b.y - scroll, s.border_right_width, b.h, s.border_right_color)
             }
+            if engine.dom.tag_name(doc,b.node)=="svg" {
+                paint_svg(mut img,doc,cs,fonts,b.node,b.content_x,b.content_y-scroll,b.content_w,b.content_h)
+                return
+            }
             if engine.dom.tag_name(doc,b.node)=="img" {
                 if engine.dom.get_attr(doc,b.node,"src") is .Some(src) {
                     for resource in images {
@@ -144,4 +148,43 @@ test "paints background, border and text" {
     // Border at the top-left of the div is blue.
     assert img.px[0] == 0u8
     assert img.px[2] == 255u8
+}
+
+test "inline SVG has atomic viewport and paints only static shapes" {
+    let doc=engine.html.parse("<style>body{margin:0;background:#ffffff}</style><svg width='40' height='40' viewBox='0 0 20 20'><rect x='2' y='2' width='8' height='8' fill='#ff0000'></rect><circle cx='15' cy='15' r='3' fill='#00ff00'></circle><foreignObject><rect width='20' height='20' fill='#0000ff'></rect></foreignObject></svg><p>after</p>")
+    let cs=engine.css.compute_document_styles(doc,100.0,100.0)
+    let res=engine.layout.layout_document(doc,cs,100.0,100.0)
+    let img=paint_viewport(doc,cs,res,100u64)
+    let red=(8u64*100u64+8u64)*4u64
+    let green=(30u64*100u64+30u64)*4u64
+    assert img.px[red]==255u8 && img.px[red+1u64]==0u8
+    assert img.px[green]==0u8 && img.px[green+1u64]==255u8
+    assert img.px[(8u64*100u64+24u64)*4u64]==255u8
+}
+
+test "static SVG arc path paints an outline with an unfilled center" {
+    let doc=engine.html.parse("<style>body{margin:0;background:#ffffff}</style><svg width='40' height='40' viewBox='0 0 20 20' fill='none' stroke='#ff0000' stroke-width='1'><path d='M2 10 A8 8 0 0 1 18 10 A8 8 0 0 1 2 10 Z'></path></svg>")
+    let cs=engine.css.compute_document_styles(doc,100.0,100.0)
+    let res=engine.layout.layout_document(doc,cs,100.0,100.0)
+    let img=paint_viewport(doc,cs,res,100u64)
+    let top=(4u64*100u64+20u64)*4u64
+    let center=(20u64*100u64+20u64)*4u64
+    assert img.px[top]==255u8 && img.px[top+1u64]==0u8
+    assert img.px[center]==255u8 && img.px[center+1u64]==255u8
+}
+
+test "SVG text is painted as bounded static glyphs, not separate HTML layout" {
+    let doc=engine.html.parse("<style>body{margin:0;background:#ffffff}</style><svg width='80' height='40'><text x='5' y='25' font-size='20' fill='#0000ff'>ABC</text></svg>")
+    let cs=engine.css.compute_document_styles(doc,100.0,100.0)
+    let res=engine.layout.layout_document(doc,cs,100.0,100.0)
+    let img=paint_viewport(doc,cs,res,100u64)
+    let blue=0u64
+    for y in 0u64..40u64 {
+        for x in 0u64..80u64 {
+            let i=(y*100u64+x)*4u64
+            if img.px[i]<200u8 && img.px[i+2u64]==255u8 {blue+=1u64}
+        }
+    }
+    assert blue>0u64
+    assert img.px[(50u64*100u64+10u64)*4u64]==255u8
 }

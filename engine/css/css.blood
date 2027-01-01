@@ -176,7 +176,7 @@ fn named_color(name: str) -> Option<u32> {
 // ---------------------------------------------------------------------------
 
 @derive(Copy, Eq, Show)
-pub enum Display { Block, Inline, InlineBlock, ListItem, None, Flex, Table, Grid }
+pub enum Display { Block, Inline, InlineBlock, ListItem, None, Flex, InlineFlex, Table, Grid }
 
 @derive(Copy, Eq, Show)
 pub enum Position { Static, Relative, Absolute, Fixed }
@@ -353,6 +353,7 @@ pub struct Style {
     pub overflow_hidden: bool
     pub box_sizing_border: bool
     pub grid_tracks:GridTracks
+    pub grid_span:u64
     pub flex_direction: FlexDirection
     pub justify_content: Justify
     pub align_items: Align
@@ -410,6 +411,7 @@ pub fn Style.initial() -> Style {
         overflow_hidden: false
         box_sizing_border: false
         grid_tracks:GridTracks.initial()
+        grid_span:1u64
         flex_direction: FlexDirection.Row
         justify_content: Justify.Start
         align_items: Align.Stretch
