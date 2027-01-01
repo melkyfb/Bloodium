@@ -9,10 +9,53 @@ import base64
 import http.server
 import json
 import pathlib
+import re
 import subprocess
 import tempfile
 import threading
 import urllib.parse
+
+def request_key(url):
+    parsed=urllib.parse.urlsplit(url)
+    return (parsed.path or "/") + ("?"+parsed.query if parsed.query else "")
+
+def build_bundle(data):
+    """Localize only acquired same-origin asset URLs, preserving queries."""
+    page=request_key(data["url"])
+    origin=urllib.parse.urlsplit(data["url"])
+    rewrites={}
+    pending=[]
+    for kind in ("styles","images","fonts"):
+        for item in data.get(kind,[]):
+            ref=item.get("href",item.get("src"))
+            requested=urllib.parse.urljoin(item.get("base",data["url"]),ref)
+            urls=(requested,item["url"])
+            for url in urls:
+                parsed=urllib.parse.urlsplit(url)
+                if (parsed.scheme,parsed.netloc)!=(origin.scheme,origin.netloc):
+                    raise ValueError("bundle contains a cross-origin resource")
+                local=request_key(url)
+                rewrites[url]=local
+                rewrites["//"+parsed.netloc+local]=local
+            pending.append((kind,item,urls))
+
+    def localize(text):
+        # Replace exact quoted asset references and unquoted CSS url().
+        # Unacquired resources remain unchanged and are blocked by CSP.
+        text=re.sub(r"""(["'])(https?://[^"'<>]+|//[^"'<>]+)\1""",
+                    lambda m:m[1]+rewrites.get(m[2],m[2])+m[1],text)
+        return re.sub(r"""url\(\s*((?:https?:)?//[^\s)'"]+)\s*\)""",
+                      lambda m:"url("+rewrites.get(m[1],m[1])+")",text)
+
+    assets={page:("text/html; charset=utf-8",localize(data["html"]).encode())}
+    for kind,item,urls in pending:
+        asset=("text/css; charset=utf-8",localize(item["css"]).encode()) if kind=="styles" else (item["mime"],base64.b64decode(item["data"],validate=True))
+        for url in urls:
+            key=request_key(url)
+            if key in assets and assets[key]!=asset:
+                raise ValueError(f"ambiguous resource: {key}")
+            assets[key]=asset
+    return page,assets
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -20,17 +63,11 @@ def main():
     parser.add_argument("output", type=pathlib.Path)
     args = parser.parse_args()
     data = json.loads(args.bundle.read_text())
-    page = urllib.parse.urlsplit(data["url"]).path or "/"
-    assets = {page: ("text/html; charset=utf-8", data["html"].encode())}
-    for item in data.get("styles", []):
-        assets[urllib.parse.urlsplit(item["url"]).path] = ("text/css; charset=utf-8", item["css"].encode())
-    for kind in ("images", "fonts"):
-        for item in data.get(kind, []):
-            assets[urllib.parse.urlsplit(item["url"]).path] = (item["mime"], base64.b64decode(item["data"], validate=True))
+    page,assets=build_bundle(data)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            asset = assets.get(urllib.parse.urlsplit(self.path).path)
+            asset = assets.get(request_key(self.path))
             if not asset:
                 self.send_error(404)
                 return
@@ -40,7 +77,10 @@ def main():
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Content-Security-Policy", "default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'none'; base-uri 'none'; connect-src 'none'; frame-src 'none'")
             self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
         def log_message(self, *_):
             pass

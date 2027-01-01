@@ -74,7 +74,7 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
     if depth > 256u64 { return }
     let s = b.style
     let scroll=if s.position is engine.css.Position.Fixed {0.0} else {document_scroll}
-    if s.display is engine.css.Display.None { return }
+    if s.display is engine.css.Display.None || engine.css.completely_clipped(s) { return }
     if !(s.visibility is engine.css.Visibility.Hidden) && s.opacity>0.0 {
         if engine.layout.quarter_turn_bounds(b) is .Some((ox,oy,w,h)) {
             let cx=b.x+b.w/2.0

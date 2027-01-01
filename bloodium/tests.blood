@@ -74,3 +74,19 @@ test "normal line height follows actual author face without overriding explicit 
     assert engine.css.line_height_px(s.styles.get(d))==25.0
     assert engine.css.line_height_px(s.styles.get(span))==30.0
 }
+
+test "empty clip paths suppress subtree pixels and link hits without removing DOM" {
+    let s=open_session("<style>body{margin:0;background:#ffffff}.hidden{position:absolute;top:0;left:0;width:40px;height:20px;background:red;clip-path:inset(50%)}.visible{position:absolute;top:30px;left:0;width:40px;height:20px;background:blue}</style><a class=hidden href='about:demo'><span>Hidden</span></a><a class=visible href='about:demo'>Visible</a>",100u64,100u64,false)
+    let img=session_raster(s)
+    assert img.px[(10u64*100u64+10u64)*4u64]==255u8 && img.px[(10u64*100u64+10u64)*4u64+1u64]==255u8
+    assert session_click(mut s,10u64,10u64) is LinkIntent.Noop
+    assert session_click(mut s,10u64,40u64) is LinkIntent.Demo
+    assert engine.dom.text_content(s.doc,s.doc.root).contains("Hidden")
+}
+
+test "zero-area legacy absolute clip is not applied to normal flow blocks" {
+    let s=open_session("<style>body{margin:0;background:white}.a{position:absolute;top:0;left:0;width:20px;height:20px;background:red;clip:rect(0,0,0,0)}.b{margin-top:30px;width:20px;height:20px;background:blue;clip:rect(0 0 0 0)}</style><div class=a></div><div class=b></div>",100u64,100u64,false)
+    let img=session_raster(s)
+    assert img.px[(10u64*100u64+10u64)*4u64+1u64]==255u8
+    assert img.px[(40u64*100u64+10u64)*4u64]==0u8 && img.px[(40u64*100u64+10u64)*4u64+2u64]==255u8
+}

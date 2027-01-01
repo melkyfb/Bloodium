@@ -157,3 +157,9 @@ The float-only profile distinguishes normal block height from enclosing
 formatting-context overflow containment. Normal line height resolves
 from the selected author face ascent/descent/line-gap while explicitly
 specified values and bundled fallback metrics remain unchanged.
+
+Horizontal LTR logical properties resolve before the cascade. Relative
+positioning offsets the visual subtree without relocating normal-flow
+siblings. Provably empty clips suppress painting and hit targets while
+leaving DOM/layout intact. RTL/vertical writing modes and full clipping
+geometry are not implemented.

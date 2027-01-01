@@ -763,3 +763,35 @@ horizontally. Complex-script glyphs, exact font weight, table cell
 metrics and broader standards remain open. 262 Blood tests, check,
 native renderer and session/viewport/link integrations passed; all four
 previous portfolio/LendLoop viewports remain byte-identical.
+
+### Horizontal logical sizing, relative offsets and empty clipping
+
+Logical properties now resolve to their horizontal left-to-right physical
+equivalents before cascade and custom-property substitution. Relative
+positioning shifts the box and its descendant text without changing the
+normal-flow allocation for following siblings. Percentage offsets use
+the containing width or a definite containing height; vertical writing
+modes and RTL logical mapping are not yet implemented.
+
+Provably empty percentage inset clips and empty legacy positioned
+rectangular clips suppress subtree painting and hit-testing while
+preserving DOM and layout. General nonempty clip geometry remains outside
+this profile.
+
+A fresh HTTPS capture of https://www.w3.org/standards/ loaded 27,724 bytes
+of HTML, its 116,440-byte stylesheet, two SVGs and one author font.
+The reference harness localizes exact bundled same-origin asset URLs,
+including query strings, to a loopback snapshot; its regression test
+checks the localization and rejects ambiguous or cross-origin aliases.
+The desktop screenshot now aligns the main content at x=240, the hero
+title near y=221 and the next section near y=583 in both renderers.
+Hidden accessibility text no longer appears visually or intercepts
+clicks. Font fallback (especially CJK and punctuation), SVG icons,
+navigation spacing and rounded borders still differ. The fresh
+example.com capture also rendered; a GNU site attempt did not complete.
+
+267 Blood tests, check, native renderer build, session/viewport/link
+integrations and the reference-localization regression passed. All six
+earlier IANA, portfolio and LendLoop desktop/mobile screenshots are
+byte-identical. Lint continues to report warnings; this is not a
+general conformance or daily-use security claim.

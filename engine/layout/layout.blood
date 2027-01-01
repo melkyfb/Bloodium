@@ -1861,6 +1861,45 @@ fn resolve_metric_sizes(cs:engine.css.ComputedStyles)->engine.css.ComputedStyles
     out
 }
 
+fn relative_offset(first:engine.css.Dim,second:engine.css.Dim,base:f64,definite:bool)->f64 {
+    let d=if first is engine.css.Dim.Auto {second} else {first}
+    let v=match d {
+        engine.css.Dim.Px{v}=>v,
+        engine.css.Dim.Percent{v}=>if definite {base*v/100.0} else {0.0},
+        _=>0.0,
+    }
+    if std.f64.is_nan(v) || std.f64.is_infinite(v) {return 0.0}
+    std.num.clamp(if first is engine.css.Dim.Auto {-v} else {v},-1000000.0,1000000.0)
+}
+
+// Apply relative offsets after sizing/normal-flow placement. One
+// top-down traversal carries the ancestor visual shift to descendants,
+// rather than moving the flow cursor or repeatedly cloning subtrees.
+fn relative_visual_offsets(mut box:LayoutBox,cb_w:f64,cb_h:f64,definite_h:bool,parent_dx:f64,parent_dy:f64,depth:u64) {
+    if depth>256u64 {return}
+    let dx=parent_dx
+    let dy=parent_dy
+    let st=box.style
+    if st.position is engine.css.Position.Relative {
+        dx+=relative_offset(st.inset_left,st.inset_right,cb_w,true)
+        dy+=relative_offset(st.inset_top,st.inset_bottom,cb_h,definite_h)
+    }
+    box.x+=dx
+    box.y+=dy
+    box.content_x+=dx
+    box.content_y+=dy
+    for i in 0u64..box.text.len() {
+        box.text[i].x+=dx
+        box.text[i].y+=dy
+    }
+    let w=box.content_w
+    let h=box.content_h
+    let definite=!(st.height is engine.css.Dim.Auto)
+    for i in 0u64..box.children.len() {
+        relative_visual_offsets(mut box.children[i],w,h,definite,dx,dy,depth+1u64)
+    }
+}
+
 pub fn layout_document(doc: engine.dom.Document, cs: engine.css.ComputedStyles, vw: f64, vh: f64) -> LayoutResult {
     let html = engine.dom.document_element(doc)
     if html.is_none() {
@@ -1869,9 +1908,14 @@ pub fn layout_document(doc: engine.dom.Document, cs: engine.css.ComputedStyles, 
     }
     let resolved=resolve_metric_sizes(cs)
     let root = layout_block(doc, resolved, html, 0.0, 0.0, vw, vh, Option.None)
+    relative_visual_offsets(mut root,vw,vh,true,0.0,0.0,0u64)
     let fixed:Vec<LayoutBox>=[]
     collect_fixed_boxes(doc,resolved,html,vw,vh,0u64,mut fixed)
-    for child in fixed {root.children.push(child.clone())}
+    for child in fixed {
+        let copy=child.clone()
+        relative_visual_offsets(mut copy,vw,vh,true,0.0,0.0,0u64)
+        root.children.push(copy)
+    }
     let count = LayoutResult { root: root, width: vw, height: vh, box_count: 0u64, text_count: 0u64 }
     count_boxes(count.root, mut count)
     count
@@ -2494,4 +2538,26 @@ test "normal float group exposes overflow to its enclosing formatting context" {
     assert nav.h==30.0
     assert header.h==30.0
     assert list.children[0].y==10.0
+}
+
+test "relative logical inset centers full viewport child without shifting flow siblings" {
+    let doc=engine.html.parse("<style>body{margin:0}main{width:600px;margin:0 auto}.wide{inline-size:100vw;inset-inline:50%;margin-inline:-50vw;position:relative;height:30px}p{margin:0;height:20px}</style><main><div class=wide><span>Wide</span></div><p>After</p></main>")
+    let cs=engine.css.compute_document_styles(doc,1000.0,500.0)
+    let res=layout_document(doc,cs,1000.0,500.0)
+    let wide=find_box(res.root,engine.dom.find_first(doc,doc.root,"div"))??res.root
+    let p=find_box(res.root,engine.dom.find_first(doc,doc.root,"p"))??res.root
+    assert wide.x==0.0 && wide.w==1000.0
+    assert wide.text[0].x==0.0
+    assert p.x==200.0 && p.y==30.0
+}
+
+test "relative offsets move descendants visually while preserving following block flow" {
+    let doc=engine.html.parse("<style>body{margin:0}section{width:200px;height:100px}div{position:relative;left:10%;right:60px;top:10%;height:20px}p{height:10px;margin:0}</style><section><div>A</div><p>B</p></section>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let res=layout_document(doc,cs,400.0,300.0)
+    let a=find_box(res.root,engine.dom.find_first(doc,doc.root,"div"))??res.root
+    let b=find_box(res.root,engine.dom.find_first(doc,doc.root,"p"))??res.root
+    assert a.x==20.0 && a.y==10.0
+    assert a.text[0].x==20.0
+    assert b.x==0.0 && b.y==20.0
 }

@@ -377,3 +377,10 @@ Next development branch: float-only overflow containment at formatting
 contexts and author-font normal line height from real metrics. 262
 tests passed; IANA header and table start within 1 and 2 pixels of
 Firefox respectively; previous four portfolio/LendLoop frames unchanged.
+
+Next development branch: horizontal logical CSS sizing, normal-flow
+relative offsets, empty clipping with hit-test suppression and
+query-aware reference asset localization. 267 tests passed; fresh W3C
+standards and example.com captures rendered, with all six prior site
+viewports unchanged. CJK/punctuation fallback, SVG details and fuller
+clipping remain open.

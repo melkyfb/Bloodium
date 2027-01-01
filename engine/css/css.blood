@@ -430,6 +430,8 @@ pub fn resolve_dim(d: Dim, base: f64) -> f64 {
 pub struct Style {
     pub display: Display
     pub flow_root:bool
+    pub clip_empty:bool
+    pub clip_path_empty:bool
     pub float_side: FloatSide
     pub clear_side: ClearSide
     pub position: Position
@@ -508,6 +510,8 @@ pub fn Style.initial() -> Style {
     Style {
         display: Display.Inline
         flow_root:false
+        clip_empty:false
+        clip_path_empty:false
         float_side: FloatSide.None
         clear_side: ClearSide.None
         position: Position.Static
@@ -581,6 +585,12 @@ pub fn Style.initial() -> Style {
         line_height_fixed:-1.0
         list_bullet: false
     }
+}
+
+/// An empty paint clip suppresses the represented subtree, not its
+/// layout/DOM. Legacy clip applies only to absolute or fixed boxes.
+pub fn completely_clipped(s:Style)->bool {
+    s.clip_path_empty || (s.clip_empty && (s.position is Position.Absolute || s.position is Position.Fixed))
 }
 
 /// Creates a child's initial style by inheriting inherited properties and resetting the rest.
