@@ -190,3 +190,8 @@ Missing scalars use the corresponding trusted bundled regular/bold face
 when covered and proportional fallback is requested. Explicit monospace
 and uncovered replacements retain their previous profile; no font-file
 authority or general script shaping has been added.
+
+The bounded source-selected author font profile now also recognizes
+BMP East Asian text scalars where the acquired face contains their
+glyphs. It does not increase resource budgets, infer arbitrary
+complex shaping or probe OS font directories.

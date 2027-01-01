@@ -409,3 +409,8 @@ After PR #11: per-glyph proportional fallback from missing author glyphs
 to the bundled regular/bold face with shared coverage and metrics.
 275 tests passed; LendLoop arrows use actual fallback glyphs. General
 font stacks, CJK face coverage and shaping remain pending.
+
+Next stage: selected BMP East Asian scalars in author fonts (Han, kana,
+precomposed Hangul and punctuation/forms). 276 tests passed on #12 base;
+real licensed Chinese/Japanese sample rendered and all eight prior
+public-site frames byte-identical. Bundled CJK fallback is pending.
