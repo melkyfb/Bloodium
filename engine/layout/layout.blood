@@ -49,6 +49,22 @@ pub struct LayoutResult {
 }
 
 @derive(Copy)
+pub struct OverflowClip {pub x:f64,pub y:f64,pub w:f64,pub h:f64,pub radius:f64}
+
+/// The bounded overflow profile clips ordinary represented descendants at
+/// the padding edge. Circular rounding is supported for uniform borders.
+pub fn overflow_clip(b:LayoutBox)->Option<OverflowClip> {
+    if !b.style.overflow_hidden {return .None}
+    let s=b.style
+    let w=std.num.max(0.0,b.w-s.border_left_width-s.border_right_width)
+    let h=std.num.max(0.0,b.h-s.border_top_width-s.border_bottom_width)
+    let outer=std.num.clamp(engine.css.resolve_dim(s.corner_radius,std.num.min(b.w,b.h)),0.0,std.num.max(0.0,std.num.min(b.w,b.h)*0.5))
+    let uniform=s.border_top_width==s.border_right_width && s.border_top_width==s.border_bottom_width && s.border_top_width==s.border_left_width
+    let radius=if uniform {std.num.clamp(outer-s.border_top_width,0.0,std.num.min(w,h)*0.5)} else {0.0}
+    .Some(OverflowClip{x:b.x+s.border_left_width,y:b.y+s.border_top_width,w:w,h:h,radius:radius})
+}
+
+@derive(Copy)
 struct Edges {
     mt: f64,
     mr: f64,

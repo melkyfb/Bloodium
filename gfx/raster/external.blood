@@ -10,7 +10,7 @@ pub fn decode_external_image(data:[u8],mime:str)->Option<Image> {
     if !(mime=="image/png" && h.format==image.Format.Png || mime=="image/jpeg" && h.format==image.Format.Jpeg || mime=="image/webp" && h.format==image.Format.Webp) {return .None}
     let decoded=try {image.decode(data,caps)?} catch {_=>return .None}
     if decoded.w!=h.w || decoded.h!=h.h || decoded.pixels.len()!=h.w.to_u64()*h.h.to_u64()*4u64 {return .None}
-    .Some(Image{w:h.w.to_u64(),h:h.h.to_u64(),px:decoded.pixels.clone()})
+    .Some(Image{w:h.w.to_u64(),h:h.h.to_u64(),px:decoded.pixels.clone(),clips:[]})
 }
 
 /// Uniform circular corners, using sample-center coverage.

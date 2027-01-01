@@ -859,3 +859,29 @@ session/viewport/link integrations passed. Portfolio and LendLoop
 desktop/mobile PNGs remain byte-identical; IANA and W3C differ only in
 the rendered corners in this step (518/440 and 545/187 changed pixels
 respectively). Lint retains existing warnings.
+
+### Nested overflow clipping shared by paint and hit testing
+
+Represented boxes with the existing overflow-clipping flag now provide
+a padding-edge rectangle plus a bounded circular radius for uniform
+borders. The renderer pushes/pops a clip stack around content and
+descendants; cumulative viewport bounds reject pixels outside nested
+rectangles and circular corner predicates reject the remaining pixels.
+This operates through the common RGBA blending path, not temporary
+full-viewport layers. Scope depth is bounded at 257; failed pushes
+suppress that subtree. Link hit tests apply the corresponding geometry
+before descending. Borders and backgrounds are painted before the
+descendant clip; siblings retain their own paint/hit scope.
+
+The previously square image inside the W3C account avatar's rounded
+overflow container now clips correctly, in addition to the rounded
+primary button. Four portfolio/LendLoop desktop/mobile frames remain
+byte-identical. IANA frames differ at clipped pixels; no new clipping
+authority or remote script execution is enabled. 274 Blood tests,
+offline check, native renderer build and session/viewport/link
+integrations passed. Lint still reports warnings/advice.
+
+This is a bounded ordinary represented-box profile: independent
+scroll containers, overflow-axis distinctions, root overflow propagation,
+positioned-descendant escape rules, nonuniform corner radii and
+transformed ancestor clipping semantics remain unimplemented.

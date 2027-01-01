@@ -178,3 +178,9 @@ Uniform circular corner geometry is shared by the bounded background,
 solid uniform border ring and direct replaced-image mask. Elliptical
 and per-corner radii, mixed-width borders and ancestor overflow
 clipping remain outside this profile.
+
+Ordinary represented overflow-clipping boxes now establish bounded
+nested padding-edge paint and descendant hit-test regions, with
+circular corner masks for uniform borders and cumulative viewport
+bounds. Independent scrolling, positioned escape and full transform/
+overflow-axis semantics are not yet implemented.

@@ -90,3 +90,34 @@ test "zero-area legacy absolute clip is not applied to normal flow blocks" {
     assert img.px[(10u64*100u64+10u64)*4u64+1u64]==255u8
     assert img.px[(40u64*100u64+10u64)*4u64]==0u8 && img.px[(40u64*100u64+10u64)*4u64+2u64]==255u8
 }
+
+test "rounded overflow clips descendant pixels and link targets without moving siblings" {
+    let s=open_session("<style>body{margin:0;background:white}.mask{width:40px;height:40px;border-radius:50%;overflow:hidden}a{display:block;width:70px;height:60px;background:red}.sibling{width:80px;height:20px;background:blue}</style><div class=mask><a href='about:demo'></a></div><div class=sibling></div>",100u64,100u64,false)
+    let img=session_raster(s)
+    let corner=(1u64*100u64+1u64)*4u64
+    let inside=(20u64*100u64+20u64)*4u64
+    let outside=(20u64*100u64+55u64)*4u64
+    let sibling=(50u64*100u64+55u64)*4u64
+    assert img.px[corner+1u64]==255u8
+    assert img.px[inside]==255u8 && img.px[inside+1u64]==0u8
+    assert img.px[outside+1u64]==255u8 && img.px[outside+2u64]==255u8
+    assert img.px[sibling]==0u8 && img.px[sibling+2u64]==255u8
+    assert session_click(mut s,1u64,1u64) is LinkIntent.Noop
+    assert session_click(mut s,55u64,20u64) is LinkIntent.Noop
+    assert session_click(mut s,20u64,20u64) is LinkIntent.Demo
+}
+
+test "nested overflow intersects padding bounds and restores the next sibling paint" {
+    let s=open_session("<style>body{margin:0;background:white}.outer{width:50px;height:30px;overflow:hidden;border:2px solid blue}.inner{margin-left:15px;width:60px;height:60px;overflow:hidden}a{display:block;width:90px;height:90px;background:red}.after{width:90px;height:10px;background:green}</style><div class=outer><div class=inner><a href='about:demo'></a></div></div><div class=after></div>",110u64,80u64,false)
+    let img=session_raster(s)
+    let inside=(10u64*110u64+30u64)*4u64
+    let outside=(10u64*110u64+60u64)*4u64
+    let border=(10u64*110u64+53u64)*4u64
+    let after=(39u64*110u64+60u64)*4u64
+    assert img.px[inside]==255u8 && img.px[inside+1u64]==0u8
+    assert img.px[outside+1u64]==255u8
+    assert img.px[border]==0u8 && img.px[border+2u64]==255u8
+    assert img.px[after]==0u8 && img.px[after+1u64]>0u8
+    assert session_click(mut s,60u64,10u64) is LinkIntent.Noop
+    assert session_click(mut s,30u64,10u64) is LinkIntent.Demo
+}

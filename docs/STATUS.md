@@ -399,3 +399,8 @@ CJK, bidi and general font fallback remain pending.
 After PR #11: uniform solid rounded border painting and rounded direct
 image content masks. 272 tests passed; W3C primary button rounded
 correctly. Full descendant overflow clipping is still pending.
+
+After PR #11: bounded nested overflow clipping of pixels and link
+targets at the padding edge, including uniform circular corners and
+sibling scope restoration. 274 tests passed; W3C avatar renders in its
+circular frame. General overflow/scroll/positioned semantics remain open.

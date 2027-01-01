@@ -2,8 +2,8 @@
 ///
 /// Supported paint operations include bounded static SVG, solid and gradient
 /// backgrounds, uniform rounded borders and image masks, text runs and simple
-/// quarter turns. Full corner geometry, descendant overflow clipping, shadows
-/// and opacity groups remain outside this profile.
+/// quarter turns, and bounded ancestor overflow clipping. Full corner
+/// geometry, positioned escape rules, shadows and opacity groups remain open.
 namespace engine.paint
 
 pub struct ExternalImage {pub src:str,pub image:gfx.raster.Image}
@@ -102,6 +102,8 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
             return
         }
     }
+    let overflow=engine.layout.overflow_clip(b)
+    let clipped=false
     if !(s.visibility is engine.css.Visibility.Hidden) {
         let opacity_visible = s.opacity > 0.0
         if opacity_visible {
@@ -126,8 +128,13 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
                     gfx.raster.fill_rect(mut img, b.x + b.w - s.border_right_width, b.y - scroll, s.border_right_width, b.h, s.border_right_color)
                 }
             }
+            if overflow is .Some(c) {
+                if !gfx.raster.push_paint_clip(mut img,c.x,c.y-scroll,c.w,c.h,c.radius) {return}
+                clipped=true
+            }
             if engine.dom.tag_name(doc,b.node)=="svg" {
                 paint_svg(mut img,doc,cs,fonts,b.node,b.content_x,b.content_y-scroll,b.content_w,b.content_h)
+                if clipped {gfx.raster.pop_paint_clip(mut img)}
                 return
             }
             if engine.dom.tag_name(doc,b.node)=="img" {
@@ -169,9 +176,14 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
             }
         }
     }
+    if !clipped && overflow is .Some(c) {
+        if !gfx.raster.push_paint_clip(mut img,c.x,c.y-scroll,c.w,c.h,c.radius) {return}
+        clipped=true
+    }
     for c in b.children {
         paint_box(mut img, doc, cs, c, propagated_index, depth + 1u64, scroll,images,fonts)
     }
+    if clipped {gfx.raster.pop_paint_clip(mut img)}
 }
 
 test "paints background, border and text" {

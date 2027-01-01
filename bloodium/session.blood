@@ -73,11 +73,14 @@ fn hit(b: engine.layout.LayoutBox, x: f64, document_y: f64, document_scroll:f64,
     let fixed=b.style.position is engine.css.Position.Fixed
     let y=if fixed {document_y-document_scroll} else {document_y}
     let scroll=if fixed {0.0} else {document_scroll}
-    let i = b.children.len()
-    while i > 0u64 {
-        i -= 1u64
-        let n = hit(b.children[i], x, y, scroll, depth + 1u64)
-        if !n.is_none() { return n }
+    let within=if engine.layout.overflow_clip(b) is .Some(c) {gfx.raster.rounded_rect_contains(x-c.x,y-c.y,c.w,c.h,c.radius)} else {true}
+    if within {
+        let i = b.children.len()
+        while i > 0u64 {
+            i -= 1u64
+            let n = hit(b.children[i], x, y, scroll, depth + 1u64)
+            if !n.is_none() { return n }
+        }
     }
     if b.style.visibility is engine.css.Visibility.Hidden || b.style.opacity <= 0.0 { return engine.dom.NodeId.none() }
     let hx=x
