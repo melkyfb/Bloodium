@@ -4,7 +4,7 @@ namespace gfx.raster
 
 pub fn decode_external_image(data:[u8],mime:str)->Option<Image> {
     if data.len==0u64 || data.len>131072u64 {return .None}
-    let caps=image.Caps{max_pixels:1048576u64,max_chunks:4096u64}
+    let caps=image.Caps{max_pixels:2097152u64,max_chunks:4096u64}
     let .Some(h)=image.probe(data,caps) else {return .None}
     if h.w==0u32 || h.h==0u32 || h.w>2048u32 || h.h>2048u32 {return .None}
     if !(mime=="image/png" && h.format==image.Format.Png || mime=="image/jpeg" && h.format==image.Format.Jpeg || mime=="image/webp" && h.format==image.Format.Webp) {return .None}

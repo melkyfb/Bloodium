@@ -215,3 +215,20 @@ test "runtime message reply correlation is single-consume and invalid IDs fail c
     let preview=start_extension_session(engine.html.parse("<p>safe</p>"),[script],context)
     assert session_failed(preview) && next_message(preview) is .None
 }
+
+test "trusted DOM dataset is live and toggleAttribute reflects presence" {
+    let doc=engine.html.parse("<div id='item' data-action-name='old'></div>")
+    let res=run_scripts(doc,[r###"
+var el=document.getElementById("item");
+var data=el.dataset;
+console.log(data.actionName);
+data.actionName="new";
+console.log(el.getAttribute("data-action-name"));
+el.setAttribute("data-action-name","updated");
+console.log(data.actionName);
+console.log(el.toggleAttribute("hidden"),el.hasAttribute("hidden"));
+console.log(el.toggleAttribute("hidden",false),el.hasAttribute("hidden"));
+"###])
+    assert !res.failed
+    assert res.console=="old\nnew\nupdated\ntrue true\nfalse false\n"
+}

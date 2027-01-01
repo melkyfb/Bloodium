@@ -176,7 +176,7 @@ fn named_color(name: str) -> Option<u32> {
 // ---------------------------------------------------------------------------
 
 @derive(Copy, Eq, Show)
-pub enum Display { Block, Inline, InlineBlock, ListItem, None, Flex, Table }
+pub enum Display { Block, Inline, InlineBlock, ListItem, None, Flex, Table, Grid }
 
 @derive(Copy, Eq, Show)
 pub enum Position { Static, Relative, Absolute, Fixed }
@@ -213,8 +213,53 @@ pub fn Dim.px(v: f64) -> Dim { Dim.Px { v: v } }
 /// Resolves a numeric token with an optional CSS unit to pixels (except percentages, which
 /// become `Percent`). Returns `.None` for malformed input.
 pub fn parse_dim(raw: str, font_size: f64, root_font_size: f64, vw: f64, vh: f64) -> Option<Dim> {
-    let s = raw.trim()
-    if s.len() == 0 { return .None }
+    parse_dim_depth(raw,font_size,root_font_size,vw,vh,0u64)
+}
+
+fn parse_dim_depth(raw:str,font_size:f64,root_font_size:f64,vw:f64,vh:f64,depth:u64)->Option<Dim> {
+    if depth>=6u64 || raw.len()>512u64 {return .None}
+    let s=raw.trim()
+    if s.len()==0u64 {return .None}
+    if (s.starts_with("clamp(") || s.starts_with("min(") || s.starts_with("max(")) && s.ends_with(")") {
+        let begin=find_char(s,40u8)+1u64
+        let parts=top_level_split(s[begin..s.len()-1u64],44u8)
+        if parts.len()==0u64 || parts.len()>8u64 {return .None}
+        let vals:Vec<f64>=[]
+        for part in parts {
+            let d=parse_dim_depth(part,font_size,root_font_size,vw,vh,depth+1u64)
+            match d {
+                .Some(Dim.Px{v})=>vals.push(v),
+                .Some(Dim.Percent{v})=>vals.push(v*vw/100.0),
+                _=>return .None
+            }
+        }
+        if s.starts_with("clamp(") {
+            if vals.len()!=3u64 {return .None}
+            return .Some(Dim.Px{v:std.num.max(vals[0],std.num.min(vals[1],vals[2]))})
+        }
+        let chosen=vals[0]
+        for n in vals {chosen=if s.starts_with("min(") {std.num.min(chosen,n)} else {std.num.max(chosen,n)}}
+        return .Some(Dim.Px{v:chosen})
+    }
+    if s.starts_with("calc(") && s.ends_with(")") {return parse_dim_depth(s[5u64..s.len()-1u64],font_size,root_font_size,vw,vh,depth+1u64)}
+    let terms=split_tokens(s)
+    if terms.len()>1u64 {
+        if terms.len()>9u64 || terms.len()%2u64==0u64 {return .None}
+        let total=0.0
+        let positive=true
+        for i in 0u64..terms.len() {
+            if i%2u64==1u64 {
+                if terms[i]=="+" {positive=true}
+                else if terms[i]=="-" {positive=false}
+                else {return .None}
+            } else {
+                let q=parse_dim_depth(terms[i],font_size,root_font_size,vw,vh,depth+1u64)
+                let n=match q {.Some(Dim.Px{v})=>v,.Some(Dim.Percent{v})=>v*vw/100.0,_=>return .None}
+                total+=if positive {n} else {-n}
+            }
+        }
+        return .Some(Dim.Px{v:total})
+    }
     if s == "auto" { return .Some(Dim.Auto) }
     if s == "thin" { return .Some(Dim.Px { v: 1.0 }) }
     if s == "medium" { return .Some(Dim.Px { v: 3.0 }) }
@@ -264,6 +309,10 @@ pub fn resolve_dim(d: Dim, base: f64) -> f64 {
 pub struct Style {
     pub display: Display
     pub position: Position
+    pub inset_top:Dim
+    pub inset_right:Dim
+    pub inset_bottom:Dim
+    pub inset_left:Dim
     pub color: u32
     pub background_color: u32
     pub font_size: f64
@@ -281,6 +330,7 @@ pub struct Style {
     pub min_width: Dim
     pub max_width: Dim
     pub min_height: Dim
+    pub max_height:Dim
     pub margin_top: Dim
     pub margin_right: Dim
     pub margin_bottom: Dim
@@ -299,6 +349,7 @@ pub struct Style {
     pub border_left_color: u32
     pub overflow_hidden: bool
     pub box_sizing_border: bool
+    pub grid_tracks:GridTracks
     pub flex_direction: FlexDirection
     pub justify_content: Justify
     pub align_items: Align
@@ -312,6 +363,10 @@ pub fn Style.initial() -> Style {
     Style {
         display: Display.Inline
         position: Position.Static
+        inset_top:Dim.Auto
+        inset_right:Dim.Auto
+        inset_bottom:Dim.Auto
+        inset_left:Dim.Auto
         color: COLOR_BLACK
         background_color: COLOR_TRANSPARENT
         font_size: 16.0
@@ -329,6 +384,7 @@ pub fn Style.initial() -> Style {
         min_width: Dim.Auto
         max_width: Dim.Auto
         min_height: Dim.Auto
+        max_height:Dim.Auto
         margin_top: Dim.Px { v: 0.0 }
         margin_right: Dim.Px { v: 0.0 }
         margin_bottom: Dim.Px { v: 0.0 }
@@ -347,6 +403,7 @@ pub fn Style.initial() -> Style {
         border_left_color: COLOR_BLACK
         overflow_hidden: false
         box_sizing_border: false
+        grid_tracks:GridTracks.initial()
         flex_direction: FlexDirection.Row
         justify_content: Justify.Start
         align_items: Align.Stretch
@@ -396,4 +453,10 @@ pub fn line_height_px(s: Style) -> f64 {
 /// Measures a single-line string in CSS pixels with the built-in monospace bitmap font.
 pub fn measure_text(s: str, font_size: f64) -> f64 {
     s.len().to_f64() * char_width(font_size)
+}
+
+test "bounded CSS math resolves viewport units and clamp" {
+    assert parse_dim("calc(95vw + 325px)",16.0,16.0,800.0,600.0)==.Some(Dim.Px{v:1085.0})
+    assert parse_dim("min(875px,95vw + 335px)",16.0,16.0,800.0,600.0)==.Some(Dim.Px{v:875.0})
+    assert parse_dim("clamp(17px,1.42vw,24px)",16.0,16.0,800.0,600.0)==.Some(Dim.Px{v:17.0})
 }

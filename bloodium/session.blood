@@ -139,10 +139,12 @@ fn apply_image_sizes(doc:engine.dom.Document,mut cs:engine.css.ComputedStyles,im
                         if style.display is engine.css.Display.Inline {style.display=engine.css.Display.InlineBlock}
                         let iw=res.image.w.to_f64()
                         let ih=res.image.h.to_f64()
-                        if style.width is engine.css.Dim.Auto {style.width=engine.css.Dim.Px{v:image_attr(doc,id,"width")??iw}}
+                        let auto_w=style.width is engine.css.Dim.Auto
+                        if auto_w {style.width=engine.css.Dim.Px{v:image_attr(doc,id,"width")??iw}}
                         if style.height is engine.css.Dim.Auto {
                             let w=if style.width is engine.css.Dim.Px{v} {v} else {iw}
-                            style.height=engine.css.Dim.Px{v:image_attr(doc,id,"height")??(w*ih/iw)}
+                            let h=if auto_w {image_attr(doc,id,"height")??(w*ih/iw)} else {w*ih/iw}
+                            style.height=engine.css.Dim.Px{v:h}
                         }
                         cs.entries[i].style=style
                         break

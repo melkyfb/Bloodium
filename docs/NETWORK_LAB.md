@@ -225,7 +225,7 @@ canonical and the broker independently checks source/target origin and
 decoded byte budgets.
 
 The pinned first-party pure Blood image package decodes inside the existing
-isolated renderer, never in the broker or network worker: maximum 1,048,576
+isolated renderer, never in the broker or network worker: maximum 2,097,152
 pixels per file, 2,048 per axis, 4,096 chunks, expected format matched to MIME.
 Basic intrinsic/HTML/CSS pixel dimensions and clipped nearest-neighbor
 compositing are supported; SVG, data URI, srcset/object-fit and animated
