@@ -41,6 +41,7 @@ extern service X11 {
     fn pixel(image: u64, x: i32, y: i32, value: u64) -> i32 = "XPutPixel"
     fn show(d: u64, w: u64, gc: u64, img: u64, sx: i32, sy: i32, dx: i32, dy: i32, width: u32, height: u32) -> i32 = "XPutImage"
     fn map(d: u64, w: u64) -> i32 = "XMapWindow"
+    fn pending(d: u64) -> i32 = "XPending"
     fn event(d: u64, @ptr mut event: [u64]) -> i32 = "XNextEvent"
     fn flush(d: u64) -> i32 = "XFlush"
     fn foreground(d: u64, gc: u64, rgb: u64) -> i32 = "XSetForeground"
@@ -118,6 +119,19 @@ fn send_page_event(mut live: Option<bloodium.broker.LiveSession>, kind: u8, x: u
     reply
 }
 
+struct PendingNavigation {
+    action:Action
+    generation:u32
+    fetch:bloodium.broker.PublicWebFetch
+}
+
+fn cancel_pending(mut pending:Option<PendingNavigation>) needs {std.sys.Process} {
+    if std.mem.replace(mut pending,.None) is .Some(old) {
+        let PendingNavigation{action:_,generation:_,fetch}=move old
+        bloodium.broker.cancel_public_web(move fetch)
+    }
+}
+
 fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16) -> bool needs { X11, std.sys.Process, std.sys.Clock } {
     if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) { return false }
     let d = X11.open(0u64)
@@ -158,8 +172,54 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     let request_id = 1u32
     let scroll = 0u16
     let max_scroll = initial_max
+    let pending:Option<PendingNavigation>=.None
+    let burst=0u32
     loop {
+        // XPending services local input and expose events before polling a
+        // single private worker. Idle waits are bounded to 10ms, not 12s.
+        if pending.is_some() && (X11.pending(d)==0i32 || burst>=16u32) {
+            burst=0u32
+            let .Some(job)=std.mem.replace(mut pending,.None) else {continue}
+            let PendingNavigation{action,generation,fetch}=move job
+            let budget=if X11.pending(d)==0i32 {10000000u64} else {0u64}
+            match bloodium.broker.poll_public_web(mut fetch,budget) {
+                .Pending=>{
+                    if std.mem.replace(mut pending,.Some(PendingNavigation{action:action,generation:generation,fetch:move fetch})) is .Some(old) {
+                        let PendingNavigation{action:_,generation:_,fetch:stale}=move old
+                        bloodium.broker.cancel_public_web(move stale)
+                    }
+                    continue
+                },
+                .Failed=>{
+                    bloodium.broker.cancel_public_web(move fetch)
+                    status="HTTPS failed"
+                },
+                .Ready=>{
+                    if generation!=request_id {
+                        bloodium.broker.cancel_public_web(move fetch)
+                    } else if bloodium.broker.finish_public_web(move fetch) is .Some(reply) {
+                        let final=Page.Web{url:reply.url.clone()}
+                        let started=bloodium.broker.start_session(renderer,generation,reply.html,false)
+                        if move started is .Some(start) {
+                            let bloodium.broker.SessionStart{session,frame}=move start
+                            close_live(mut live)
+                            if std.mem.replace(mut live,.Some(move session)) is .Some(old) {bloodium.broker.close_session(move old)}
+                            fill_image(img,frame.pixels)
+                            scroll=frame.scroll
+                            max_scroll=frame.max_scroll
+                            commit_navigation_result(mut nav,action,final)
+                            status="HTTPS lab"
+                        } else {status="Renderer failed"}
+                    } else {status="HTTPS failed"}
+                }
+            }
+            entry=address(current_page(nav))
+            editing=false
+            redraw(d,win,gc,img,interactive,nav,entry,editing,status)
+            continue
+        }
         let _ = X11.event(d, mut event.items.slice_mut(0u64, 24u64))
+        if pending.is_some() {burst+=1u32} else {burst=0u32}
         let kind = event[0] & 0xffffffffu64
         if kind == 12u64 {
             redraw(d, win, gc, img, interactive, nav, entry, editing, status)
@@ -176,6 +236,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             let x = event[8] & 0xffffffffu64
             let y = event[8] >> 32u64
             if y < CHROME_HEIGHT.to_u64() {
+                cancel_pending(mut pending)
                 status = ""
                 if x >= 190u64 && x < 660u64 {
                     editing = true
@@ -225,11 +286,17 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 }
             }
         }
-        if kind == 2u64 && editing {
+        if kind == 2u64 && (editing || pending.is_some()) {
             let buf = Vec.filled(16u64, 0u8)
             let keysym = 0u64
             let n = X11.lookup(mut event.items.slice_mut(0u64, 24u64), mut buf.items.slice_mut(0u64, 16u64), 16i32, mut keysym, 0u64)
-            if keysym == 0xff0du64 {
+            if keysym == 0xff1bu64 && pending.is_some() {
+                cancel_pending(mut pending)
+                status="Cancelled"
+                editing=false
+                entry=address(current_page(nav))
+            } else if !editing {}
+            else if keysym == 0xff0du64 {
                 editing = false
                 if resolve_web_address(entry,network.len()>0u64) is .Some(page) { action = .Some(Action.Navigate(page)) }
                 else { status = "Invalid address"; entry = address(current_page(nav)) }
@@ -243,23 +310,22 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             }
         }
         if action is .Some(a) {
+            cancel_pending(mut pending)
             if target(nav, a) is .Some(page) {
                 if request_id == 0xffffffffu32 { status = "Session request limit" }
                 else {
                     request_id += 1u32
-                    let final=page.clone()
-                    let html=page_html(page,demo)
-                    let available=true
                     if page is Page.Web{url} {
-                        status="Loading HTTPS"
-                        redraw(d,win,gc,img,interactive,nav,entry,editing,status)
-                        if bloodium.broker.fetch_public_web(network,url) is .Some(reply) {
-                            final=Page.Web{url:reply.url.clone()}
-                            html=reply.html.clone()
-                            status="HTTPS lab"
-                        } else {available=false;status="HTTPS failed"}
-                    }
-                    if available {
+                        if bloodium.broker.start_public_web(network,url) is .Some(fetch) {
+                            if std.mem.replace(mut pending,.Some(PendingNavigation{action:a.clone(),generation:request_id,fetch:move fetch})) is .Some(old) {
+                                let PendingNavigation{action:_,generation:_,fetch:stale}=move old
+                                bloodium.broker.cancel_public_web(move stale)
+                            }
+                            status="Loading HTTPS"
+                        } else {status="HTTPS failed"}
+                    } else {
+                        let final=page.clone()
+                        let html=page_html(page,demo)
                         if session_mode {
                             let started = bloodium.broker.start_session(renderer, request_id, html, run_js && final is .Demo)
                             if move started is .Some(start) {
@@ -285,6 +351,10 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
         }
         if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, img, interactive, nav, entry, editing, status) }
 
+    }
+    if move pending is .Some(old) {
+        let PendingNavigation{action:_,generation:_,fetch}=move old
+        bloodium.broker.cancel_public_web(move fetch)
     }
     true
 }

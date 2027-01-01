@@ -12,14 +12,23 @@ old=windows()
 tmp=tempfile.TemporaryDirectory(prefix='bloodium-web-gui-')
 log=Path(tmp.name)/'calls';worker=Path(tmp.name)/'network'
 worker.write_text(f"""#!/usr/bin/python3
-import json,sys
+import json,sys,os,time
 from pathlib import Path
 url=sys.argv[2]
 with Path({str(log)!r}).open('a') as f:f.write(url+'\\n')
 result={{'url':url,'html':'<style>html,body{{background:#234567;margin:0}}</style><p>Safe</p><script>document.body.style.background="#ff0000";</script>','status':200,'redirects':0}}
 if url.endswith('/start'):result.update(url='https://example.com/final',redirects=1)
 if url.endswith('/bad'):result.update(url='https://other.example/')
-sys.stdout.write(json.dumps(result,separators=(',',':')))
+if url.endswith('/slow') or url.endswith('/timeout'):
+    Path({str(log)+'-pid'!r}).write_text(str(os.getpid()))
+    time.sleep(30 if url.endswith('/timeout') else 8)
+    result.update(html='<style>html,body{{background:#aa0000}}</style>')
+if url.endswith('/segmented'):result.update(html='<style>html,body{{background:#315270}}</style>')
+raw=json.dumps(result,separators=(',',':'))
+if url.endswith('/segmented'):
+    sys.stdout.write(raw[:15]);sys.stdout.flush();time.sleep(.35)
+    sys.stdout.write(raw[15:]);sys.stdout.flush();time.sleep(.35)
+else:sys.stdout.write(raw)
 """)
 worker.chmod(0o700)
 network=Path(os.environ['NETWORK']).resolve() if real else worker
@@ -86,10 +95,45 @@ try:
         click(25);wait_color(0x1d3557)
         click(85);wait_color(0x234567);assert calls()[-1]=='https://example.com/final'
         print('ok - history restores the verified HTTPS address')
+        def slow(path='slow'):
+            pidfile=Path(str(log)+'-pid')
+            pidfile.unlink(missing_ok=True)
+            address('https://example.com/'+path)
+            until=time.monotonic()+3
+            while not pidfile.exists() and time.monotonic()<until:time.sleep(.025)
+            assert pidfile.exists(), 'slow worker did not start'
+            return int(pidfile.read_text())
+        def reaped(pid,seconds=2):
+            until=time.monotonic()+seconds
+            while Path(f'/proc/{pid}').exists() and time.monotonic()<until:time.sleep(.025)
+            assert not Path(f'/proc/{pid}').exists(), 'cancelled worker remained alive or zombie'
+        pid=slow()
+        key(0xff1b)
+        reaped(pid)
+        wait_color(0x234567)
+        print('ok - Escape promptly cancels and reaps HTTPS without replacing current page')
+        pid=slow()
+        click(700)
+        reaped(pid)
+        wait_color(0x1d3557)
+        print('ok - newer navigation supersedes a stalled worker and restores previous page')
+        click(25);wait_color(0x234567)
+        n=len(calls());address('https://example.com/segmented');wait_calls(n+1)
+        wait_color(0x315270)
+        n=len(calls());click(150);wait_calls(n+1)
+        assert calls()[-1]=='https://example.com/segmented'
+        wait_color(0x315270)
+        print('ok - segmented response waits for complete output and successful exit')
+        pid=slow('timeout')
+        reaped(pid,14)
+        wait_color(0x315270)
+        print('ok - expired worker is reaped and previous frame survives')
+        pid=slow()
     protocols=x.XInternAtom(d,b'WM_PROTOCOLS',0);delete=x.XInternAtom(d,b'WM_DELETE_WINDOW',0)
     e=(C.c_ulong*24)();e[0]=33;e[2]=1;e[3]=d;e[4]=w;e[5]=protocols;e[6]=32;e[7]=delete
     assert x.XSendEvent(d,w,0,0,C.byref(e));x.XFlush(d)
     assert p.wait(timeout=5)==0
+    if not real:reaped(pid)
     x.XCloseDisplay(d)
 finally:
     if p.poll() is None:p.terminate()
