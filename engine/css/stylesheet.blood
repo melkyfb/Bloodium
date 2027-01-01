@@ -163,13 +163,16 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
         return
     }
     if name == "background" {
-        let tokens = split_tokens(value)
-        let chose = "transparent"
-        for tok in tokens {
-            if tok == "none" { chose = "transparent" }
-            else if parse_color(tok.clone()).is_some() { chose = tok.clone() }
+        let chose="transparent"
+        let gradient="none"
+        for layer in top_level_split(value,44u8) {
+            if gradient=="none" && parse_linear_gradient(layer.trim()).is_some() {gradient=layer.trim().clone()}
+            for tok in split_tokens(layer) {
+                if parse_color(tok.clone()).is_some() {chose=tok.clone()}
+            }
         }
-        out.push(Declaration { name: "background-color", value: chose, important: important })
+        out.push(Declaration{name:"background-color",value:chose,important:important})
+        out.push(Declaration{name:"background-image",value:gradient,important:important})
         return
     }
     if name == "text-decoration" {
@@ -596,6 +599,18 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             let c = parse_color(v.clone())
             if c is .Some(col) { s.color = col }
         },
+        "background-image" => {
+            if v=="none" {s.gradient=LinearGradient.initial()}
+            else if parse_linear_gradient(v) is .Some(g) {s.gradient=g}
+        }
+        "border-radius" => {
+            let parts=split_tokens(v)
+            if parts.len()==1u64 {
+                if parse_dim(parts[0u64],fs,root_fs,vw,vh) is .Some(d) {
+                    if !(d is Dim.Auto) {s.corner_radius=d}
+                }
+            }
+        }
         "background-color" => {
             let c = parse_color(v.clone())
             if c is .Some(col) { s.background_color = col }

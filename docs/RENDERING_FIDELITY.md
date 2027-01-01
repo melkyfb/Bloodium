@@ -86,3 +86,14 @@ test results, not compatibility percentages. Extension work remains deferred.
   flex navigation, skip-link translate, rounded corners and CSS gradients.
   The real site uses data: and same-origin Manrope/Hanken variable WOFF2,
   which still need robust WOFF2 transformed tables and unicode-range selection.
+
+## Next branch — presentation/layout polish (not included in alpha.4)
+- Single bounded CSS linear-gradient layer, two to four percentage stops,
+  angles/cardinal directions, premultiplied sRGB interpolation, background
+  shorthand reset and fallback color. Uniform pixel/percentage border radius
+  clips background colors/gradients; border and descendant clipping, shadows,
+  radial/repeating gradients and multi-layer composition remain pending.
+  Synthetic pixel regression plus CSS parser tests raise total to 176.
+  Session integration passed; actual melky.tech shows rounded CTA and
+  visible LendLoop/Robot Fleet gradient artwork. This is a separate post-release
+  development branch, not the alpha.4 artifact.

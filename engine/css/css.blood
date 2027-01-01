@@ -315,6 +315,8 @@ pub struct Style {
     pub inset_left:Dim
     pub color: u32
     pub background_color: u32
+    pub gradient:LinearGradient
+    pub corner_radius:Dim
     pub font_size: f64
     pub font_family:u64
     pub font_mono_fallback:bool
@@ -373,6 +375,8 @@ pub fn Style.initial() -> Style {
         inset_left:Dim.Auto
         color: COLOR_BLACK
         background_color: COLOR_TRANSPARENT
+        gradient:LinearGradient.initial()
+        corner_radius:Dim.Px{v:0.0}
         font_size: 16.0
         font_family:0u64
         font_mono_fallback:false
