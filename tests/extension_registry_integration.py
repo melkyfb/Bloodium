@@ -37,5 +37,9 @@ try:
     print('ok - declared classic worker executes onMessage and returns bounded synchronous JSON in a fresh realm')
     assert report['worker_rejected'] and report['worker_stale']
     print('ok - failed workers lose responses and stale navigation prevents dispatch')
+    assert report['exchange_response'] and report['exchange_isolated'] and report['exchange_deferred']
+    print('ok - native content sendMessage round trip reaches the correct worker and callback')
+    assert report['exchange_rollback'] and report['exchange_pending_preserved']
+    print('ok - failed round trip rolls back DOM/storage and preserves other queued work')
 finally:
     if p.poll() is None:p.kill();p.wait()

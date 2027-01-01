@@ -255,6 +255,52 @@ side, asynchronous response routing, worker storage and event registration
 beyond one listener, worker lifetimes, live browser/renderer IPC, and real
 installation remain unimplemented.
 
+## End-to-end callback messaging laboratory
+
+The trusted synthetic content-task entry point now supports
+`chrome.runtime.sendMessage(message, callback)` for the same extension.
+No recipient ID is accepted. The isolated content VM serializes a bounded
+JSON request and stores its callback in a private outbox (at most 16 messages
+per task, 4 KiB per payload). The engine exposes only the next request's
+session-local monotonically increasing ID and JSON to the trusted embedder.
+It rejects unexpected, duplicate and oversized replies and never executes
+a callback before initial script completion.
+
+For each request the broker revalidates the ticket, the declared worker and
+the current document. This synchronous laboratory admits a round trip only
+when that installation's mailbox is empty, so it cannot accidentally
+consume an unrelated pending message. It dispatches to the already
+implemented classic worker and validates the response again before invoking
+the content callback. A callback can submit another request or perform
+permitted content storage operations. No response invokes the callback
+with no arguments; explicit JSON null remains null. Existing storage
+callbacks are drained after initial scripts and after each reply.
+
+Only after all requests and callbacks succeed does the broker commit the
+content DOM and optional storage candidate. Malformed messages, unsupported
+overloads (including external extension IDs), failed workers, stale
+tickets, failed callbacks and quota errors leave the original DOM and
+storage unchanged. A pre-existing broker message is preserved. The worker
+has no persistent state or storage, so a completed dispatch has no
+persistent worker side effect to roll back. Each event is still consumed
+at most once.
+
+The seccomp test invokes two same-name installations with different worker
+scripts, nested requests, correct sender IDs, callback order, storage
+isolation, worker failure and unrelated pending message preservation.
+For example a synthetic content script can use
+`chrome.runtime.sendMessage({value:"hello"},function(reply){...});`, and
+the paired classic worker can register
+`chrome.runtime.onMessage.addListener(function(message,sender,reply){reply(message);});`.
+
+This is a synchronous trusted laboratory, not a general asynchronous Chrome
+event loop or a production browser extension runtime. Real concurrent
+correlated queues, background worker suspension/restart, Promise and
+`runtime.lastError` semantics, external messaging, live renderer IPC and
+real extension install remain unimplemented. Ordinary page sessions do not
+receive Chrome objects; legacy read-only/content-transaction previews
+cannot send messages.
+
 ## Reproduce
 
 ```sh

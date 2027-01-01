@@ -196,3 +196,22 @@ test "plain object literals work in page scripts without extension authority" {
     assert !r.failed
     assert r.console=="last 2 undefined\n"
 }
+
+test "runtime message reply correlation is single-consume and invalid IDs fail closed" {
+    let context=ExtensionContext{manifest_json:"{}",storage:.Some([])}
+    let script="chrome.runtime.sendMessage({x:1},function(r){console.log(r);chrome.storage.local.set({saved:r},function(){});});"
+    let s=start_extension_message_task(engine.html.parse("<p>safe</p>"),[script.clone()],context)
+    let .Some(request)=next_message(s) else { assert false; return }
+    assert request.id==1u64 && request.json==r###"{"x":1}"###
+    assert extension_transaction_storage(s) is .None
+    assert !complete_message(mut s,2u64,.Some("42"))
+    assert session_failed(s) && next_message(s) is .None
+    let good=start_extension_message_task(engine.html.parse("<p>safe</p>"),[script.clone()],context)
+    assert complete_message(mut good,1u64,.Some("42"))
+    assert session_console(good)=="42\n" && next_message(good) is .None
+    assert extension_transaction_storage(good) is .Some(_)
+    assert !complete_message(mut good,1u64,.Some("7")) && session_failed(good)
+    assert extension_transaction_storage(good) is .None
+    let preview=start_extension_session(engine.html.parse("<p>safe</p>"),[script],context)
+    assert session_failed(preview) && next_message(preview) is .None
+}

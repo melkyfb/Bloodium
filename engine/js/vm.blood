@@ -94,6 +94,9 @@ struct Runtime {
     worker_dispatching: bool
     worker_listener: Option<Value>
     worker_response: Option<str>
+    message_enabled: bool
+    message_cursor: u64
+    messages: Vec<DeferredMessage>
 }
 
 // ---------------------------------------------------------------------------
@@ -2225,6 +2228,9 @@ fn init_runtime(doc: engine.dom.Document) -> Runtime {
         worker_dispatching: false
         worker_listener: .None
         worker_response: .None
+        message_enabled: false
+        message_cursor: 0u64
+        messages: []
     }
     rt.envs.push(Env { vars: empty, parent: Option.None })
     init_globals(mut rt)

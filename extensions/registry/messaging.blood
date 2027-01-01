@@ -93,3 +93,14 @@ pub fn validate_worker_reply(r:Registry,p:Principal,json:str) -> str fails { Reg
     if value.len()>MESSAGE_MAX_BYTES { fail RegistryError.Quota }
     value
 }
+
+/// Synchronous laboratory exchange only: never consume a pre-existing queue
+/// item to answer a new request. All fallible source checks precede enqueue.
+/// Both the worker and receiver are the principal bound to this ticket.
+pub fn begin_ticket_exchange(mut r:Registry,ticket:ContentTicket,tab:u64,epoch:u64,url:str,json:str)->Principal fails {RegistryError} {
+    let i=authorized(r,ticket.principal)?
+    if r.entries[i].mailbox.len()!=0u64 { fail RegistryError.Denied }
+    let _=worker_source(r,ticket.principal)?
+    enqueue_message(mut r,ticket,tab,epoch,url,json)?
+    ticket.principal
+}

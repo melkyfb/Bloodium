@@ -178,3 +178,19 @@ routing, fresh worker globals, absent page capabilities, invalid/repeated or
 asynchronous responses and stale navigation. Content-side
 `chrome.runtime.sendMessage`, actual service worker lifetime, storage and
 live browser IPC are still pending. See [extension roadmap](EXTENSIONS_MV3.md).
+
+
+## End-to-end native content messaging laboratory
+
+111 Blood unit tests and 138 accumulated integration groups (136 previously
+recorded plus two content round-trip groups), 249 aggregated checks.
+`runtime.sendMessage(message, callback)` now submits bounded JSON from a
+synthetic content realm to its own classic worker via the trusted broker's
+single-request mailbox exchange, then resolves the exact next callback after
+script completion. Nested messages and content storage transactions work.
+Unexpected/replayed replies, invalid payloads, external targets, stale
+tickets, worker or callback errors and occupied mailboxes fail closed;
+DOM/storage stay unchanged and unrelated pending messages are preserved.
+No real async worker process, concurrent routing, Promise support,
+`runtime.lastError` or production extension installation yet.
+See [extension roadmap](EXTENSIONS_MV3.md).

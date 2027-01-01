@@ -71,6 +71,7 @@ fn call_extension_method(mut rt: Runtime, native: u8, name: str, args: Vec<Value
     if native == 10u8 && name == "getManifest" && args.len()==0u64 {
         return parse_extension_json(mut rt,context.manifest_json)
     }
+    if native == 10u8 && name=="sendMessage" { return queue_extension_message(mut rt,args) }
     if native == 12u8 { return worker_event_method(mut rt,name,args) }
     if native != 11u8 { fail_rt(mut rt,"Unsupported extension API"); return v_undef() }
     if name != "get" { return write_extension_storage(mut rt,context,name,args) }
@@ -107,12 +108,18 @@ fn call_extension_method(mut rt: Runtime, native: u8, name: str, args: Vec<Value
 
 /// Execute only a synthetic extension document task. Callbacks are drained
 /// FIFO after the classic scripts finish; this is not a full Chrome event loop.
-fn start_extension_task(doc: engine.dom.Document, scripts: Vec<str>, context: ExtensionContext, writable: bool) -> Session {
+fn start_extension_task(doc: engine.dom.Document, scripts: Vec<str>, context: ExtensionContext, writable: bool, messaging: bool) -> Session {
     let rt = init_runtime(doc)
     init_extension(mut rt,context)
     rt.extension_write = writable
+    rt.message_enabled = messaging
     let s = Session {rt:rt}
     session_run_more(mut s,scripts)
+    drain_extension_callbacks(mut s)
+    s
+}
+
+fn drain_extension_callbacks(mut s:Session) {
     let i = 0u64
     while i<s.rt.callbacks.len() && !s.rt.failed {
         let cb = s.rt.callbacks[i].clone()
@@ -120,21 +127,20 @@ fn start_extension_task(doc: engine.dom.Document, scripts: Vec<str>, context: Ex
         i += 1u64
     }
     s.rt.callbacks = []
-    s
 }
 
 /// Legacy preview only: write operations are never silently discarded.
 pub fn start_extension_session(doc: engine.dom.Document, scripts: Vec<str>, context: ExtensionContext) -> Session {
-    start_extension_task(doc,scripts,context,false)
+    start_extension_task(doc,scripts,context,false,false)
 }
 
 /// The trusted caller owns commit/rollback after the entire task succeeds.
 pub fn start_extension_transaction(doc: engine.dom.Document, scripts: Vec<str>, context: ExtensionContext) -> Session {
-    start_extension_task(doc,scripts,context,true)
+    start_extension_task(doc,scripts,context,true,false)
 }
 
 pub fn extension_transaction_storage(s: Session) -> Option<Vec<ExtensionSetting>> {
-    if s.rt.failed || !s.rt.extension_write { return .None }
+    if s.rt.failed || !s.rt.extension_write || s.rt.message_cursor!=s.rt.messages.len() { return .None }
     let .Some(ctx) = s.rt.extension else { return .None }
     ctx.storage.clone()
 }
