@@ -140,3 +140,15 @@ test results, not compatibility percentages. Extension work remains deferred.
   transparent CSS state remains because remote scripts that toggle the
   pinned class are disabled. 186 Blood tests plus session/link
   integration passed.
+
+- Opt-in responsive viewport: negotiated BLS3 resize, actual media-query
+  reflow without replaying scripts, bounded 1920×1200 RGBA, exact correlated
+  dimensions, new-coordinate hit testing and dimension-tagged tab snapshots.
+  The earlier BLS1/BLS2 fixture and public load formats remain working;
+  prior fixed mode is preserved. 188 Blood tests, legacy session/link/web
+  GUI and new process/real X11 responsive regressions passed. Actual
+  melky.tech was rendered at 480×800, 1280×720 and 1600×900; layout changes
+  rather than merely scaling pixels. Typography at large sizes and flex
+  intrinsic spacing still need polish; WOFF2 remains unsupported.
+  Xvfb executable unavailable on this local machine; the release script
+  now includes responsive tests in CI. No new release published.

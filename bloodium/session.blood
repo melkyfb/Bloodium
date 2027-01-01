@@ -49,6 +49,21 @@ pub fn session_scroll(mut s: DocumentSession, y: u64) {
     s.scroll = std.num.min(y, session_max_scroll(s))
 }
 
+/// Recompute style/layout with real viewport units and media queries without
+/// restarting the document, replaying script or changing its network authority.
+pub fn session_resize(mut s:DocumentSession,w:u64,h:u64)->bool {
+    if w==0u64 || h==0u64 || w>1920u64 || h>1200u64 {return false}
+    s.width=w;s.height=h
+    s.styles=engine.css.compute_document_styles_external(s.doc,w.to_f64(),h.to_f64(),s.external)
+    apply_image_sizes(s.doc,mut s.styles,s.images)
+    apply_font_metrics(mut s.styles,s.fonts)
+    s.layout=engine.layout.layout_document(s.doc,s.styles,w.to_f64(),h.to_f64())
+    s.scroll=std.num.min(s.scroll,session_max_scroll(s))
+    true
+}
+
+pub fn session_viewport(s:DocumentSession)->(u16,u16) {(s.width.to_u16(),s.height.to_u16())}
+
 pub fn session_offset(s: DocumentSession) -> u64 { s.scroll }
 
 /// Reverse paint order; only the represented visible box subtree is hit-tested.

@@ -51,10 +51,14 @@ fn read_frame(allow_stream:bool) -> ReadFrame needs { std.sys.Stdio } {
     .Message(req)
 }
 
-fn respond(s: bloodium.DocumentSession, id: u32, epoch: u32, link: bloodium.ipc.LinkIntent) -> bool needs { std.sys.Stdio } {
+fn respond(s: bloodium.DocumentSession, id: u32, epoch: u32, link: bloodium.ipc.LinkIntent,responsive:bool) -> bool needs { std.sys.Stdio } {
     if bloodium.session_failed(s) { return false }
     let img = bloodium.session_raster(s)
-    let data = bloodium.ipc.session_response(id, epoch, bloodium.session_offset(s).to_u16(), bloodium.session_max_scroll(s).to_u16(), link, img.px)
+    let scroll=bloodium.session_offset(s).to_u16()
+    let maximum=bloodium.session_max_scroll(s).to_u16()
+    let data=if responsive {
+        bloodium.ipc.viewport_response(id,epoch,scroll,maximum,img.w.to_u16(),img.h.to_u16(),link,img.px)
+    } else {bloodium.ipc.session_response(id,epoch,scroll,maximum,link,img.px)}
     if data.len() == 0u64 { return false }
     try { std.sys.Stdio.write_out(data)?; true } catch { std.sys.IoError { .. } => false }
 }
@@ -86,15 +90,20 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
     let doc=bloodium.open_session_resources(load.html,800u64,600u64,load.run_js,styles,images,fonts)
     let id = 1u32
     let epoch = load.epoch
-    if !respond(doc, id, epoch, bloodium.ipc.LinkIntent.Noop) { return 3u8 }
+    let responsive=false
+    if !respond(doc, id, epoch, bloodium.ipc.LinkIntent.Noop,responsive) { return 3u8 }
     loop {
         let result = read_frame(false)
         if result is .Eof { return 0u8 }
         let .Message(req) = result else { return 2u8 }
         if id >= bloodium.ipc.SESSION_MAX_MESSAGES || req.id != id + 1u32 || req.epoch != epoch || req.kind == 1u8 { return 2u8 }
+        if responsive && req.version!=3u8 {return 2u8}
+        if !responsive && req.version==3u8 && req.kind!=6u8 {return 2u8}
         id = req.id
         let link = bloodium.ipc.LinkIntent.Noop
         if req.kind == 2u8 {
+            let (w,h)=bloodium.session_viewport(doc)
+            if req.x>=w || req.y>=h {return 2u8}
             let intent = bloodium.session_click_mode(mut doc, req.x.to_u64(), req.y.to_u64(),load.remote)
             link = match intent {
                 .Home => bloodium.ipc.LinkIntent.Home
@@ -104,7 +113,11 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
                 .Href{href} => bloodium.ipc.LinkIntent.Href{href:href.clone()}
             }
         } else if req.kind == 3u8 { bloodium.session_scroll(mut doc, req.y.to_u64()) }
+        else if req.kind==6u8 {
+            if req.version!=3u8 || !bloodium.session_resize(mut doc,req.x.to_u64(),req.y.to_u64()) {return 2u8}
+            responsive=true
+        }
         else { return 2u8 }
-        if !respond(doc, id, epoch, link) { return 3u8 }
+        if !respond(doc, id, epoch, link,responsive) { return 3u8 }
     }
 }

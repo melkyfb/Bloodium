@@ -82,11 +82,11 @@ const MAX_TABS:u64=4u64
 
 /// XImage is an external ABI. Use the bulk path only for an exact match
 /// of the allocated data and supported little-endian 32-bpp pixel layout.
-fn can_bulk_copy(img:u64,data:u64)->bool needs {X11} {
+fn can_bulk_copy(img:u64,data:u64,w:u32,hg:u32)->bool needs {X11} {
     let h=ImagePrefix{width:0i32,height:0i32,xoffset:0i32,format:0i32,data:0u64,byte_order:0i32,bitmap_unit:0i32,bitmap_bit_order:0i32,bitmap_pad:0i32,depth:0i32,bytes_per_line:0i32,bits_per_pixel:0i32,red_mask:0u64,green_mask:0u64,blue_mask:0u64}
     let _=X11.read_image_header(mut h,img,80u64)
-    h.width==WIDTH.to_i32() && h.height==HEIGHT.to_i32() && h.xoffset==0i32 && h.format==2i32 &&
-    h.data==data && h.byte_order==0i32 && h.depth==24i32 && h.bits_per_pixel==32i32 && h.bytes_per_line==(WIDTH*4u32).to_i32() &&
+    h.width==w.to_i32() && h.height==hg.to_i32() && h.xoffset==0i32 && h.format==2i32 &&
+    h.data==data && h.byte_order==0i32 && h.depth==24i32 && h.bits_per_pixel==32i32 && h.bytes_per_line==(w*4u32).to_i32() &&
     h.red_mask==0xff0000u64 && h.green_mask==0xff00u64 && h.blue_mask==0xffu64
 }
 
@@ -102,20 +102,57 @@ fn rgba_to_bgrx(pixels:[u8])->Vec<u8> {
     result
 }
 
-fn fill_image(img: u64,data:u64,bulk:bool,pixels: [u8]) needs { X11 } {
-    if pixels.len!=WIDTH.to_u64()*HEIGHT.to_u64()*4u64 {return}
+fn fill_image(img: u64,data:u64,bulk:bool,pixels: [u8],w:u32,h:u32) needs { X11 } {
+    if pixels.len!=w.to_u64()*h.to_u64()*4u64 {return}
     if bulk {
         let native=rgba_to_bgrx(pixels)
         let _=X11.copy_pixels(data,native.view_of(),native.len())
         return
     }
-    for y in 0u64..HEIGHT.to_u64() {
-        for x in 0u64..WIDTH.to_u64() {
-            let n = (y * WIDTH.to_u64() + x) * 4u64
+    for y in 0u64..h.to_u64() {
+        for x in 0u64..w.to_u64() {
+            let n = (y * w.to_u64() + x) * 4u64
             let rgb = (pixels[n].to_u64() << 16u64) | (pixels[n+1u64].to_u64() << 8u64) | pixels[n+2u64].to_u64()
             let _ = X11.pixel(img, x.to_i32(), y.to_i32(), rgb)
         }
     }
+}
+
+@derive(Copy)
+struct RasterSurface {
+    img:u64
+    data:u64
+    bulk:bool
+    width:u32
+    height:u32
+}
+
+fn new_surface(d:u64,visual:u64,w:u32,h:u32,pixels:[u8])->Option<RasterSurface> needs {X11} {
+    if w>bloodium.ipc.SESSION_MAX_WIDTH.to_u32() || h>bloodium.ipc.SESSION_MAX_HEIGHT.to_u32() || w==0u32 || h==0u32 || pixels.len!=w.to_u64()*h.to_u64()*4u64 {return .None}
+    let data=X11.alloc(w.to_u64()*h.to_u64(),4u64)
+    if data==0u64 {return .None}
+    let img=X11.image(d,visual,24u32,2i32,0i32,data,w,h,32i32,(w*4u32).to_i32())
+    if img==0u64 {X11.free(data);return .None}
+    let bulk=can_bulk_copy(img,data,w,h)
+    fill_image(img,data,bulk,pixels,w,h)
+    .Some(RasterSurface{img:img,data:data,bulk:bulk,width:w,height:h})
+}
+
+/// Commit only a validated pixel buffer; keep the old allocation on failure.
+fn update_surface(d:u64,visual:u64,mut surface:RasterSurface,w:u16,h:u16,pixels:[u8])->bool needs {X11} {
+    if !bloodium.ipc.viewport_valid(w,h) || pixels.len!=w.to_u64()*h.to_u64()*4u64 {return false}
+    if surface.width==w.to_u32() && surface.height==h.to_u32() {
+        fill_image(surface.img,surface.data,surface.bulk,pixels,surface.width,surface.height)
+        return true
+    }
+    let .Some(next)=new_surface(d,visual,w.to_u32(),h.to_u32(),pixels) else {return false}
+    let _=X11.destroy_image(surface.img)
+    surface=next
+    true
+}
+
+fn desired_viewport(w:u32,h:u32,top:u32)->(u16,u16) {
+    (std.num.clamp(w,1u32,bloodium.ipc.SESSION_MAX_WIDTH.to_u32()).to_u16(),std.num.clamp(if h>top {h-top} else {1u32},1u32,bloodium.ipc.SESSION_MAX_HEIGHT.to_u32()).to_u16())
 }
 
 fn rect(d: u64, win: u64, gc: u64, x: i32, y: i32, w: u32, h: u32, color: u64) needs { X11 } {
@@ -155,12 +192,14 @@ struct BrowserTab {
     pixels:Vec<u8>
     scroll:u16
     max_scroll:u16
+    width:u16
+    height:u16
 }
 
 enum TabAction { New, Close, Select{index:u64}, Next, Prev }
 
-fn snapshot_tab(nav:Navigation,pixels:[u8],scroll:u16,max_scroll:u16)->BrowserTab {
-    BrowserTab{nav:Navigation{history:nav.history.clone(),cursor:nav.cursor},pixels:pixels.to_vec(),scroll:scroll,max_scroll:max_scroll}
+fn snapshot_tab(nav:Navigation,pixels:[u8],scroll:u16,max_scroll:u16,w:u16,h:u16)->BrowserTab {
+    BrowserTab{nav:Navigation{history:nav.history.clone(),cursor:nav.cursor},pixels:pixels.to_vec(),scroll:scroll,max_scroll:max_scroll,width:w,height:h}
 }
 
 fn tab_width(width:u32)->u64 {
@@ -227,11 +266,11 @@ fn public_chrome(d:u64,win:u64,gc:u64,width:u32,entry:str,editing:bool,status:st
     rect(d,win,gc,0i32,107i32,width,1u32,0x354353u64)
 }
 
-fn redraw(d: u64, win: u64, gc: u64, img: u64, interactive: bool, public:bool, width:u32,height:u32, nav: Navigation, entry: str, editing: bool, status: str,tabs:Vec<BrowserTab>,active:u64) needs { X11 } {
+fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, public:bool, width:u32,height:u32, nav: Navigation, entry: str, editing: bool, status: str,tabs:Vec<BrowserTab>,active:u64) needs { X11 } {
     let top=if public {PUBLIC_CHROME_HEIGHT} else if interactive {CHROME_HEIGHT} else {0u32}
     if public {rect(d,win,gc,0i32,0i32,width,height,0x0d1219u64)}
     if height>top {
-        let _ = X11.show(d, win, gc, img, 0i32, 0i32, 0i32, top.to_i32(), std.num.min(WIDTH,width), std.num.min(HEIGHT,height-top))
+        let _ = X11.show(d, win, gc, surface.img, 0i32, 0i32, 0i32, top.to_i32(), std.num.min(surface.width,width), std.num.min(surface.height,height-top))
     }
     if public {public_chrome(d,win,gc,width,entry,editing,status,nav,tabs,active)}
     else if interactive { chrome(d, win, gc, entry, editing, status, nav) }
@@ -270,7 +309,7 @@ fn cancel_pending(mut pending:Option<PendingNavigation>) needs {std.sys.Process}
     }
 }
 
-fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16) -> bool needs { X11, std.sys.Process, std.sys.Clock } {
+fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16,responsive_ui:bool) -> bool needs { X11, std.sys.Process, std.sys.Clock } {
     if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) { return false }
     let d = X11.open(0u64)
     if d == 0u64 { return false }
@@ -296,13 +335,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     let gc = X11.gc(d, win, 0u64, 0u64)
     if gc == 0u64 { return false }
     defer { let _ = X11.free_gc(d, gc) }
-    let data = X11.alloc(WIDTH.to_u64() * HEIGHT.to_u64(), 4u64)
-    if data == 0u64 { return false }
-    let img = X11.image(d, visual, 24u32, 2i32, 0i32, data, WIDTH, HEIGHT, 32i32, (WIDTH * 4u32).to_i32())
-    if img == 0u64 { X11.free(data); return false }
-    defer { let _ = X11.destroy_image(img) }
-    let bulk=can_bulk_copy(img,data)
-    fill_image(img,data,bulk,pixels)
+    let .Some(surface)=new_surface(d,visual,WIDTH,HEIGHT,pixels) else {return false}
     let _ = X11.map(d, win)
     let _ = X11.flush(d)
     // XEvent is 24 longs on the supported LP64 X11 ABI. ClientMessage
@@ -317,11 +350,28 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     let max_scroll = initial_max
     let home_pixels=pixels.to_vec()
     let current_pixels=home_pixels.clone()
-    let tabs:Vec<BrowserTab>=[snapshot_tab(nav,current_pixels.view_of(),scroll,max_scroll)]
+    let tabs:Vec<BrowserTab>=[snapshot_tab(nav,current_pixels.view_of(),scroll,max_scroll,surface.width.to_u16(),surface.height.to_u16())]
     let active=0u64
     let pending:Option<PendingNavigation>=.None
     let burst=0u32
+    let resize_needed=false
     loop {
+        // Coalesce queued ConfigureNotify events, then resize only the active
+        // renderer. The old verified raster remains visible until a correlated
+        // BLS3 frame and matching XImage allocation are ready.
+        if responsive_ui && resize_needed && X11.pending(d)==0i32 {
+            resize_needed=false
+            let (vw,vh)=desired_viewport(width,height,top)
+            if live.is_some() && (surface.width!=vw.to_u32() || surface.height!=vh.to_u32()) {
+                if send_page_event(mut live,6u8,vw,vh) is .Some(frame) {
+                    if update_surface(d,visual,mut surface,frame.width,frame.height,frame.pixels) {
+                        current_pixels=frame.pixels.clone()
+                        scroll=frame.scroll;max_scroll=frame.max_scroll
+                    } else {close_live(mut live);status="Viewport allocation failed"}
+                } else {status="Reload to restore renderer"}
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,entry,editing,status,tabs,active)
+            }
+        }
         // XPending services local input and expose events before polling a
         // single private worker. Idle waits are bounded to 10ms, not 12s.
         if pending.is_some() && (X11.pending(d)==0i32 || burst>=16u32) {
@@ -349,21 +399,23 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         let started=bloodium.broker.start_public_session(renderer,generation,reply.html,reply.styles,reply.images,reply.fonts)
                         if move started is .Some(start) {
                             let bloodium.broker.SessionStart{session,frame}=move start
-                            close_live(mut live)
-                            if std.mem.replace(mut live,.Some(move session)) is .Some(old) {bloodium.broker.close_session(move old)}
-                            if public {current_pixels=frame.pixels.clone()}
-                            fill_image(img,data,bulk,frame.pixels)
-                            scroll=frame.scroll
-                            max_scroll=frame.max_scroll
-                            commit_navigation_result(mut nav,action,final)
-                            status="Experimental HTTPS - scripts off"
+                            if update_surface(d,visual,mut surface,frame.width,frame.height,frame.pixels) {
+                                close_live(mut live)
+                                if std.mem.replace(mut live,.Some(move session)) is .Some(old) {bloodium.broker.close_session(move old)}
+                                if public {current_pixels=frame.pixels.clone()}
+                                scroll=frame.scroll
+                                max_scroll=frame.max_scroll
+                                commit_navigation_result(mut nav,action,final)
+                                status="Experimental HTTPS - scripts off"
+                                resize_needed=true
+                            } else {bloodium.broker.close_session(move session);status="Viewport allocation failed"}
                         } else {status="Renderer failed"}
                     } else {status="HTTPS failed"}
                 }
             }
             entry=address(current_page(nav))
             editing=false
-            redraw(d,win,gc,img,interactive,public,width,height,nav,entry,editing,status,tabs,active)
+            redraw(d,win,gc,surface,interactive,public,width,height,nav,entry,editing,status,tabs,active)
             continue
         }
         let _ = X11.event(d, mut event.items.slice_mut(0u64, 24u64))
@@ -376,11 +428,12 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             if next_w>0u32 && next_h>0u32 && next_w<=16384u32 && next_h<=16384u32 {
                 width=next_w
                 height=next_h
-                redraw(d,win,gc,img,interactive,public,width,height,nav,entry,editing,status,tabs,active)
+                resize_needed=true
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,entry,editing,status,tabs,active)
             }
         }
         if kind == 12u64 {
-            redraw(d, win, gc, img, interactive,public,width,height, nav, entry, editing, status,tabs,active)
+            redraw(d, win, gc, surface, interactive,public,width,height, nav, entry, editing, status,tabs,active)
         }
         if kind == 33u64 && event[4] == win && event[5] == wm_protocols && (event[6] & 0xffffffffu64) == 32u64 && event[7] == wm_delete {
             let _ = X11.destroy(d, win)
@@ -423,10 +476,10 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             } else {
                 editing = false
                 entry = address(current_page(nav))
-                if session_mode && x < WIDTH.to_u64() && y < top.to_u64() + HEIGHT.to_u64() {
+                if session_mode && x<width.to_u64() && y<height.to_u64() && x < surface.width.to_u64() && y < top.to_u64() + surface.height.to_u64() {
                     if send_page_event(mut live, 2u8, x.to_u16(), (y - top.to_u64()).to_u16()) is .Some(frame) {
+                        if !update_surface(d,visual,mut surface,frame.width,frame.height,frame.pixels) {close_live(mut live);status="Viewport allocation failed";continue}
                         if public {current_pixels=frame.pixels.clone()}
-                            fill_image(img,data,bulk,frame.pixels)
                         scroll = frame.scroll
                         max_scroll = frame.max_scroll
                         status = ""
@@ -448,12 +501,12 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
         if kind == 4u64 && session_mode && (button == 4u64 || button == 5u64) {
             let x = event[8] & 0xffffffffu64
             let y = event[8] >> 32u64
-            if x < WIDTH.to_u64() && y >= top.to_u64() && y < top.to_u64() + HEIGHT.to_u64() {
+            if x<width.to_u64() && y<height.to_u64() && x < surface.width.to_u64() && y >= top.to_u64() && y < top.to_u64() + surface.height.to_u64() {
                 let next = if button == 4u64 { if scroll > 120u16 { scroll - 120u16 } else { 0u16 } } else { std.num.min(scroll.to_u64() + 120u64, max_scroll.to_u64()).to_u16() }
                 if next != scroll {
                     if send_page_event(mut live, 3u8, 0u16, next) is .Some(frame) {
+                        if !update_surface(d,visual,mut surface,frame.width,frame.height,frame.pixels) {close_live(mut live);status="Viewport allocation failed";continue}
                         if public {current_pixels=frame.pixels.clone()}
-                            fill_image(img,data,bulk,frame.pixels)
                         scroll = frame.scroll
                         max_scroll = frame.max_scroll
                         status = ""
@@ -499,23 +552,19 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
         }
         if tab_action is .Some(change) {
             let next=active
-            let changing=false
-            if change is .New {
+            let chosen:Option<BrowserTab>=.None
+            let closing=change is .Close
+            let creating=change is .New
+            if creating {
                 if tabs.len()<MAX_TABS {
-                    tabs[active]=snapshot_tab(nav,current_pixels.view_of(),scroll,max_scroll)
-                    tabs.push(snapshot_tab(initial_navigation(),home_pixels.view_of(),0u16,initial_max))
-                    next=tabs.len()-1u64
-                    changing=true
+                    next=tabs.len()
+                    chosen=.Some(snapshot_tab(initial_navigation(),home_pixels.view_of(),0u16,initial_max,WIDTH.to_u16(),HEIGHT.to_u16()))
                 } else {status="Four-tab limit"}
-            } else if change is .Close {
+            } else if closing {
                 if tabs.len()>1u64 {
-                    let kept:Vec<BrowserTab>=[]
-                    for i in 0u64..tabs.len() {
-                        if i!=active {kept.push(snapshot_tab(tabs[i].nav,tabs[i].pixels.view_of(),tabs[i].scroll,tabs[i].max_scroll))}
-                    }
-                    tabs=kept
-                    next=std.num.min(active,tabs.len()-1u64)
-                    changing=true
+                    let source=if active+1u64<tabs.len() {active+1u64} else {active-1u64}
+                    next=if source>active {source-1u64} else {source}
+                    chosen=.Some(tabs[source].clone())
                 } else {status="Last tab"}
             } else {
                 next=match change {
@@ -524,26 +573,32 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                     .Prev=>(active+tabs.len()-1u64)%tabs.len(),
                     _=>active
                 }
-                if next<tabs.len() && next!=active {
-                    tabs[active]=snapshot_tab(nav,current_pixels.view_of(),scroll,max_scroll)
-                    changing=true
-                }
+                if next<tabs.len() && next!=active {chosen=.Some(tabs[next].clone())}
             }
-            if changing {
-                cancel_pending(mut pending)
-                close_live(mut live)
-                active=next
-                nav=Navigation{history:tabs[active].nav.history.clone(),cursor:tabs[active].nav.cursor}
-                current_pixels=tabs[active].pixels.clone()
-                scroll=tabs[active].scroll
-                max_scroll=tabs[active].max_scroll
-                fill_image(img,data,bulk,current_pixels.view_of())
-                entry=address(current_page(nav))
-                editing=false
-                status="Restoring tab"
-                // Show the matching verified snapshot now, then acquire a
-                // fresh document with the existing generation machinery.
-                action=.Some(Action.Reload)
+            if chosen is .Some(tab) {
+                let previous=snapshot_tab(nav,current_pixels.view_of(),scroll,max_scroll,surface.width.to_u16(),surface.height.to_u16())
+                // Do not change tab identity, history or active renderer until
+                // the restored dimensions/pixels can be allocated.
+                if update_surface(d,visual,mut surface,tab.width,tab.height,tab.pixels) {
+                    cancel_pending(mut pending)
+                    close_live(mut live)
+                    if closing {
+                        let kept:Vec<BrowserTab>=[]
+                        for i in 0u64..tabs.len() {if i!=active {kept.push(tabs[i].clone())}}
+                        tabs=kept
+                    } else {
+                        tabs[active]=previous
+                        if creating {tabs.push(tab.clone())}
+                    }
+                    active=next
+                    nav=Navigation{history:tab.nav.history.clone(),cursor:tab.nav.cursor}
+                    current_pixels=tab.pixels.clone()
+                    scroll=tab.scroll;max_scroll=tab.max_scroll
+                    entry=address(current_page(nav))
+                    editing=false
+                    status="Restoring tab"
+                    action=.Some(Action.Reload)
+                } else {status="Viewport allocation failed"}
             }
         }
         if action is .Some(a) {
@@ -567,19 +622,22 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                             let started = bloodium.broker.start_session(renderer, request_id, html, run_js && final is .Demo)
                             if move started is .Some(start) {
                                 let bloodium.broker.SessionStart { session, frame } = move start
-                                close_live(mut live)
-                                if std.mem.replace(mut live, .Some(move session)) is .Some(old) { bloodium.broker.close_session(move old) }
-                                if public {current_pixels=frame.pixels.clone()}
-                            fill_image(img,data,bulk,frame.pixels)
-                                scroll = frame.scroll
-                                max_scroll = frame.max_scroll
-                                commit_navigation_result(mut nav,a,final)
-                                if !(current_page(nav) is Page.Web{..}) {status=""}
+                                if update_surface(d,visual,mut surface,frame.width,frame.height,frame.pixels) {
+                                    close_live(mut live)
+                                    if std.mem.replace(mut live, .Some(move session)) is .Some(old) { bloodium.broker.close_session(move old) }
+                                    if public {current_pixels=frame.pixels.clone()}
+                                    scroll = frame.scroll
+                                    max_scroll = frame.max_scroll
+                                    commit_navigation_result(mut nav,a,final)
+                                    if !(current_page(nav) is Page.Web{..}) {status=""}
+                                    resize_needed=true
+                                } else {bloodium.broker.close_session(move session);status="Viewport allocation failed"}
                             } else { status = "Renderer failed" }
                         } else if bloodium.broker.render_rgba(renderer, request_id, request_id, html, run_js && final is .Demo) is .Some(frame) {
-                            fill_image(img,data,bulk,frame)
-                            commit_navigation_result(mut nav,a,final)
-                            status = ""
+                            if update_surface(d,visual,mut surface,WIDTH.to_u16(),HEIGHT.to_u16(),frame) {
+                                commit_navigation_result(mut nav,a,final)
+                                status=""
+                            } else {status="Viewport allocation failed"}
                         } else { status = "Renderer failed" }
                     }
                 }
@@ -587,19 +645,20 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             entry = address(current_page(nav))
             editing = false
         }
-        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, img, interactive,public,width,height, nav, entry, editing, status,tabs,active) }
+        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, surface, interactive,public,width,height, nav, entry, editing, status,tabs,active) }
 
     }
     if move pending is .Some(old) {
         let PendingNavigation{action:_,generation:_,fetch}=move old
         bloodium.broker.cancel_public_web(move fetch)
     }
+    let _=X11.destroy_image(surface.img)
     true
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock } {
     let args = std.os.args()
-    if args.len()==3u64 && args[0]=="--experimental-web-ui" {
+    if args.len()==3u64 && (args[0]=="--experimental-web-ui" || args[0]=="--responsive-web-ui") {
         let renderer=args[1].clone()
         let network=args[2].clone()
         if !renderer.starts_with("/") || !network.starts_with("/") {return 1u8}
@@ -607,7 +666,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys
         let .Some(start)=bloodium.broker.start_session(renderer,1u32,page_html(Page.Home,demo),false) else {return 4u8}
         let bloodium.broker.SessionStart{session,frame}=move start
         let live:Option<bloodium.broker.LiveSession>=.Some(move session)
-        let ok=provide {X11} {show_pixels(frame.pixels,renderer,network,demo,false,true,mut live,frame.max_scroll)}
+        let ok=provide {X11} {show_pixels(frame.pixels,renderer,network,demo,false,true,mut live,frame.max_scroll,args[0]=="--responsive-web-ui")}
         drop_live(move live)
         return if ok {0u8} else {3u8}
     }
@@ -626,25 +685,25 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys
             let .Some(start) = bloodium.broker.start_session(renderer, 1u32, page_html(Page.Home, demo), false) else { return 4u8 }
             let bloodium.broker.SessionStart { session, frame } = move start
             let live: Option<bloodium.broker.LiveSession> = .Some(move session)
-            let ok = provide { X11 } { show_pixels(frame.pixels, renderer, "", demo, run_js, true, mut live, frame.max_scroll) }
+            let ok = provide { X11 } { show_pixels(frame.pixels, renderer, "", demo, run_js, true, mut live, frame.max_scroll,false) }
             drop_live(move live)
             return if ok { 0u8 } else { 3u8 }
         }
         let .Some(pixels) = bloodium.broker.render_rgba(renderer, 1u32, 1u32, page_html(Page.Home, demo), false) else { return 4u8 }
         let live: Option<bloodium.broker.LiveSession> = .None
-        let ok = provide { X11 } { show_pixels(pixels, renderer, "", demo, run_js, false, mut live, 0u16) }
+        let ok = provide { X11 } { show_pixels(pixels, renderer, "", demo, run_js, false, mut live, 0u16,false) }
         drop_live(move live)
         return if ok { 0u8 } else { 3u8 }
     }
     if args.len() != 1u64 || args[0] != "--trusted-local-rgba" {
-        std.sys.Stdio.eprintln("usage: hemato-browser --experimental-web-ui /absolute/session-renderer /absolute/network OR --trusted-session-ui /absolute/session-renderer OR --trusted-local-ui /absolute/renderer [--script] < demo.html OR --trusted-local-rgba < pixels.rgba")
+        std.sys.Stdio.eprintln("usage: hemato-browser --responsive-web-ui or --experimental-web-ui /absolute/session-renderer /absolute/network OR --trusted-session-ui /absolute/session-renderer OR --trusted-local-ui /absolute/renderer [--script] < demo.html OR --trusted-local-rgba < pixels.rgba")
         return 1u8
     }
     let size = bloodium.ipc.MAX_RASTER_BYTES
     let data = try { std.sys.Stdio.read_all_bytes(size)? } catch { std.sys.IoError { .. } => return 2u8 }
     if data.len() != size { return 2u8 }
     let live: Option<bloodium.broker.LiveSession> = .None
-    let ok = provide { X11 } { show_pixels(data.view_of(), "", "", "", false, false, mut live, 0u16) }
+    let ok = provide { X11 } { show_pixels(data.view_of(), "", "", "", false, false, mut live, 0u16,false) }
     drop_live(move live)
     if ok { 0u8 } else {
         std.sys.Stdio.eprintln("Could not open supported x86-64 X11/XWayland visual.")
