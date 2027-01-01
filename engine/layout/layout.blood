@@ -161,7 +161,7 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
             run = run + w
         } else if ck is engine.dom.NodeKind.Element {
             let cst = cs.get(c)
-            if cst.display is engine.css.Display.None { continue }
+            if cst.display is engine.css.Display.None || cst.position is engine.css.Position.Fixed { continue }
             let tag = engine.dom.tag_name(doc, c)
             if tag == "br" {
                 if run > max_run { max_run = run }
@@ -196,7 +196,7 @@ fn inline_intrinsic(doc: engine.dom.Document, cs: engine.css.ComputedStyles, nod
             total = total + collapsed_width(cs,style,engine.dom.text_data(doc,c))
         } else if ck is engine.dom.NodeKind.Element {
             let cst = cs.get(c)
-            if cst.display is engine.css.Display.None { continue }
+            if cst.display is engine.css.Display.None || cst.position is engine.css.Position.Fixed { continue }
             let tag = engine.dom.tag_name(doc, c)
             if tag == "br" { continue }
             if is_block_display(cst.display) || (cst.display is engine.css.Display.InlineBlock || cst.display is engine.css.Display.InlineFlex) {
@@ -357,7 +357,7 @@ fn collect_inline(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node:
         }
         if !(ck is engine.dom.NodeKind.Element) { continue }
         let cst = cs.get(c)
-        if cst.display is engine.css.Display.None { continue }
+        if cst.display is engine.css.Display.None || cst.position is engine.css.Position.Fixed { continue }
         let ctag = engine.dom.tag_name(doc, c)
         if ctag == "br" {
             tokens.push(InlineToken { kind: TokenKind.Newline, text: "", style: self_style, box: empty_inline_box(engine.dom.NodeId.none()) })
@@ -799,7 +799,7 @@ fn flush_inline_batch(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.c
             push_text_tokens(mut tokens, engine.dom.text_data(doc, n), box.style)
         } else if k is engine.dom.NodeKind.Element {
             let est = cs.get(n)
-            if est.display is engine.css.Display.None { continue }
+            if est.display is engine.css.Display.None || est.position is engine.css.Position.Fixed { continue }
             if (est.display is engine.css.Display.InlineBlock || est.display is engine.css.Display.InlineFlex) || is_block_display(est.display) {
                 // Top-level atomic inline (or a block flattened into an inline context).
                 let content_w = if est.width is engine.css.Dim.Auto {
@@ -831,7 +831,7 @@ fn layout_positioned_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engin
     for node in engine.dom.children_of(doc,box.node) {
         if engine.dom.kind(doc,node) is engine.dom.NodeKind.Element {
             let st=cs.get(node)
-            if out_of_flow(st) && !(st.display is engine.css.Display.None) {
+            if st.position is engine.css.Position.Absolute && !(st.display is engine.css.Display.None) {
                 let child=layout_block(doc,cs,node,box.content_x,box.content_y,box.content_w,box.content_h,.None)
                 let x=box.content_x
                 let y=box.content_y
@@ -1093,6 +1093,42 @@ fn layout_flex_row(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.Compu
 // Public entry points
 // ---------------------------------------------------------------------------
 
+/// Viewport fixed layer, in document order. Fixed descendants are excluded from
+/// normal flow and appended after the document's ordinary paint tree. Transformed
+/// containing blocks, z-index and auto-height opposing insets are not modeled.
+fn collect_fixed_boxes(doc:engine.dom.Document,cs:engine.css.ComputedStyles,parent:engine.dom.NodeId,vw:f64,vh:f64,depth:u64,mut fixed:Vec<LayoutBox>) {
+    if depth>256u64 || fixed.len()>=128u64 {return}
+    for node in engine.dom.children_of(doc,parent) {
+        if fixed.len()>=128u64 {return}
+        if !(engine.dom.kind(doc,node) is engine.dom.NodeKind.Element) {continue}
+        let st=cs.get(node)
+        if st.display is engine.css.Display.None || st.opacity<=0.0 {continue}
+        if engine.dom.tag_name(doc,node)=="svg" {continue}
+        if st.position is engine.css.Position.Fixed {
+            let l=engine.css.resolve_dim(st.inset_left,vw)
+            let r=engine.css.resolve_dim(st.inset_right,vw)
+            let e=edges_of(st,vw)
+            let ov:Option<f64>=if st.width is engine.css.Dim.Auto {
+                if !(st.inset_left is engine.css.Dim.Auto) && !(st.inset_right is engine.css.Dim.Auto) {
+                    .Some(std.num.max(0.0,vw-l-r-e.ml-e.mr-e.pl-e.pr-e.bl-e.br))
+                } else {.Some(shrink_content_width(doc,cs,node,st,std.num.max(0.0,vw-l-r)))}
+            } else {.None}
+            let child=layout_block(doc,cs,node,0.0,0.0,vw,vh,ov)
+            let x=if !(st.inset_left is engine.css.Dim.Auto) {l+child.margin_left}
+                else if !(st.inset_right is engine.css.Dim.Auto) {vw-r-child.w-child.margin_right}
+                else {child.x}
+            let y=if !(st.inset_top is engine.css.Dim.Auto) {engine.css.resolve_dim(st.inset_top,vh)+child.margin_top}
+                else if !(st.inset_bottom is engine.css.Dim.Auto) {vh-engine.css.resolve_dim(st.inset_bottom,vh)-child.h-child.margin_bottom}
+                else {child.y}
+            x+=engine.css.resolve_dim(st.translate_x,child.w)
+            y+=engine.css.resolve_dim(st.translate_y,child.h)
+            translate_box(mut child,x-child.x,y-child.y)
+            fixed.push(child)
+        }
+        collect_fixed_boxes(doc,cs,node,vw,vh,depth+1u64,mut fixed)
+    }
+}
+
 pub fn layout_document(doc: engine.dom.Document, cs: engine.css.ComputedStyles, vw: f64, vh: f64) -> LayoutResult {
     let html = engine.dom.document_element(doc)
     if html.is_none() {
@@ -1100,6 +1136,9 @@ pub fn layout_document(doc: engine.dom.Document, cs: engine.css.ComputedStyles, 
         return LayoutResult { root: root, width: vw, height: vh, box_count: 0u64, text_count: 0u64 }
     }
     let root = layout_block(doc, cs, html, 0.0, 0.0, vw, vh, Option.None)
+    let fixed:Vec<LayoutBox>=[]
+    collect_fixed_boxes(doc,cs,html,vw,vh,0u64,mut fixed)
+    for child in fixed {root.children.push(child.clone())}
     let count = LayoutResult { root: root, width: vw, height: vh, box_count: 0u64, text_count: 0u64 }
     count_boxes(count.root, mut count)
     count
@@ -1362,4 +1401,14 @@ test "intrinsic flex item width accounts for minimum sized inline controls" {
     let langs=find_box(r.root,engine.css.query_selector(doc,doc.root,"#langs"))??r.root
     assert langs.w>=100.0 && langs.children.len()==2u64
     assert langs.children[0u64].y==langs.children[1u64].y
+}
+
+test "fixed box uses viewport insets instead of a nested parent and leaves flow unchanged" {
+    let doc=engine.html.parse("<style>body{margin:0}.parent{margin:30px;width:80px}.bar{position:fixed;inset:10px 20px auto 15px;height:20px}.content{height:140px}</style><div class=parent><div class=bar></div><div class=content></div></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,100.0)
+    let r=layout_document(doc,cs,200.0,100.0)
+    let bar=find_box(r.root,engine.css.query_selector(doc,doc.root,".bar"))??r.root
+    let content=find_box(r.root,engine.css.query_selector(doc,doc.root,".content"))??r.root
+    assert bar.x==15.0 && bar.y==10.0 && bar.w==165.0 && bar.h==20.0
+    assert content.x==30.0 && content.y==30.0
 }

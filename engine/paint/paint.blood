@@ -70,9 +70,10 @@ pub fn paint_scrolled_resources(doc:engine.dom.Document,cs:engine.css.ComputedSt
     img
 }
 
-fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64, scroll: f64,images:Vec<ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>) {
+fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64, document_scroll: f64,images:Vec<ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>) {
     if depth > 256u64 { return }
     let s = b.style
+    let scroll=if s.position is engine.css.Position.Fixed {0.0} else {document_scroll}
     if s.display is engine.css.Display.None { return }
     if !(s.visibility is engine.css.Visibility.Hidden) {
         let opacity_visible = s.opacity > 0.0

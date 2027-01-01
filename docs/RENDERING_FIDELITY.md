@@ -130,3 +130,13 @@ test results, not compatibility percentages. Extension work remains deferred.
   sizing. The actual navigation's minimum-size PT/EN controls remain on
   the same row rather than wrapping into the header. Regression and
   184 Blood tests, session/link integration and live-page capture passed.
+- Bounded viewport-fixed layer: up to 128 fixed elements, document-order
+  overlay above normal flow, left/right inset auto width, viewport
+  offsets and positioned translations. Scroll paint and click targeting
+  share viewport coordinates, tested against an overlapping link. No
+  transformed containing blocks, arbitrary z-index stacking, full
+  opposing vertical inset sizing or sticky positioning yet. On the
+  actual portfolio the header now stays fixed during scroll; its
+  transparent CSS state remains because remote scripts that toggle the
+  pinned class are disabled. 186 Blood tests plus session/link
+  integration passed.

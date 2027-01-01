@@ -26,3 +26,13 @@ test "render returns layout and raster output without filesystem access" {
     assert png.len() > 8u64
     assert png[0] == 137u8 && png[1] == 80u8
 }
+
+test "fixed overlay paints above scrolled content and consumes clicks at viewport coordinates" {
+    let s=open_session("<style>body{margin:0}.behind{display:block;height:400px;background:#0000ff}.fixed{display:block;position:fixed;top:5px;left:5px;width:60px;height:20px;background:#ff0000}</style><a class=fixed href='about:demo'></a><a class=behind href='about:home'></a>",100u64,100u64,false)
+    session_scroll(mut s,100u64)
+    let img=session_raster(s)
+    let i=(10u64*100u64+10u64)*4u64
+    assert img.px[i]==255u8 && img.px[i+2u64]==0u8
+    assert session_click(mut s,10u64,10u64) is LinkIntent.Demo
+    assert session_click(mut s,90u64,40u64) is LinkIntent.Home
+}
