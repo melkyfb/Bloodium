@@ -16,6 +16,7 @@ pub struct SessionRequest {
     pub remote: bool = false
     pub styles:Vec<StylesheetResource> = []
     pub images:Vec<ImageResource> = []
+    pub fonts:Vec<FontResource> = []
 }
 
 @derive(Eq)

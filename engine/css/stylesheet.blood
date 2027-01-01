@@ -555,6 +555,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             let c = parse_color(v.clone())
             if c is .Some(col) { s.background_color = col }
         },
+        "font-family" => {s.font_family=font_family_key(value)}
         "font-size" => {
             let f = parse_font_size(v.clone(), parent_fs, root_fs, vw, vh)
             if f is .Some(px) { s.font_size = std.num.max<f64>(px, 4.0) }

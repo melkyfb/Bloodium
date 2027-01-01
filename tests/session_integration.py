@@ -180,3 +180,26 @@ try:
     p.stdin.close();assert p.wait(timeout=5)==0
 finally:stop(p)
 print('ok - mismatched image MIME is not decoded or painted')
+
+# Original deterministic TrueType fixture: a rectangular A draws a visibly
+# different authenticated glyph, without native font libraries or OS fonts.
+from fixtures.font_fixture import ttf
+family='fixture'
+resource={'family':family,'base':'https://example.com/','href':'/f.ttf','url':'https://example.com/f.ttf','mime':'font/ttf','data':base64.b64encode(ttf()).decode()}
+doc={'html':'<style>body{margin:0;color:#ff0000;background:#112233;font-family:fixture}</style><p style="margin:0">AAAA</p>','styles':[],'fonts':[resource]}
+p=start()
+try:
+    send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+    _,_,with_font=reply(p,1,21)
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+doc.pop('fonts')
+p=start()
+try:
+    send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+    _,_,fallback=reply(p,1,21)
+    assert fallback!=with_font
+    assert sum(1 for off in range(0,N,4) if with_font[off:off+3]==b'\xff\x00\x00')>0
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+print('ok - TrueType resource changes actual glyph raster and absence falls back')

@@ -267,6 +267,7 @@ pub struct Style {
     pub color: u32
     pub background_color: u32
     pub font_size: f64
+    pub font_family:u64
     pub font_weight: u16
     pub italic: bool
     pub text_align: TextAlign
@@ -314,6 +315,7 @@ pub fn Style.initial() -> Style {
         color: COLOR_BLACK
         background_color: COLOR_TRANSPARENT
         font_size: 16.0
+        font_family:0u64
         font_weight: 400u16
         italic: false
         text_align: TextAlign.Left
@@ -360,6 +362,7 @@ pub fn Style.inherited_from(parent: Style) -> Style {
     let s = Style.initial()
     s.color = parent.color
     s.font_size = parent.font_size
+    s.font_family=parent.font_family
     s.font_weight = parent.font_weight
     s.italic = parent.italic
     s.text_align = parent.text_align

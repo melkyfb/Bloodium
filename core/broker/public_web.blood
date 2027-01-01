@@ -14,6 +14,7 @@ pub struct PublicWebReply {
     pub redirects:u64
     @std.Json(omit_empty) pub styles:Vec<bloodium.ipc.StylesheetResource> = []
     @std.Json(omit_empty) pub images:Vec<bloodium.ipc.ImageResource> = []
+    @std.Json(omit_empty) pub fonts:Vec<bloodium.ipc.FontResource> = []
 }
 
 pub fn parse_public_web_reply(requested:str,raw:str)->Option<PublicWebReply> {
@@ -36,6 +37,14 @@ pub fn parse_public_web_reply(requested:str,raw:str)->Option<PublicWebReply> {
         if engine.url.public_link_target(page.url,resource.src).is_none() {return .None}
         let .Some(target)=engine.url.public_https(resource.url) else {return .None}
         if engine.url.serialize(target)!=resource.url || !engine.url.same_origin(final,target) {return .None}
+    }
+    if !bloodium.ipc.fonts_valid(page.fonts) {return .None}
+    for font in page.fonts {
+        let known=font.base==page.url
+        for sheet in page.styles {if font.base==sheet.url {known=true}}
+        if !known || engine.url.public_link_target(font.base,font.href).is_none() {return .None}
+        let .Some(target)=engine.url.public_https(font.url) else {return .None}
+        if engine.url.serialize(target)!=font.url || !engine.url.same_origin(final,target) {return .None}
     }
     .Some(page)
 }

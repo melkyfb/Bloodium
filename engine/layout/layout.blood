@@ -11,6 +11,7 @@ pub struct TextRun {
     pub text: str
     pub color: u32
     pub font_size: f64
+    pub font_family:u64
     pub bold: bool
     pub italic: bool
     pub underline: bool
@@ -590,6 +591,7 @@ fn layout_inline_tokens(mut box: LayoutBox, tokens: Vec<InlineToken>, content_x:
                         text: item.text.clone()
                         color: item.style.color
                         font_size: item.style.font_size
+                        font_family:item.style.font_family
                         bold: item.style.font_weight >= 600u16
                         italic: item.style.italic
                         underline: item.style.underline

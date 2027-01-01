@@ -18,6 +18,7 @@ if url.endswith('/forged'):result.update(url='https://other.example/final')
 if url.endswith('/downgrade'):result.update(url='http://example.com/',redirects=1)
 if url.endswith('/large'):result.update(html='x'*65537)
 if url.endswith('/max'):result.update(html='x'*65536)
+if url.endswith('/forgedfont'):result.update(fonts=[{{'family':'demo','base':'https://other.example/','href':'/f.ttf','url':'https://other.example/f.ttf','mime':'font/ttf','data':'AQID'}}])
 if url.endswith('/style'):result.update(styles=[{{'href':'/a.css','url':'https://example.com/a.css','css':'body{{color:red}}'}}])
 if url.endswith('/forgedstyle'):result.update(styles=[{{'href':'/a.css','url':'https://other.example/a.css','css':'body{{color:red}}'}}])
 if url.endswith('/oversizestyle'):result.update(styles=[{{'href':'/a.css','url':'https://example.com/a.css','css':'x'*131073}}])
@@ -34,7 +35,7 @@ sys.stdout.write(json.dumps(result,separators=(',',':')))
     r=run(worker,'https://example.com/max');assert r.returncode==0 and len(json.loads(r.stdout)['html'])==65536
     print('ok - public HTTPS acquisition returns bounded validated final URL and HTML')
     r=run(worker,'https://example.com/style');assert r.returncode==0 and len(json.loads(r.stdout)['styles'])==1
-    for suffix in ['forged','downgrade','large','duplicate','forgedstyle','oversizestyle']:
+    for suffix in ['forged','downgrade','large','duplicate','forgedstyle','oversizestyle','forgedfont']:
         r=run(worker,'https://example.com/'+suffix);assert r.returncode!=0 and not r.stdout,(suffix,r.stdout,r.stderr)
     print('ok - forged final address, downgrade, oversized and duplicate metadata fail closed')
     r=run(network,'https://127.0.0.1/');assert r.returncode!=0 and not r.stdout

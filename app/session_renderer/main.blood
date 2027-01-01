@@ -36,7 +36,7 @@ fn read_frame(allow_stream:bool) -> ReadFrame needs { std.sys.Stdio } {
             if data.view_of()[6]==3u8 {
                 let bundle=try {std.json.decode<bloodium.ipc.PublicDocument>(html)?} catch {std.json.Bad{..}=>return .Bad}
                 if std.json.encode(bundle)!=html || !bloodium.ipc.public_document_valid(bundle) {return .Bad}
-                return .Message(bloodium.ipc.SessionRequest{kind:1u8,id:1u32,epoch:initial_epoch,x:0u16,y:0u16,run_js:false,html:bundle.html.clone(),remote:true,styles:bundle.styles.clone(),images:bundle.images.clone()})
+                return .Message(bloodium.ipc.SessionRequest{kind:1u8,id:1u32,epoch:initial_epoch,x:0u16,y:0u16,run_js:false,html:bundle.html.clone(),remote:true,styles:bundle.styles.clone(),images:bundle.images.clone(),fonts:bundle.fonts.clone()})
             }
             return .Message(bloodium.ipc.SessionRequest{kind:1u8,id:1u32,epoch:initial_epoch,x:0u16,y:0u16,run_js:false,html:html,remote:data.view_of()[6]==2u8})
         }
@@ -73,7 +73,13 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
             }
         }
     }
-    let doc=bloodium.open_session_resources(load.html,800u64,600u64,load.run_js,styles,images)
+    let fonts:Vec<gfx.raster.FontAtlas>=[]
+    for item in load.fonts {
+        if (try std.enc.base64_decode_vec(std.bytes.of_str(item.data),.Standard)) is .Ok(raw) {
+            if gfx.raster.font_atlas(raw,engine.css.font_family_key(item.family)) is .Some(atlas) {fonts.push(atlas)}
+        }
+    }
+    let doc=bloodium.open_session_resources(load.html,800u64,600u64,load.run_js,styles,images,fonts)
     let id = 1u32
     let epoch = load.epoch
     if !respond(doc, id, epoch, bloodium.ipc.LinkIntent.Noop) { return 3u8 }

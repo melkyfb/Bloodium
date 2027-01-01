@@ -7,6 +7,7 @@ pub struct DocumentSession {
     scripts_enabled: bool
     external:Vec<engine.css.ExternalStyle>
     images:Vec<engine.paint.ExternalImage>
+    fonts:Vec<gfx.raster.FontAtlas>
     width: u64
     height: u64
     scroll: u64
@@ -18,10 +19,10 @@ pub struct DocumentSession {
 pub fn open_session(html:str,width:u64,height:u64,run_js:bool)->DocumentSession {open_session_styles(html,width,height,run_js,[])}
 
 pub fn open_session_styles(html: str, width: u64, height: u64, run_js: bool,external:Vec<engine.css.ExternalStyle>) -> DocumentSession {
-    open_session_resources(html,width,height,run_js,external,[])
+    open_session_resources(html,width,height,run_js,external,[],[])
 }
 
-pub fn open_session_resources(html:str,width:u64,height:u64,run_js:bool,external:Vec<engine.css.ExternalStyle>,images:Vec<engine.paint.ExternalImage>)->DocumentSession {
+pub fn open_session_resources(html:str,width:u64,height:u64,run_js:bool,external:Vec<engine.css.ExternalStyle>,images:Vec<engine.paint.ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>)->DocumentSession {
     let doc = engine.html.parse(html)
     let scripts = if run_js { collect_scripts(doc).inline.clone() } else { [] }
     let vm = engine.js.start_session(doc, scripts)
@@ -29,7 +30,7 @@ pub fn open_session_resources(html:str,width:u64,height:u64,run_js:bool,external
     let cs = engine.css.compute_document_styles_external(doc,width.to_f64(),height.to_f64(),external)
     apply_image_sizes(doc,mut cs,images)
     let res = engine.layout.layout_document(doc, cs, width.to_f64(), height.to_f64())
-    DocumentSession { vm: vm, scripts_enabled: run_js,external:external.clone(),images:images.clone(), width: width, height: height, scroll: 0u64, doc: doc, styles: cs, layout: res }
+    DocumentSession { vm: vm, scripts_enabled: run_js,external:external.clone(),images:images.clone(),fonts:fonts.clone(), width: width, height: height, scroll: 0u64, doc: doc, styles: cs, layout: res }
 }
 
 pub fn session_failed(s: DocumentSession) -> bool { engine.js.session_failed(s.vm) }
@@ -115,7 +116,7 @@ pub fn session_click_mode(mut s: DocumentSession, x: u64, y: u64, remote:bool) -
 }
 
 pub fn session_raster(s: DocumentSession) -> gfx.raster.Image {
-    engine.paint.paint_scrolled_resources(s.doc,s.styles,s.layout,s.height,s.scroll,s.images)
+    engine.paint.paint_scrolled_resources(s.doc,s.styles,s.layout,s.height,s.scroll,s.images,s.fonts)
 }
 
 /// Basic replaced-element layout. Author pixel dimensions beat HTML

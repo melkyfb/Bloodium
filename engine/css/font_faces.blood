@@ -1,0 +1,94 @@
+/// Conservative static @font-face discovery. Only direct, explicitly
+/// identified TrueType URLs are eligible; no imports/local/system probing.
+namespace engine.css
+
+pub struct FontSource {pub family:str,pub href:str}
+
+pub fn font_family_name(raw:str)->str {
+    let pieces=top_level_split(raw,44u8)
+    if pieces.is_empty() {return ""}
+    let value=pieces[0].trim().clone()
+    if value.len()>=2u64 && ((value.byte(0u64)==34u8 && value.byte(value.len()-1u64)==34u8) || (value.byte(0u64)==39u8 && value.byte(value.len()-1u64)==39u8)) {value=value[1u64..value.len()-1u64].clone()}
+    if value.len()==0u64 || value.len()>128u64 || value.contains("(") || value.contains("\\") {return ""}
+    std.text.ascii_lower_str(value.trim())
+}
+pub fn font_family_key(raw:str)->u64 {
+    let name=font_family_name(raw)
+    if name.len()==0u64 {return 0u64}
+    std.hash.fnv1a(std.bytes.of_str(name))
+}
+
+fn font_url(raw:str)->Option<str> {
+    for choice in top_level_split(raw,44u8) {
+        let part=choice.trim()
+        if part.starts_with("url(") {
+            let end=find_char(part,41u8)
+            if end<part.len() && end>4u64 {
+                let url=part[4u64..end].trim().clone()
+                if url.len()>=2u64 && ((url.byte(0u64)==34u8 && url.byte(url.len()-1u64)==34u8) || (url.byte(0u64)==39u8 && url.byte(url.len()-1u64)==39u8)) {url=url[1u64..url.len()-1u64].clone()}
+                let hint=std.text.ascii_lower_str(part[end+1u64..part.len()].trim())
+                let low=std.text.ascii_lower_str(url)
+                if url.len()>0u64 && url.len()<=2048u64 && (hint.contains("truetype") || (hint.len()==0u64 && low.ends_with(".ttf"))) {return .Some(url)}
+            }
+        }
+    }
+    .None
+}
+
+pub fn font_sources(css:str)->Vec<FontSource> {
+    let text=strip_comments(css)
+    let bytes=std.bytes.of_str(text)
+    let out:Vec<FontSource>=[]
+    let i=0u64
+    let quote=0u8
+    let depth=0i64
+    let escaped=false
+    while i<bytes.len() && out.len()<4u64 {
+        let b=bytes[i]
+        if escaped {escaped=false}
+        else if b==92u8 {escaped=true}
+        else if quote!=0u8 {if b==quote {quote=0u8}}
+        else if b==34u8 || b==39u8 {quote=b}
+        else if b==123u8 {depth+=1i64}
+        else if b==125u8 {if depth>0i64 {depth-=1i64}}
+        else if depth==0i64 && b==64u8 && i+10u64<=bytes.len() && bytes[i..i+10u64]==b"@font-face" {
+            let j=i+10u64
+            while j<bytes.len() && (bytes[j]==32u8 || bytes[j]==9u8 || bytes[j]==10u8 || bytes[j]==13u8) {j+=1u64}
+            if j<bytes.len() && bytes[j]==123u8 {
+                let start=j+1u64
+                j=start
+                let q=0u8
+                let escape=false
+                while j<bytes.len() {
+                    let c=bytes[j]
+                    if escape {escape=false}
+                    else if c==92u8 {escape=true}
+                    else if q!=0u8 {if c==q {q=0u8}}
+                    else if c==34u8 || c==39u8 {q=c}
+                    else if c==125u8 {break}
+                    j+=1u64
+                }
+                if j<bytes.len() {
+                    let family=""
+                    let href=""
+                    for decl in parse_declarations_block(text[start..j].clone()) {
+                        if decl.name=="font-family" {family=font_family_name(decl.value)}
+                        if decl.name=="src" {href=font_url(decl.value)??""}
+                    }
+                    if family.len()>0u64 && href.len()>0u64 {out.push(FontSource{family:family,href:href})}
+                    i=j+1u64
+                    continue
+                }
+                break
+            }
+        }
+        i+=1u64
+    }
+    out
+}
+
+test "static font source chooses TrueType and rejects WOFF or local" {
+    let s=font_sources("@font-face {font-family:'Demo Sans';src:local('Demo'),url(a.woff2) format('woff2'),url(/a.ttf) format('truetype')} @font-face {font-family:Other;src:url(a.woff2)}")
+    assert s.len()==1u64 && s[0].family=="demo sans" && s[0].href=="/a.ttf"
+    assert font_family_key("'Demo Sans', sans-serif")==font_family_key("demo sans")
+}

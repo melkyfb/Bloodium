@@ -1,0 +1,21 @@
+"""Generate an original minimal static TrueType test font (one rectangular A glyph)."""
+import struct
+def pack(fmt,*v):return struct.pack('>'+fmt,*v)
+def ttf():
+    head=pack('IIIIHHQQhhhhHHhhh',0x10000,0x10000,0,0x5f0f3cf5,0,1000,0,0,0,0,600,700,0,8,2,0,0)
+    hhea=pack('IhhhHhhhhhhhhhhhH',0x10000,800,-200,0,600,0,0,600,1,0,0,0,0,0,0,0,2)
+    maxp=pack('IH'+'H'*13,0x10000,2,4,1,0,0,2,0,0,0,0,0,0,0,0)
+    glyf=pack('hhhhhHH',1,100,0,500,700,3,0)+bytes([1,1,1,1])+pack('hhhhhhhh',100,400,0,-400,0,0,700,0)
+    assert len(glyf)%2==0
+    loca=pack('HHH',0,0,len(glyf)//2)
+    hmtx=pack('HhHh',600,0,600,100)
+    fmt4=pack('HHHHHHH',4,32,0,4,4,1,0)+pack('HHHHHHHHH',65,65535,0,65,65535,65472,1,0,0)
+    cmap=pack('HHHHI',0,1,3,1,12)+fmt4
+    tables={b'head':head,b'hhea':hhea,b'maxp':maxp,b'glyf':glyf,b'loca':loca,b'hmtx':hmtx,b'cmap':cmap}
+    out=bytearray(pack('IHHHH',0x10000,7,64,2,48));offset=12+16*len(tables)
+    for tag,data in sorted(tables.items()):
+        pad=data+b'\0'*((-len(data))%4);check=sum(struct.unpack('>'+('I'*(len(pad)//4)),pad))&0xffffffff
+        out+=tag+pack('III',check,offset,len(data));offset+=len(pad)
+    for tag,data in sorted(tables.items()):out+=data+b'\0'*((-len(data))%4)
+    return bytes(out)
+if __name__=='__main__':print(ttf().hex())

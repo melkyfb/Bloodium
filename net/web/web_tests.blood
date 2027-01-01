@@ -121,3 +121,16 @@ test "external images are bounded same-origin raster resources only" {
         assert bloodium.ipc.images_valid(assets)
     }
 }
+
+test "font acquisition only uses discovered same-origin TTF with correct MIME" {
+    let h=http.ClientHeaders.new()
+    h.append("content-type","font/ttf")?
+    let cfg=http.ClientStubConfig.empty()
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/a.ttf"},200u16,h,[1u8,2u8,3u8]))
+    let html="<style>@font-face{font-family:Demo;src:url(/a.ttf) format('truetype')} @font-face{font-family:Bad;src:url(https://other.example/b.ttf) format('truetype')}</style>"
+    provide {http.Client.Stub(cfg),std.sys.Clock.Fixed} {
+        let resources=fetch_fonts("https://example.com/",html,[],0u64)
+        assert resources.len()==1u64 && resources[0].family=="demo" && resources[0].data=="AQID"
+        assert bloodium.ipc.fonts_valid(resources)
+    }
+}
