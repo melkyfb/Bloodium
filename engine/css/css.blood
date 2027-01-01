@@ -334,6 +334,7 @@ pub struct Style {
     pub opacity: f64
     pub width: Dim
     pub height: Dim
+    pub aspect_ratio:f64
     pub min_width: Dim
     pub max_width: Dim
     pub min_height: Dim
@@ -398,6 +399,7 @@ pub fn Style.initial() -> Style {
         opacity: 1.0
         width: Dim.Auto
         height: Dim.Auto
+        aspect_ratio:0.0
         min_width: Dim.Auto
         max_width: Dim.Auto
         min_height: Dim.Auto

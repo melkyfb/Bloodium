@@ -768,6 +768,10 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
     }
 
     let auto_h = std.num.max<f64>(0.0, flow_bottom - box.content_y)
+    if explicit_h.is_none() && style.aspect_ratio>0.0 {
+        let preferred=if style.box_sizing_border {(content_w+hb)/style.aspect_ratio-vb} else {content_w/style.aspect_ratio}
+        auto_h=std.num.max(auto_h,preferred)
+    }
     let content_h = if explicit_h is .Some(eh) { eh } else { auto_h }
     if !(style.min_height is engine.css.Dim.Auto) {content_h=std.num.max(content_h,engine.css.resolve_dim(style.min_height,cb_h))}
     if !(style.max_height is engine.css.Dim.Auto) {content_h=std.num.min(content_h,std.num.max(0.0,engine.css.resolve_dim(style.max_height,cb_h)))}
@@ -1272,4 +1276,13 @@ test "positioned translate percentages use the element box without changing sibl
     let p=find_box(r.root,engine.dom.find_first(doc,doc.root,"p"))??r.root
     assert b.x==10.0 && b.y==-20.0
     assert p.y==0.0
+}
+
+test "aspect ratio with logical spacing creates correct artwork box" {
+    let doc=engine.html.parse("<style>body{margin:0}.art{width:100px;aspect-ratio:2 / 1;padding-inline:10px 20px;padding-block:5px 7px;margin-inline:3px 4px}</style><div class=art></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,100.0)
+    let r=layout_document(doc,cs,200.0,100.0)
+    let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".art"))??r.root
+    assert b.x==3.0 && b.w==130.0 && b.h==62.0
+    assert b.content_w==100.0 && b.content_h==50.0 && b.content_y==5.0
 }

@@ -134,6 +134,17 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
         return
     }
     if name=="inset" {expand_four(mut out,"","",value,important);return}
+    if name=="padding-inline" || name=="padding-block" || name=="margin-inline" || name=="margin-block" {
+        let parts=split_tokens(value)
+        if parts.len()==1u64 || parts.len()==2u64 {
+            let prefix=if name.starts_with("padding") {"padding-"} else {"margin-"}
+            let first=if name.ends_with("-inline") {"left"} else {"top"}
+            let second=if name.ends_with("-inline") {"right"} else {"bottom"}
+            out.push(Declaration{name:"${prefix}${first}",value:parts[0u64].clone(),important:important})
+            out.push(Declaration{name:"${prefix}${second}",value:parts[parts.len()-1u64].clone(),important:important})
+        }
+        return
+    }
     if name == "margin" {
         expand_four(mut out, "margin-", "", value, important)
         return
@@ -632,6 +643,22 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             let c = parse_color(v.clone())
             if c is .Some(col) { s.background_color = col }
         },
+        "aspect-ratio" => {
+            if v=="auto" {s.aspect_ratio=0.0}
+            else {
+                let parts=top_level_split(v,47u8)
+                if parts.len()==1u64 || parts.len()==2u64 {
+                    let a:Option<f64>=try std.num.parse_f64(parts[0u64].trim())
+                    let b:Option<f64>=if parts.len()==2u64 {try std.num.parse_f64(parts[1u64].trim())} else {.Some(1.0)}
+                    if a is .Some(n) {if b is .Some(d) {
+                        if n>0.0 && d>0.0 && !std.f64.is_nan(n) && !std.f64.is_nan(d) && !std.f64.is_infinite(n) && !std.f64.is_infinite(d) {
+                            let r=n/d
+                            if r>=0.01 && r<=100.0 {s.aspect_ratio=r}
+                        }
+                    }}
+                }
+            }
+        }
         "font-family" => {s.font_family=font_family_key(value);s.font_mono_fallback=font_mono_fallback(value)}
         "font-size" => {
             let f = parse_font_size(v.clone(), parent_fs, root_fs, vw, vh)

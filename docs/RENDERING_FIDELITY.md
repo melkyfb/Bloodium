@@ -106,3 +106,9 @@ test results, not compatibility percentages. Extension work remains deferred.
   and skip link correctly translated away while unfocused; header sizing,
   word spacing and viewport reflow still incomplete. 178 Blood tests and
   session/link integration passed; real screenshot verified.
+- CSS `aspect-ratio` (bounded numeric or width/height) now sets the preferred
+  automatic cross dimension, with explicit heights taking precedence and
+  nonempty content allowed to expand. Logical padding/margin inline/block
+  one/two-value shorthands map to horizontal LTR physical sides; vertical
+  writing modes are not supported. Regression for artwork box dimensions,
+  179 Blood tests and session integration passed.
