@@ -181,7 +181,7 @@ fn apply_font_metrics(mut cs:engine.css.ComputedStyles,fonts:Vec<gfx.raster.Font
     let bold=false
     for f in fonts {
         if f.advances.len()==224u64 {
-            cs.font_metrics.push(engine.css.FontMetrics{key:f.key,advances:f.advances.clone()})
+            cs.font_metrics.push(engine.css.FontMetrics{key:f.key,vertical_em:f.vertical_em,advances:f.advances.clone()})
             if f.key==gfx.raster.BUNDLED_REGULAR_KEY {regular=true}
             if f.key==gfx.raster.BUNDLED_BOLD_KEY {bold=true}
         }

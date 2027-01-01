@@ -96,3 +96,8 @@ future work.
 Balanced text wrapping preserves greedy line count and containing-block
 alignment while optimizing legal whitespace breaks within fixed word and
 line budgets; other inline formatting contexts retain ordinary wrapping.
+
+A test-only Firefox reference renderer now exercises the exact acquired
+resource bundle with scripts disabled; Bloodium does not depend on it.
+Font vertical metrics, flexible height alignment, positioned padding boxes,
+and font-relative size constraints are implemented in Blood.

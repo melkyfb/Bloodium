@@ -415,3 +415,48 @@ real-font differential comparisons passed. Actual cached-HTTPS bundle
 frames of melky.tech/en at 1600x900 and 480x800 now end the heading with
 "and rework?" instead of an isolated last word. This is not full CSS Text
 conformance or shaping.
+
+### Post-alpha.6: Firefox differential geometry pass
+
+A test-only Firefox headless reference loads the same previously acquired
+HTML, CSS, images and two fonts from a loopback-only server, with all
+scripts and unrelated resources forbidden by CSP. Reproduce using
+`python3 tests/reference_bundle_capture.py /path/to/broker.json /path/to/output`.
+Browsers are never embedded in the product. A live Brave headless reference
+attempt timed out; no Chrome/Chromium comparison is claimed.
+
+- Author masks use the font's actual hhea ascender-minus-descender span in
+  em units instead of compressing that entire span into one CSS em.
+  The bundled source hashes match the pinned Liberation Sans regular/bold
+  inputs, both ascender 1854, descender -434, units per em 2048. Horizontal
+  advances remain unchanged, HTML layout and paint share the new span, and
+  legacy SVG mask rendering retains its original profile. Full mixed-face
+  baseline alignment, hinting and shaping remain pending.
+- Single nonwrapping flex rows now center/end-align against definite or
+  minimum content height rather than only their tallest item. Border-box
+  min/max height subtract padding/border, minimum wins, and percentages
+  with unresolved containing height are deferred.
+- Direct-parent absolute layout uses the padding box, including margin
+  offsets for insets. General containing-block ancestry remains pending.
+- Numeric font shorthand weight, max-width/max-height none, static
+  svh/lvh/dvh and svw/lvw/dvw, and plain ch/lh size constraints are supported.
+  The latter resolve after the selected font's zero advance and final line
+  height are known; ch ignores letter spacing. Static viewport units share
+  the current viewport, not a mobile browser's changing chrome.
+
+Measured at 1600x900, identical cached resource bundle (simple dark/blue
+pixel regions; not a general similarity or compliance benchmark):
+
+| Region | Firefox | Before | After |
+|---|---:|---:|---:|
+| Logo top pixel y | 31 | 7 | 31 |
+| Portrait top y | 83 | 160 | 75 |
+| CTA blue height | 66 | 78 | 66 |
+| Full-width credentials band top y | 784 | absent | 792 |
+
+The actual body paragraph now wraps like the Firefox reference. Remaining
+differences include CTA vertical position, exact font weight selection,
+kerning and grid/replaced-image sizing. 231 Blood tests passed, source
+check and renderer build passed; session, viewport and link integration
+and four independent font differential comparisons passed. Real desktop
+and narrow viewport frames were captured.

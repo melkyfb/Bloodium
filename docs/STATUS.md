@@ -310,3 +310,8 @@ tests and local session, viewport, link and font reference checks passed.
 Post-alpha.6: short plain text can use bounded balanced wrapping with a
 dynamic-programming line plan. 225 Blood tests and local session, viewport,
 link and variable-font differential checks passed.
+
+Post-alpha.6 Firefox reference milestone: true glyph vertical em, flex
+cross-axis alignment, border-box height limits, positioned-parent padding box,
+numeric shorthand weight and ch/lh/static viewport units. 231 Blood tests
+passed; same-bundle Firefox reference and real renderer frames verified.

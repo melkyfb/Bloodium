@@ -206,6 +206,8 @@ pub enum Dim {
     Auto
     Px { v: f64 }
     Percent { v: f64 }
+    Ch {v:f64}
+    Lh {v:f64}
 }
 
 pub fn Dim.px(v: f64) -> Dim { Dim.Px { v: v } }
@@ -284,8 +286,8 @@ fn parse_dim_depth(raw:str,font_size:f64,root_font_size:f64,vw:f64,vh:f64,depth:
     if unit == "pt" { return .Some(Dim.Px { v: num * 4.0 / 3.0 }) }
     if unit == "em" { return .Some(Dim.Px { v: num * font_size }) }
     if unit == "rem" { return .Some(Dim.Px { v: num * root_font_size }) }
-    if unit == "vw" { return .Some(Dim.Px { v: num * vw / 100.0 }) }
-    if unit == "vh" { return .Some(Dim.Px { v: num * vh / 100.0 }) }
+    if unit == "vw" || unit=="svw" || unit=="lvw" || unit=="dvw" { return .Some(Dim.Px { v: num * vw / 100.0 }) }
+    if unit == "vh" || unit=="svh" || unit=="lvh" || unit=="dvh" { return .Some(Dim.Px { v: num * vh / 100.0 }) }
     if unit == "vmin" { return .Some(Dim.Px { v: num * std.num.min<f64>(vw, vh) / 100.0 }) }
     if unit == "vmax" { return .Some(Dim.Px { v: num * std.num.max<f64>(vw, vh) / 100.0 }) }
     if unit == "%" { return .Some(Dim.Percent { v: num }) }
@@ -298,6 +300,7 @@ pub fn resolve_dim(d: Dim, base: f64) -> f64 {
         Dim.Auto => 0.0,
         Dim.Px { v } => v,
         Dim.Percent { v } => base * v / 100.0,
+        _=>0.0, // font-relative dimensions are resolved before layout
     }
 }
 

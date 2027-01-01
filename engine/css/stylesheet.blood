@@ -204,6 +204,8 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
         for tok in tokens {
             if size_seen {if family.len()>0u64 {family.push(" ")};family.push(tok);continue}
             let low = std.text.ascii_lower_str(tok.clone())
+            let parsed_weight:Option<u64>=try std.num.parse_u64(low)
+            let numeric=parsed_weight??0u64
             if low == "italic" || low == "oblique" {
                 out.push(Declaration { name: "font-style", value: low.clone(), important: important })
             } else if low == "bold" {
@@ -212,6 +214,8 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
                 out.push(Declaration { name: "font-weight", value: "700".clone(), important: important })
             } else if low == "lighter" {
                 out.push(Declaration { name: "font-weight", value: "300".clone(), important: important })
+            } else if numeric>=100u64 && numeric<=900u64 {
+                out.push(Declaration{name:"font-weight",value:low.clone(),important:important})
             } else if low == "normal" || low == "small-caps" {
                 // Ignored for this bitmap font profile.
             } else if has_unit_suffix(low.clone()) || low.starts_with("clamp(") || low.starts_with("min(") || low.starts_with("max(") || low == "x-small" || low == "small" || low == "medium" || low == "large" || low == "x-large" || low == "xx-large" {
@@ -505,7 +509,7 @@ pub struct ComputedStyle {
 }
 
 /// Bounded shared font advances in 1/1024-em units, Latin-1 codepoints 32..255.
-pub struct FontMetrics {pub key:u64,pub advances:Vec<u16>}
+pub struct FontMetrics {pub key:u64,pub vertical_em:f64,pub advances:Vec<u16>}
 
 pub struct ComputedStyles {
     pub entries: Vec<ComputedStyle>
@@ -592,6 +596,21 @@ fn parse_item_align(value:str)->Option<Align> {
         "stretch"|"normal"=>.Some(Align.Stretch),
         _=>.None,
     }
+}
+
+// Delay plain ch/lh sizes until the actual face and final line height
+// are known. Other length contexts and mixed calc expressions stay unchanged.
+fn parse_size_dim(raw:str,fs:f64,root_fs:f64,vw:f64,vh:f64)->Option<Dim> {
+    if (raw.ends_with("ch") || raw.ends_with("lh")) && raw.len()>2u64 {
+        let n:Option<f64>=try std.num.parse_f64(raw[0u64..raw.len()-2u64])
+        if n is .Some(v) {
+            if !std.f64.is_nan(v) && !std.f64.is_infinite(v) && v>=0.0 && v<=4096.0 {
+                return .Some(if raw.ends_with("ch") {Dim.Ch{v:v}} else {Dim.Lh{v:v}})
+            }
+        }
+        return .None
+    }
+    parse_dim(raw,fs,root_fs,vw,vh)
 }
 
 fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f64, vw: f64, vh: f64) {
@@ -779,7 +798,8 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             }
         }
         "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height" => {
-            let d = if v == "auto" { Option.Some(Dim.Auto) } else { parse_dim(v.clone(), fs, root_fs, vw, vh) }
+            let low=std.text.ascii_lower_str(v)
+            let d = if low == "auto" || (low=="none" && (name=="max-width" || name=="max-height")) { Option.Some(Dim.Auto) } else { parse_size_dim(low, fs, root_fs, vw, vh) }
             if d is .Some(dim) {
                 if name == "width" { s.width = dim }
                 else if name == "height" { s.height = dim }
@@ -1201,4 +1221,13 @@ test "negative letter spacing cannot collapse nonzero glyph advances" {
     assert text_advance(cs,p,"AAAA")==10.0
     assert text_advance(cs,span,"AB")==44.0
     assert text_advance(cs,b,"AB")==20.0
+}
+
+test "numeric font shorthand weight and none size limits override earlier declarations" {
+    let doc=engine.html.parse("<style>section{max-width:100px;max-height:200px;font-weight:400}section.demo{max-width:none;max-height:none;font:800 30px/1.2 Demo,sans-serif;min-height:16svh}</style><section class=demo>x</section>")
+    let cs=compute_document_styles(doc,1600.0,900.0)
+    let st=cs.get(engine.dom.find_first(doc,doc.root,"section"))
+    assert st.font_weight==800u16 && st.font_size==30.0 && st.line_height==1.2
+    assert st.max_width is Dim.Auto && st.max_height is Dim.Auto
+    assert st.min_height==Dim.Px{v:144.0}
 }

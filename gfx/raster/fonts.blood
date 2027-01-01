@@ -34,7 +34,7 @@ impl text.font.OutlineSink for Outline {
     fn close(mut sink:Outline) {add_segment(mut sink,sink.start)}
 }
 struct Mask {ok:bool,coverage:Vec<u8>}
-pub struct FontAtlas {pub key:u64,pub family_key:u64,pub weight:u16,pub advances:Vec<u16>,masks:Vec<Mask>,mask_w:u64,mask_h:u64}
+pub struct FontAtlas {pub key:u64,pub family_key:u64,pub weight:u16,pub vertical_em:f64,pub advances:Vec<u16>,masks:Vec<Mask>,mask_w:u64,mask_h:u64}
 fn no_mask()->Mask {Mask{ok:false,coverage:[]}}
 
 fn outline_mask(edges:Vec<Segment>,advance:f64,ascent:f64,descent:f64)->Mask {
@@ -88,6 +88,8 @@ fn font_atlas_profile(raw:[u8],key:u64,mw:u64,mh:u64)->Option<FontAtlas> {
     if face.outline_format()!=text.font.OutlineFormat.TrueType {return .None}
     let metrics=face.metrics()
     if metrics.units_per_em==0u16 || metrics.ascent<=metrics.descent {return .None}
+    let vertical_em=(metrics.ascent.to_f64()-metrics.descent.to_f64())/metrics.units_per_em.to_f64()
+    if vertical_em<0.25 || vertical_em>4.0 {return .None}
     let scratch=text.font.Scratch.new()
     let masks:Vec<Mask>=[]
     let advances:Vec<u16>=[]
@@ -111,7 +113,7 @@ fn font_atlas_profile(raw:[u8],key:u64,mw:u64,mh:u64)->Option<FontAtlas> {
         advances.push(advance_em)
     }
     if rendered==0u64 {return .None}
-    .Some(FontAtlas{key:key,family_key:key,weight:400u16,advances:advances,masks:masks,mask_w:mw,mask_h:mh})
+    .Some(FontAtlas{key:key,family_key:key,weight:400u16,vertical_em:vertical_em,advances:advances,masks:masks,mask_w:mw,mask_h:mh})
 }
 
 pub fn draw_atlas_text(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,color:u32,scale:u64,bold:bool) {
@@ -142,11 +144,16 @@ test "synthetic TrueType glyph is parsed and rasterized" {
 }
 
 pub fn draw_sized_atlas(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool)->f64 {
-    draw_spaced_atlas(mut img,atlas,x,y,value,color,size,bold,0.0)
+    draw_atlas_mask_profile(mut img,atlas,x,y,value,color,size,bold,0.0,1.0)
 }
 
 pub fn draw_spaced_atlas(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool,spacing:f64)->f64 {
+    draw_atlas_mask_profile(mut img,atlas,x,y,value,color,size,bold,spacing,atlas.vertical_em)
+}
+
+fn draw_atlas_mask_profile(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool,spacing:f64,vertical_em:f64)->f64 {
     let h=std.num.clamp(size,4.0,256.0)
+    let mask_h=h*vertical_em
     let pen=x
     let i=0u64
     while i<value.len() {
@@ -154,12 +161,12 @@ pub fn draw_spaced_atlas(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,col
         let cp:u32=d.c
         let in_range=cp>=32u32 && cp<256u32
         let advance=if in_range {h*atlas.advances[(cp-32u32).to_u64()].to_f64()/1024.0} else {h*0.5}
-        if pen<img.w.to_f64() && pen+advance>0.0 && y+h>0.0 && y<img.h.to_f64() {
+        if pen<img.w.to_f64() && pen+advance>0.0 && y+mask_h>0.0 && y<img.h.to_f64() {
             let mask=if in_range {atlas.masks[(cp-32u32).to_u64()].clone()} else {no_mask()}
-            if mask.ok {sized_mask(mut img,mask.coverage.view_of(),atlas.mask_w,atlas.mask_h,pen,y,advance,h,color)}
+            if mask.ok {sized_mask(mut img,mask.coverage.view_of(),atlas.mask_w,atlas.mask_h,pen,y,advance,mask_h,color)}
             else {
                 let g=if cp>=32u32 && cp<=126u32 {(cp-32u32).to_u64()} else {31u64}
-                sized_mask(mut img,bitmap_mask(g,bold).view_of(),8u64,16u64,pen,y,advance,h,color)
+                sized_mask(mut img,bitmap_mask(g,bold).view_of(),8u64,16u64,pen,y+(mask_h-h)/2.0,advance,h,color)
             }
         }
         pen+=std.num.max(advance*0.25,advance+spacing)
@@ -208,7 +215,7 @@ fn decode_bundled_atlas(encoded:str,key:u64)->Option<FontAtlas> {
         advances.push(adv)
         masks.push(if flag==1u8 {Mask{ok:true,coverage:bytes[offset+3u64..offset+3u64+BUNDLED_W*BUNDLED_H].to_vec()}} else {no_mask()})
     }
-    .Some(FontAtlas{key:key,family_key:key,weight:400u16,advances:advances,masks:masks,mask_w:BUNDLED_W,mask_h:BUNDLED_H})
+    .Some(FontAtlas{key:key,family_key:key,weight:400u16,vertical_em:2288.0/2048.0,advances:advances,masks:masks,mask_w:BUNDLED_W,mask_h:BUNDLED_H})
 }
 
 /// Only these compile-time assets can own the internal fallback keys.
@@ -285,4 +292,28 @@ test "scanline glyph sweep matches brute winding at low and high resolution" {
         let actual=outline_mask_profile(shape.edges,8.0,16.0,0.0,w,h)
         assert actual.ok && actual.coverage==expected.coverage
     }
+}
+
+test "HTML font masks preserve the face vertical em metric without changing advance" {
+    let fonts=bundled_fonts()
+    let face=fonts[0u64]
+    let legacy=Image.new(120u64,140u64,0xffffffffu32)
+    let css=Image.new(120u64,140u64,0xffffffffu32)
+    let before=draw_sized_atlas(mut legacy,face,0.0,0.0,"A",0xff000000u32,100.0,false)
+    let after=draw_spaced_atlas(mut css,face,0.0,0.0,"A",0xff000000u32,100.0,false,0.0)
+    assert before==after
+    let old_rows=0u64
+    let new_rows=0u64
+    for y in 0u64..140u64 {
+        let old=false
+        let fresh=false
+        for x in 0u64..120u64 {
+            let at=(y*120u64+x)*4u64
+            if legacy.px[at]<200u8 {old=true}
+            if css.px[at]<200u8 {fresh=true}
+        }
+        if old {old_rows+=1u64}
+        if fresh {new_rows+=1u64}
+    }
+    assert new_rows>old_rows+5u64
 }
