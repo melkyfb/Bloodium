@@ -44,8 +44,42 @@ not the binaries in the alpha.6 release. The engine remains written in Blood.
 Both above use the same acquired HTML, CSS and font bundle; scripts and
 out-of-bundle network resources are disabled for the comparison. Firefox
 is an independent test reference, not part of the Bloodium runtime.
-Notice the remaining header spacing, table metrics and unsupported
-complex-script glyphs. This is not a full browser compatibility result.
+The captured IANA header boundary is now at y=87 (Firefox y=88), and
+the table starts at y=477 (Firefox y=479). Table metrics, complex-script
+glyphs and other standards remain incomplete.
+
+![Bloodium rendering IANA at 480×800](docs/screenshots/iana-reserved-domains-narrow.png)
+
+</details>
+
+### W3C Web Standards: latest real-domain rendering
+
+![Bloodium rendering W3C Web Standards at 1600×900](docs/screenshots/w3c-standards-desktop.png)
+
+The engine now lays out the main hero and following section near the
+independent static reference, draws the search and account SVG icons,
+and renders typographic dash characters using its portable fallback font.
+Chinese/Japanese glyphs, rounded borders, some navigation spacing and
+complete SVG/HTML/CSS conformance remain missing.
+
+<details>
+<summary>W3C desktop and narrow comparisons with Firefox</summary>
+
+**Bloodium, 480×800**
+
+![Bloodium rendering the same W3C bundle at 480×800](docs/screenshots/w3c-standards-narrow.png)
+
+**Firefox test reference, 1600×900 and 480×800**
+
+![Firefox rendering the W3C bundle at 1600×900](docs/screenshots/w3c-firefox-reference.png)
+
+![Firefox rendering the W3C bundle at 480×800](docs/screenshots/w3c-firefox-reference-narrow.png)
+
+Both engines use the same static public HTML/CSS, font and SVG resource
+bundle. The test harness serves localized, query-preserving asset URLs
+over loopback and blocks out-of-bundle requests and scripts. Firefox is
+a test-only reference; no Firefox or Chromium engine is embedded in
+Bloodium. These captures are not a general compatibility claim.
 
 </details>
 
@@ -66,16 +100,29 @@ complex-script glyphs. This is not a full browser compatibility result.
   strings, directional arrow fallback, leaf quarter-turn paint and inverse hit
   testing. CSS typed scalar multiplication/division, modern RGB and OKLCH
   (clipped sRGB, not perceptual gamut mapping), and missing-image alternatives.
-- Static real-domain testing of melky.tech, its LendLoop case study and
-  iana.org. **253 Blood tests passed locally**, plus native builds and public-web,
-  session, viewport and link integrations. This does not imply general WPT,
-  Test262, performance or security conformance.
+- Inert external SVG decoding with bounded XML parsing, compound path
+  scanline winding, smooth cubic/quadratic curves and rejection of active
+  or external-reference constructs. No expanded SVG authority.
+- Float-only row layout, formatting-context overflow containment, bounded
+  single-word inline decorations and matching link hit targets.
+- Horizontal LTR logical properties, relative visual position offsets,
+  empty clipping that suppresses paint and hit-testing, and natural
+  line-height from selected author font metrics.
+- Portable fallback font assets now include 26 extra Unicode punctuation/
+  symbol glyphs each, generated from the same pinned OFL font files.
+  Original Latin-1 masks and advances are byte-identical.
+- Static real-domain testing of melky.tech, its LendLoop case study,
+  iana.org, example.com and W3C Web Standards. **270 Blood tests passed
+  locally**, plus native renderer build and session, viewport, link and
+  reference-bundle regressions. Six original IANA, portfolio and LendLoop
+  desktop/mobile captures remained byte-identical in the last two steps.
+  This does not imply general WPT, Test262, performance or security conformance.
 
 ### Still required before a general-purpose browser
 
 | Area | Remaining work |
 | --- | --- |
-| Rendering | Full HTML/CSS standards, floats, table spans/borders, transform composition, external static SVG and responsive images, font fallback/shaping/bidi for Arabic/Indic/CJK, full paint/compositing and accessible semantics. |
+| Rendering | Full HTML/CSS standards, mixed inline/float flow, table spans/borders, transform composition, full SVG/clip geometry and anti-aliasing, responsive images, multi-face fallback/shaping/bidi for Arabic/Indic/CJK, vertical writing and RTL, full paint/compositing and accessible semantics. |
 | JavaScript and Wasm | Broad ECMAScript and DOM APIs, promises/modules, event loop, validated Wasm and standards suites; remote JavaScript stays disabled until isolation gates pass. |
 | Navigation and state | Broader HTTP/PKI behavior, asynchronous rendering, origin-scoped storage/cookies, cache, downloads, persistent history/session, privacy and permission policy. |
 | Security and platforms | Independent crypto/TLS review, robust site isolation and adversarial tests, network containment, native Windows GUI and sandbox, signed release/update chain. |
@@ -178,7 +225,7 @@ build/hemato-browser --responsive-web-ui "$PWD/build/hemato-session-renderer" "$
 
 Type a public HTTPS URL (e.g. `https://example.com/`) or press Ctrl+L. Use Ctrl+T for a new tab, Ctrl+Tab to switch, Ctrl+W to close and Ctrl+R to reload. The separate network
 worker supplies a bounded, verified final URL and HTML to the broker, and the
-sandboxed renderer runs with scripts disabled. UTF-8 HTML is limited to 64 KiB; same-origin CSS, PNG/JPEG/WebP and direct TrueType resources have separate strict budgets and MIME/redirect checks. The four-tab laboratory reloads the selected document from its verified snapshot; responsive mode reflows the active document; full asynchronous renderer scheduling remains pending. Do not enter credentials or browse private data.
+sandboxed renderer runs with scripts disabled. UTF-8 HTML is limited to 64 KiB; same-origin CSS, PNG/JPEG/WebP, restricted inert SVG and TrueType/WOFF resources have separate strict budgets and MIME/redirect checks. The four-tab laboratory reloads the selected document from its verified snapshot; responsive mode reflows the active document; full asynchronous renderer scheduling remains pending. Do not enter credentials or browse private data.
 
 
 ## Chrome extension compatibility foundation
