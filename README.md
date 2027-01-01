@@ -18,8 +18,8 @@ HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reu
 </details>
 
 Actual experimental HTTPS renderer frames from Pop!_OS, not mockups or
-screenshots of another engine. These images show **post-alpha.6 development**,
-not the binaries in the alpha.6 release. The engine remains written in Blood.
+screenshots of another engine. These images show **post-alpha.7 development**,
+not the binaries in the alpha.7 release. The engine remains written in Blood.
 
 <details>
 <summary>LendLoop case study: desktop and mobile</summary>
@@ -58,9 +58,10 @@ glyphs and other standards remain incomplete.
 
 The engine now lays out the main hero and following section near the
 independent static reference, draws the search and account SVG icons,
-and renders typographic dash characters using its portable fallback font.
-Chinese/Japanese glyphs, rounded borders, some navigation spacing and
-complete SVG/HTML/CSS conformance remain missing.
+renders typographic dash characters using its portable fallback font,
+and clips the account avatar and primary button to circular corners.
+Chinese/Japanese glyphs, advanced per-corner geometry, some navigation
+spacing and complete SVG/HTML/CSS conformance remain missing.
 
 <details>
 <summary>W3C desktop and narrow comparisons with Firefox</summary>
@@ -83,7 +84,7 @@ Bloodium. These captures are not a general compatibility claim.
 
 </details>
 
-### Implemented since alpha.6
+### Implemented through alpha.7
 
 - Measured letter spacing, bounded text balancing, improved font ascent/descent,
   final-font-size geometry and computed line-height inheritance.
@@ -118,11 +119,25 @@ Bloodium. These captures are not a general compatibility claim.
   desktop/mobile captures remained byte-identical in the last two steps.
   This does not imply general WPT, Test262, performance or security conformance.
 
+### Development after alpha.7
+
+- Uniform solid rounded borders and direct image masks; ordinary nested
+  overflow clips at padding edges, with shared descendant hit testing
+  and cumulative viewport bounds.
+- Missing author glyphs fall back to the trusted bundled regular/bold
+  face with matching advances and coverage in layout and paint. Explicit
+  monospace and covered author glyphs retain their previous behavior.
+- The W3C primary button and profile avatar now render rounded, and
+  LendLoop arrows use genuine glyphs and advances. 275 tests passed
+  locally, along with offline check, native renderer build and session,
+  viewport and link integrations. General multi-face font resolution
+  and complex-script shaping remain pending.
+
 ### Still required before a general-purpose browser
 
 | Area | Remaining work |
 | --- | --- |
-| Rendering | Full HTML/CSS standards, mixed inline/float flow, table spans/borders, transform composition, full SVG/clip geometry and anti-aliasing, responsive images, multi-face fallback/shaping/bidi for Arabic/Indic/CJK, vertical writing and RTL, full paint/compositing and accessible semantics. |
+| Rendering | Full HTML/CSS standards, mixed inline/float flow, table spans/borders, transform composition, full SVG/clip geometry and anti-aliasing, independent scroll containers and positioned overflow semantics, responsive images, multi-face fallback/shaping/bidi for Arabic/Indic/CJK, vertical writing and RTL, full paint/compositing and accessible semantics. |
 | JavaScript and Wasm | Broad ECMAScript and DOM APIs, promises/modules, event loop, validated Wasm and standards suites; remote JavaScript stays disabled until isolation gates pass. |
 | Navigation and state | Broader HTTP/PKI behavior, asynchronous rendering, origin-scoped storage/cookies, cache, downloads, persistent history/session, privacy and permission policy. |
 | Security and platforms | Independent crypto/TLS review, robust site isolation and adversarial tests, network containment, native Windows GUI and sandbox, signed release/update chain. |
