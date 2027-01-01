@@ -319,3 +319,8 @@ passed; same-bundle Firefox reference and real renderer frames verified.
 Post-alpha.6: three bounded author weight variants (400/550/700), with
 nearest-weight selection and six real-font differential comparisons.
 231 Blood tests and session/viewport/link checks passed.
+
+Post-alpha.6: flex auto margins and basis, mixed auto/fr grid tracks,
+anonymous text and bounded row spans. 234 Blood tests and local native
+session/viewport/link/font reference checks passed; credentials render
+with their labels and placeholders.

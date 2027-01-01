@@ -104,3 +104,7 @@ and font-relative size constraints are implemented in Blood.
 
 Variable author faces now expose a bounded three-weight (400/550/700)
 profile with nearest-weight selection and unchanged resource download quotas.
+
+The layout engine now supports positive main-axis flex auto margins and
+bounded flex basis, plus short mixed intrinsic/fractional grids with
+anonymous text and auto-placed row spans.

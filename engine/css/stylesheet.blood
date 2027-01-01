@@ -640,6 +640,8 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             "white-space"=>{s.white_space=src.white_space},
             "text-wrap"|"text-wrap-style"=>{s.balance_text=src.balance_text},
             "visibility"=>{s.visibility=src.visibility},
+            "flex" => {let f=if v=="inherit" {parent} else {Style.initial()};s.flex_grow=f.flex_grow;s.flex_shrink=f.flex_shrink;s.flex_basis=f.flex_basis},
+            "flex-basis"=>{s.flex_basis=if v=="inherit" {parent.flex_basis} else {Dim.Auto}},
             _=>(),
         }
         return
@@ -887,6 +889,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             }
         },
         "grid-column" => {if parse_grid_span(value) is .Some(span) {s.grid_span=span}},
+        "grid-row" => {if parse_grid_span(value) is .Some(span) && span>0u64 {s.grid_row_span=span}},
         "grid-template-columns" => {if parse_grid_tracks(v) is .Some(tracks) {s.grid_tracks=tracks}}
         "gap" => {
             let parts=split_tokens(v)
@@ -907,9 +910,39 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             let parsed:Option<f64>=try std.num.parse_f64(v)
             if parsed is .Some(f) && f>=0.0 && f<=10000.0 {s.flex_shrink=f}
         },
-        "flex-grow" | "flex" => {
-            let f = try { std.num.parse_f64(v.clone())? } catch { std.Malformed { .. } => 0.0 }
-            if f >= 0.0 { s.flex_grow = f }
+        "flex-grow" => {
+            let f:Option<f64>=try std.num.parse_f64(v)
+            if f is .Some(n) && n>=0.0 && n<=10000.0 {s.flex_grow=n}
+        },
+        "flex-basis" => {
+            if parse_size_dim(std.text.ascii_lower_str(v),fs,root_fs,vw,vh) is .Some(basis) {s.flex_basis=basis}
+        },
+        "flex" => {
+            let low=std.text.ascii_lower_str(v)
+            if low=="none" {s.flex_grow=0.0;s.flex_shrink=0.0;s.flex_basis=Dim.Auto}
+            else if low=="auto" {s.flex_grow=1.0;s.flex_shrink=1.0;s.flex_basis=Dim.Auto}
+            else {
+                let parts=split_tokens(low)
+                if parts.len()>0u64 && parts.len()<=3u64 {
+                    let grow:Option<f64>=try std.num.parse_f64(parts[0u64])
+                    if grow is .Some(g) && g>=0.0 && g<=10000.0 {
+                        let shrink=1.0
+                        let basis=Dim.Percent{v:0.0}
+                        let valid=true
+                        if parts.len()==2u64 {
+                            let n:Option<f64>=try std.num.parse_f64(parts[1u64])
+                            if n is .Some(f) && f>=0.0 && f<=10000.0 {shrink=f}
+                            else if parse_size_dim(parts[1u64],fs,root_fs,vw,vh) is .Some(d) {basis=d}
+                            else {valid=false}
+                        } else if parts.len()==3u64 {
+                            let n:Option<f64>=try std.num.parse_f64(parts[1u64])
+                            if n is .Some(f) && f>=0.0 && f<=10000.0 {shrink=f} else {valid=false}
+                            if parse_size_dim(parts[2u64],fs,root_fs,vw,vh) is .Some(d) {basis=d} else {valid=false}
+                        }
+                        if valid {s.flex_grow=g;s.flex_shrink=shrink;s.flex_basis=basis}
+                    }
+                }
+            }
         },
         "line-height" => {
             let f = try { std.num.parse_f64(v.clone())? } catch { std.Malformed { .. } => -1.0 }

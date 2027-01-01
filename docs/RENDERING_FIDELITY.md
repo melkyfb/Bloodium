@@ -478,3 +478,30 @@ Instrument Sans and Hanken Grotesk faces were checked at 400,550,700:
 six exact non-fallback reference frame comparisons passed. Session,
 viewport and link checks passed. Real reference-bundle desktop and narrow
 frames captured.
+
+### Post-alpha.6: flex auto margins and mixed grid tracks
+
+- Positive main-axis free space in row flex layout is consumed equally by
+  auto margin sides before justify-content. Numeric flex shorthand resolves
+  a zero-percent basis; explicit flex-basis, numeric 2/3-value shorthand,
+  auto and none are supported within the bounded row profile. The main
+  navigation now positions its links after the logo's auto right margin.
+- A short-grid path supports auto intrinsic columns alongside fractional
+  tracks, anonymous text grid items, auto-placed column spans and row spans
+  up to eight. Placement uses at most 128 items, 256 rows and eight columns;
+  non-spanning row heights are measured first, followed by spanning-item
+  deficits. Larger/unsupported cases retain the prior row-major fallback.
+  General CSS track sizing, dense placement, named lines and percentage
+  track constraints are not claimed.
+- Missing-image placeholder boxes with explicit aspect ratio keep that
+  ratio instead of incorrectly taking a larger HTML height attribute.
+
+234 Blood tests passed, including auto-margin allocation, equal flex:1
+card widths and mixed-grid/anonymous-text/row-span placement. Native
+session, viewport and link checks passed, as did all six independent
+variable-font comparisons. The same static melky.tech bundle now renders
+its complete credential labels beside correctly sized circular placeholders;
+third-party badge image fetching remains prohibited by the same-origin
+laboratory resource policy. The desktop menu positions are visibly much
+closer to the Firefox reference. No full standards or production browsing
+claim.

@@ -364,6 +364,7 @@ pub struct Style {
     pub box_sizing_border: bool
     pub grid_tracks:GridTracks
     pub grid_span:u64
+    pub grid_row_span:u64
     pub flex_direction: FlexDirection
     pub flex_wrap:bool
     pub item_order:i64
@@ -374,6 +375,7 @@ pub struct Style {
     pub column_gap: f64
     pub flex_shrink: f64
     pub flex_grow: f64
+    pub flex_basis:Dim
     pub line_height: f64
     pub list_bullet: bool
 }
@@ -434,6 +436,7 @@ pub fn Style.initial() -> Style {
         box_sizing_border: false
         grid_tracks:GridTracks.initial()
         grid_span:1u64
+        grid_row_span:1u64
         flex_direction: FlexDirection.Row
         flex_wrap:false
         item_order:0i64
@@ -444,6 +447,7 @@ pub fn Style.initial() -> Style {
         column_gap: 0.0
         flex_shrink: 1.0
         flex_grow: 0.0
+        flex_basis:Dim.Auto
         line_height: 1.25
         list_bullet: false
     }

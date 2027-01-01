@@ -6,6 +6,7 @@ pub fn GridTracks.initial()->GridTracks {GridTracks{count:1u64,weights:[1.0,0.0,
 
 fn fr_weight(raw:str)->Option<f64> {
     let v=raw.trim()
+    if v=="auto" {return .Some(0.0)}
     if v.starts_with("minmax(") && v.ends_with(")") {
         let parts=top_level_split(v[7u64..v.len()-1u64],44u8)
         if parts.len()!=2u64 || (parts[0].trim()!="0" && parts[0].trim()!="0px") {return .None}
