@@ -22,6 +22,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Windows headless integration failed' }
     Copy-Item examples (Join-Path $bundle 'examples') -Recurse
     Copy-Item docs/RELEASES.md (Join-Path $bundle 'RELEASES.md')
+    Copy-Item docs/licenses (Join-Path $bundle 'licenses') -Recurse
     $sha = & git rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve source revision' }
     Set-Content -Path (Join-Path $bundle 'SOURCE_COMMIT') -Value $sha -Encoding ascii

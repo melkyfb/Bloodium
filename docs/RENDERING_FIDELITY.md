@@ -1,0 +1,88 @@
+# Rendering fidelity — browser-first phase
+The browser-first gates provided experimental HTTPS, isolated static resources,
+CSS subset, native navigation, and tabs. This phase prioritizes actual web
+appearance versus merely improving shell chrome. No embedded Chromium, Blink,
+V8 or WebKit; standards and Chromium design documentation guide independent
+Blood implementation. Keep remote scripts disabled and resources bounded.
+
+1. CSS Text soft wrapping: ordinary Latin words must move intact to a new line.
+   Preserve overflow for unbreakable text under normal; support explicit emergency
+   wrapping with overflow-wrap and break-all, without changing nowrap. Use UTF-8
+   scalar boundaries; full grapheme, shaping, Unicode line-break, min-content
+   distinctions and hyphenation remain separate work.
+2. Proportional font advances shared by layout/paint; improve fallback quality,
+   WOFF/WOFF2 with audited bounded decompression and deterministic pixel fixtures.
+3. Static safe SVG and gradients; no remote SVG script, external references or
+   arbitrary URL resolution in the rasterizer.
+4. Standards-driven inline box/flex/grid, buttons, viewport reflow, overflow,
+   followed by a bounded async renderer and deeper tab state isolation.
+
+Reference: [CSS Text Level 3](https://www.w3.org/TR/css-text-3/). Prefer
+synthetic fixtures and selected WPT cases with provenance; check the real public
+melky.tech homepage after each visual milestone. Report actual screenshots and
+test results, not compatibility percentages. Extension work remains deferred.
+
+## Verified increments (2027-01-01)
+- Whole-word wrapping for normal Latin text; break-word/anywhere and break-all
+  subsets, inherited controls, nowrap retained. Four regression cases raised
+  the workspace from 155 to 159 tests; public melky.tech screenshot confirms
+  ordinary title and body words no longer split midword.
+- Exact bounded CSS font size (4–256 CSS px) now drives both layout and raster
+  instead of 1×/2×/3× integer scale jumps. The legacy monospace glyph advance
+  remains 0.5 em; bitmap and TrueType atlas use bounded 2×2 coverage sampling
+  at fractional sizes. This is not proportional font shaping yet. Two new
+  tests bring the workspace to 161 tests. Session, link and headless integration
+  passed. With the same captured public document/resources, three alternating
+  renderer subprocess samples before/after had median 44.37/38.23 ms
+  respectively; this is a local smoke measurement, not a performance claim.
+- TrueType face advances now flow through computed styles, intrinsic
+  measurement, word wrapping, and paint in normalized 1/1024-em units. Layout
+  no longer scans the remaining word repeatedly when emergency wrapping.
+  Font fixture verifies the parser's real advance and exact paint advance;
+  proportional W/i layout fixture verifies two different glyph widths.
+- Added portable regular/bold sans fallback, generated in Blood from pinned
+  OFL-licensed Liberation Sans source fonts; 32×48 antialiased masks are
+  bundled as compressed data and decoded with an exact output cap, without
+  reading system fonts at runtime. Named missing author faces select fallback
+  by weight, while explicit generic monospace remains the legacy profile.
+  Both font asset license and provenance accompany future Linux/Windows
+  distributions; see [font atlas license](licenses/FONT_ATLAS.md).
+  Latin-1 only, no full shaping, font-family list resolution, italic face or
+  WOFF/WOFF2 yet. Actual melky.tech/en renders with smooth proportional text
+  and a proper middle dot/cross; SVG and button labels still missing. 163
+  Blood tests plus session/link regressions passed. Three alternating samples
+  on the same acquired document had median 36.53 ms (previous renderer) and
+  35.68 ms (proportional fallback renderer), including process + IPC; not a
+  broad performance benchmark.
+- WOFF1 TrueType container subset implemented from [W3C WOFF 1.0](https://www.w3.org/TR/WOFF/).
+  CSS discovers WOFF1, dedicated worker retains same-origin/size/time/redirect
+  limits, IPC accepts declared WOFF MIME, and renderer validates matching magic,
+  sorted unique table tags, nonoverlap, offsets, exact padding and reconstructed
+  size, 64-table/512-KiB cap, zlib stream consumption/checksums, then hands a
+  reconstructed SFNT to the existing font parser. Metadata/private blocks,
+  CFF and WOFF2 are unsupported and fall back. Original synthetic compressed
+  fixture renders byte-identical pixels to its TTF, and MIME mismatch and
+  malformed directory/checksum/size are rejected. 166 Blood tests passed.
+  The official pure Blood Brotli package is discoverable at the pinned
+  0.0.28 commit, but WOFF2 transformed glyf/loca reconstruction requires
+  separate validation; do not prefer unsupported WOFF2 over working WOFF1.
+- Static inline SVG subset: bounded atomic viewport/viewBox with aspect fit,
+  rect/circle/ellipse/line/polyline/polygon/groups, ordinary and elliptical
+  paths (M/L/H/V/C/Q/A/Z, absolute and relative) with bounded flattening and
+  nonzero winding fill; static text via clipped scratch raster. No active
+  SVG, external href, script, image, foreignObject, transform/filter or
+  animation execution. Unsupported commands invalidate the path, rather than
+  drawing partial malformed input. Fixed 128-shape/256-point/2M work budget
+  per SVG. Reference [SVG 2 paths](https://www.w3.org/TR/SVG2/paths.html) and
+  [arc conversion](https://www.w3.org/TR/SVG2/implnote.html).
+- Inline-flex now preserves anonymous text items and shrink-to-fit inline
+  placement. Explicit grid full-row (1/-1) and bounded auto span support
+  eliminate real portfolio card overlap. Closed HTML dialogs are hidden by
+  default UA style; no modal interaction or remote script enabled.
+  Public melky.tech shows CTA text, removed closed-menu overlay, and SVG
+  Colabora/Robot Fleet illustrations and cards laid out without overlap.
+  174 Blood tests passed; synthetic headless/session/link tests and real
+  screenshot captures verified. Remaining visual gaps include wrapped/ordered
+  flex navigation, skip-link translate, rounded corners and CSS gradients.
+  The real site uses data: and same-origin Manrope/Hanken variable WOFF2,
+  which still need robust WOFF2 transformed tables and unicode-range selection.

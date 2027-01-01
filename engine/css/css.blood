@@ -176,7 +176,7 @@ fn named_color(name: str) -> Option<u32> {
 // ---------------------------------------------------------------------------
 
 @derive(Copy, Eq, Show)
-pub enum Display { Block, Inline, InlineBlock, ListItem, None, Flex, Table, Grid }
+pub enum Display { Block, Inline, InlineBlock, ListItem, None, Flex, InlineFlex, Table, Grid }
 
 @derive(Copy, Eq, Show)
 pub enum Position { Static, Relative, Absolute, Fixed }
@@ -317,10 +317,13 @@ pub struct Style {
     pub background_color: u32
     pub font_size: f64
     pub font_family:u64
+    pub font_mono_fallback:bool
     pub font_weight: u16
     pub italic: bool
     pub text_align: TextAlign
     pub white_space: WhiteSpace
+    pub overflow_wrap: bool
+    pub word_break_all: bool
     pub underline: bool
     pub line_through: bool
     pub visibility: Visibility
@@ -350,6 +353,7 @@ pub struct Style {
     pub overflow_hidden: bool
     pub box_sizing_border: bool
     pub grid_tracks:GridTracks
+    pub grid_span:u64
     pub flex_direction: FlexDirection
     pub justify_content: Justify
     pub align_items: Align
@@ -371,10 +375,13 @@ pub fn Style.initial() -> Style {
         background_color: COLOR_TRANSPARENT
         font_size: 16.0
         font_family:0u64
+        font_mono_fallback:false
         font_weight: 400u16
         italic: false
         text_align: TextAlign.Left
         white_space: WhiteSpace.Normal
+        overflow_wrap: false
+        word_break_all: false
         underline: false
         line_through: false
         visibility: Visibility.Visible
@@ -404,6 +411,7 @@ pub fn Style.initial() -> Style {
         overflow_hidden: false
         box_sizing_border: false
         grid_tracks:GridTracks.initial()
+        grid_span:1u64
         flex_direction: FlexDirection.Row
         justify_content: Justify.Start
         align_items: Align.Stretch
@@ -420,10 +428,13 @@ pub fn Style.inherited_from(parent: Style) -> Style {
     s.color = parent.color
     s.font_size = parent.font_size
     s.font_family=parent.font_family
+    s.font_mono_fallback=parent.font_mono_fallback
     s.font_weight = parent.font_weight
     s.italic = parent.italic
     s.text_align = parent.text_align
     s.white_space = parent.white_space
+    s.overflow_wrap = parent.overflow_wrap
+    s.word_break_all = parent.word_break_all
     s.underline = parent.underline
     s.line_through = parent.line_through
     s.visibility = parent.visibility
@@ -441,18 +452,21 @@ pub fn font_scale(font_size: f64) -> u64 {
 
 /// Advance width of one ASCII glyph in pixels at this font size.
 pub fn char_width(font_size: f64) -> f64 {
-    8.0 * font_scale(font_size).to_f64()
+    std.num.clamp(font_size,4.0,256.0)*0.5
 }
 
 /// Height of one line box in pixels.
 pub fn line_height_px(s: Style) -> f64 {
     let lh = s.line_height * s.font_size
-    std.num.max<f64>(lh, 8.0 * font_scale(s.font_size).to_f64())
+    std.num.max<f64>(lh, char_width(s.font_size))
 }
 
 /// Measures a single-line string in CSS pixels with the built-in monospace bitmap font.
 pub fn measure_text(s: str, font_size: f64) -> f64 {
-    s.len().to_f64() * char_width(font_size)
+    let n=0u64
+    let i=0u64
+    while i<s.len() {let d=std.text.decode_char(s,i);i+=d.len;n+=1u64}
+    n.to_f64()*char_width(font_size)
 }
 
 test "bounded CSS math resolves viewport units and clamp" {

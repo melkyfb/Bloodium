@@ -155,6 +155,76 @@ pub fn draw_text(mut img: Image, x: f64, y: f64, text: str, color: u32, scale: u
     pen - x
 }
 
+/// Bounded area sampling for fractional CSS font sizes. Layout and paint
+/// use the same 1/2-em advance for the legacy monospace fallback profile.
+fn bitmap_mask(glyph:u64,bold:bool)->Vec<u8> {
+    let font=if bold {FONT_BOLD_DATA} else {FONT_REGULAR_DATA}
+    let mask=Vec.filled(128u64,0u8)
+    for y in 0u64..16u64 {
+        for x in 0u64..8u64 {
+            if (font[glyph*16u64+y]&(0x80u8>>x.to_u8()))!=0u8 {mask[y*8u64+x]=255u8}
+        }
+    }
+    mask
+}
+
+fn sized_mask(mut img:Image,mask:[u8],sw:u64,sh:u64,x:f64,y:f64,w:f64,h:f64,color:u32) {
+    if sw==0u64 || sh==0u64 || sw>64u64 || sh>64u64 || mask.len!=sw*sh || w<=0.0 || h<=0.0 || std.f64.is_nan(w) || std.f64.is_nan(h) || std.f64.is_nan(x) || std.f64.is_nan(y) || std.f64.is_infinite(x) || std.f64.is_infinite(y) {return}
+    if x+w<=0.0 || y+h<=0.0 || x>=img.w.to_f64() || y>=img.h.to_f64() {return}
+    let a=((color>>24u32)&255u32).to_u64()
+    let r=((color>>16u32)&255u32).to_u8()
+    let g=((color>>8u32)&255u32).to_u8()
+    let b=(color&255u32).to_u8()
+    if a==0u64 {return}
+    let x0=std.num.clamp(x,0.0,img.w.to_f64()).to_u64()
+    let y0=std.num.clamp(y,0.0,img.h.to_f64()).to_u64()
+    let x1=ceil_i64(std.num.clamp(x+w,0.0,img.w.to_f64())).to_u64()
+    let y1=ceil_i64(std.num.clamp(y+h,0.0,img.h.to_f64())).to_u64()
+    for yy in y0..y1 {
+        for xx in x0..x1 {
+            let coverage=0u64
+            for sy in 0u64..2u64 {
+                for sx in 0u64..2u64 {
+                    let fx=(xx.to_f64()+0.25+sx.to_f64()*0.5-x)*sw.to_f64()/w
+                    let fy=(yy.to_f64()+0.25+sy.to_f64()*0.5-y)*sh.to_f64()/h
+                    if fx>=0.0 && fx<sw.to_f64() && fy>=0.0 && fy<sh.to_f64() {coverage+=mask[fy.to_u64()*sw+fx.to_u64()].to_u64()}
+                }
+            }
+            blend_pixel(mut img,xx.to_i64(),yy.to_i64(),r,g,b,(coverage*a/(255u64*4u64)).to_u8())
+        }
+    }
+}
+
+fn sized_cell(mut img:Image,mask:[u8],x:f64,y:f64,size:f64,color:u32) {
+    let h=std.num.clamp(size,4.0,256.0)
+    sized_mask(mut img,mask,8u64,16u64,x,y,h*0.5,h,color)
+}
+
+pub fn draw_sized_text(mut img:Image,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool) -> f64 {
+    let h=std.num.clamp(size,4.0,256.0)
+    let pen=x
+    let i=0u64
+    while i<value.len() {
+        let d=std.text.decode_char(value,i)
+        let cp:u32=d.c
+        if pen>=img.w.to_f64() {break}
+        if pen+h*0.5>0.0 && y+h>0.0 && y<img.h.to_f64() {
+            let glyph=if cp>=32u32 && cp<=126u32 {(cp-32u32).to_u64()} else {31u64}
+            sized_cell(mut img,bitmap_mask(glyph,bold).view_of(),pen,y,h,color)
+        }
+        pen+=h*0.5
+        i+=d.len
+    }
+    pen-x
+}
+
+test "sized bitmap raster matches fractional layout advance with visible pixels" {
+    let img=Image.new(50u64,30u64,0xffffffffu32)
+    let width=draw_sized_text(mut img,0.0,0.0,"abc",0xff000000u32,20.0,false)
+    assert width==30.0
+    assert img.px.contains(0u8)
+}
+
 fn draw_glyph(mut img: Image, x: f64, y: f64, glyph: u64, r: u8, g: u8, b: u8, a: u8, scale: u64, bold: bool) {
     let data = if bold { FONT_BOLD_DATA } else { FONT_REGULAR_DATA }
     let base = glyph * 16u64

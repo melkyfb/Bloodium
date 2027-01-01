@@ -103,7 +103,6 @@ fn empty_box(node: engine.dom.NodeId, style: engine.css.Style) -> LayoutBox {
     }
 }
 
-fn font_scale(fs: f64) -> u64 { engine.css.font_scale(fs) }
 
 fn count_scalars(s: str) -> u64 {
     let n: u64 = 0
@@ -119,36 +118,23 @@ fn count_scalars(s: str) -> u64 {
     n
 }
 
-/// Number of characters after CSS whitespace collapsing (normal/nowrap).
-fn collapsed_len(s: str, white_space: engine.css.WhiteSpace) -> u64 {
-    if white_space is engine.css.WhiteSpace.Pre {
-        return count_scalars(s)
+/// Measure after whitespace collapsing, using the same face advances as paint.
+fn collapsed_width(cs:engine.css.ComputedStyles,style:engine.css.Style,value:str)->f64 {
+    if style.white_space is .Pre {return engine.css.text_advance(cs,style,value)}
+    let i=0u64
+    let width=0.0
+    let in_ws=false
+    while i<value.len() {
+        let d=std.text.decode_char(value,i)
+        let cp:u32=d.c
+        let ws=cp==32u32 || cp==9u32 || cp==10u32 || cp==13u32 || cp==12u32
+        if ws {
+            if !in_ws {width+=engine.css.glyph_width(cs,style,32u32)}
+        } else {width+=engine.css.glyph_width(cs,style,cp)}
+        in_ws=ws
+        i+=d.len
     }
-    let n: u64 = 0
-    let in_ws = false
-    let i: u64 = 0
-    while i < s.len() {
-        let b = s.byte(i)
-        let adv: u64 = if b < 128u8 { 1 } else {
-            let d = std.text.decode_char(s, i)
-            d.len
-        }
-        if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\x0c' {
-            if !in_ws {
-                n = n + 1
-                in_ws = true
-            }
-        } else {
-            n = n + 1
-            in_ws = false
-        }
-        i = i + adv
-    }
-    n
-}
-
-fn style_char_w(style: engine.css.Style) -> f64 {
-    engine.css.char_width(style.font_size)
+    width
 }
 
 fn is_block_display(d: engine.css.Display) -> bool {
@@ -162,7 +148,7 @@ fn is_block_display(d: engine.css.Display) -> bool {
 fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: engine.dom.NodeId, style: engine.css.Style) -> f64 {
     let k = engine.dom.kind(doc, node)
     if k is engine.dom.NodeKind.Text {
-        return collapsed_len(engine.dom.text_data(doc, node), style.white_space).to_f64() * style_char_w(style)
+        return collapsed_width(cs,style,engine.dom.text_data(doc,node))
     }
     if !(k is engine.dom.NodeKind.Element) { return 0.0 }
     let width: f64 = 0.0
@@ -171,7 +157,7 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
     for c in engine.dom.children_of(doc, node) {
         let ck = engine.dom.kind(doc, c)
         if ck is engine.dom.NodeKind.Text {
-            let w = collapsed_len(engine.dom.text_data(doc, c), style.white_space).to_f64() * style_char_w(style)
+            let w = collapsed_width(cs,style,engine.dom.text_data(doc,c))
             run = run + w
         } else if ck is engine.dom.NodeKind.Element {
             let cst = cs.get(c)
@@ -189,7 +175,7 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
                 if cw > width { width = cw }
                 continue
             }
-            if cst.display is engine.css.Display.InlineBlock {
+            if (cst.display is engine.css.Display.InlineBlock || cst.display is engine.css.Display.InlineFlex) {
                 run = run + box_outer_intrinsic(doc, cs, c, cst)
                 continue
             }
@@ -207,13 +193,13 @@ fn inline_intrinsic(doc: engine.dom.Document, cs: engine.css.ComputedStyles, nod
     for c in engine.dom.children_of(doc, node) {
         let ck = engine.dom.kind(doc, c)
         if ck is engine.dom.NodeKind.Text {
-            total = total + collapsed_len(engine.dom.text_data(doc, c), style.white_space).to_f64() * style_char_w(style)
+            total = total + collapsed_width(cs,style,engine.dom.text_data(doc,c))
         } else if ck is engine.dom.NodeKind.Element {
             let cst = cs.get(c)
             if cst.display is engine.css.Display.None { continue }
             let tag = engine.dom.tag_name(doc, c)
             if tag == "br" { continue }
-            if is_block_display(cst.display) || cst.display is engine.css.Display.InlineBlock {
+            if is_block_display(cst.display) || (cst.display is engine.css.Display.InlineBlock || cst.display is engine.css.Display.InlineFlex) {
                 total = total + box_outer_intrinsic(doc, cs, c, cst)
             } else {
                 total = total + inline_intrinsic(doc, cs, c, cst)
@@ -370,7 +356,7 @@ fn collect_inline(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node:
             tokens.push(InlineToken { kind: TokenKind.Newline, text: "", style: self_style, box: empty_inline_box(engine.dom.NodeId.none()) })
             continue
         }
-        if cst.display is engine.css.Display.InlineBlock {
+        if (cst.display is engine.css.Display.InlineBlock || cst.display is engine.css.Display.InlineFlex) {
             let content_w = if cst.width is engine.css.Dim.Auto {
                 shrink_content_width(doc, cs, c, cst, cb_w)
             } else { 0.0 }
@@ -437,12 +423,12 @@ fn line_height(style: engine.css.Style) -> f64 {
 }
 
 fn glyph_height(style: engine.css.Style) -> f64 {
-    16.0 * font_scale(style.font_size).to_f64()
+    std.num.clamp(style.font_size,4.0,256.0)
 }
 
 /// Lays out inline tokens starting at `content_x`; returns the y coordinate after the last
 /// line. Text runs are appended to `box.text`; inline-block boxes to `box.children`.
-fn layout_inline_tokens(mut box: LayoutBox, tokens: Vec<InlineToken>, content_x: f64, start_y: f64, avail_w: f64) -> f64 {
+fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens: Vec<InlineToken>, content_x: f64, start_y: f64, avail_w: f64) -> f64 {
     let lines: Vec<Line> = []
     let items: Vec<LineItem> = []
     let boxes: Vec<LayoutBox> = []
@@ -469,7 +455,7 @@ fn layout_inline_tokens(mut box: LayoutBox, tokens: Vec<InlineToken>, content_x:
         }
         if tok.kind is TokenKind.Space {
             if st.white_space is engine.css.WhiteSpace.Pre {
-                let sw = style_char_w(st)
+                let sw = engine.css.glyph_width(cs,st,32u32)
                 items.push(LineItem { kind: 0u8, x: cur_x, w: sw, text: " ".clone(), style: st, box_idx: 0u64 })
                 cur_x = cur_x + sw
                 line_has_content = true
@@ -494,7 +480,7 @@ fn layout_inline_tokens(mut box: LayoutBox, tokens: Vec<InlineToken>, content_x:
                 line_max_h = 0.0
             }
             if has_pending_space && cur_x > 0.0 {
-                let sw = style_char_w(pending_style)
+                let sw = engine.css.glyph_width(cs,pending_style,32u32)
                 items.push(LineItem { kind: 0u8, x: cur_x, w: sw, text: " ".clone(), style: pending_style, box_idx: 0u64 })
                 cur_x = cur_x + sw
             }
@@ -508,57 +494,66 @@ fn layout_inline_tokens(mut box: LayoutBox, tokens: Vec<InlineToken>, content_x:
             line_text_style = st
             continue
         }
-        // Word token: possibly split across lines.
-        let cw = style_char_w(st)
-        let remaining = tok.text.clone()
-        while remaining.len() > 0 {
-            let total = count_scalars(remaining)
-            let pending_w: f64 = 0.0
-            if has_pending_space && cur_x > 0.0 { pending_w = style_char_w(pending_style) }
-            let fit_chars: u64 = if wrap_allowed && avail_w > 0.0 {
-                let room = avail_w - cur_x - pending_w
-                if room <= 0.0 { 0u64 } else { (room / cw).to_u64() }
-            } else {
-                total
-            };
-            if wrap_allowed && fit_chars == 0u64 && cur_x > 0.0 {
-                let h = if line_max_h > 0.0 { line_max_h } else { line_height(line_text_style) }
-                lines.push(Line { items: items.clone(), width: cur_x, height: h })
+        // Prefer a whitespace/atomic-element wrap opportunity. Track
+        // bytes and width once, avoiding quadratic rescanning of long words.
+        let offset=0u64
+        let remaining_w=engine.css.text_advance(cs,st,tok.text)
+        let allow_split=wrap_allowed && (st.word_break_all || (st.overflow_wrap && avail_w>0.0 && remaining_w>avail_w))
+        while offset<tok.text.len() {
+            let pending_w=if has_pending_space && cur_x>0.0 {engine.css.glyph_width(cs,pending_style,32u32)} else {0.0}
+            let room=if wrap_allowed && avail_w>0.0 {avail_w-cur_x-pending_w} else {remaining_w}
+            let legal_boundary=has_pending_space || (items.len()>0u64 && items[items.len()-1u64].kind==1u8)
+            let first=std.text.decode_char(tok.text,offset)
+            let cp:u32=first.c
+            let first_w=engine.css.glyph_width(cs,st,cp)
+            if wrap_allowed && cur_x>0.0 && remaining_w>room &&
+                (if st.word_break_all {first_w>room} else {legal_boundary || (allow_split && first_w>room)}) {
+                let h=if line_max_h>0.0 {line_max_h} else {line_height(line_text_style)}
+                lines.push(Line{items:items.clone(),width:cur_x,height:h})
                 items.clear()
-                cur_x = 0.0
-                has_pending_space = false
-                line_has_content = false
-                line_max_h = 0.0
+                cur_x=0.0
+                has_pending_space=false
+                line_has_content=false
+                line_max_h=0.0
                 continue
             }
-            let take: u64 = if wrap_allowed && fit_chars < total {
-                if fit_chars == 0u64 { 1u64 } else { fit_chars }
-            } else { total }
-            // Split off `take` scalar characters.
-            let cut = byte_offset_of_scalar(remaining, take)
-            let chunk: str = remaining[0..cut].clone()
-            remaining = remaining[cut..remaining.len()].clone()
-            if has_pending_space && cur_x > 0.0 {
-                let ps = pending_style
-                let sw = style_char_w(ps)
-                items.push(LineItem { kind: 0u8, x: cur_x, w: sw, text: " ".clone(), style: ps, box_idx: 0u64 })
-                cur_x = cur_x + sw
+            let cut=tok.text.len()
+            let w=remaining_w
+            if allow_split && remaining_w>room {
+                cut=offset
+                w=0.0
+                while cut<tok.text.len() {
+                    let d=std.text.decode_char(tok.text,cut)
+                    let cp:u32=d.c
+                    let adv=engine.css.glyph_width(cs,st,cp)
+                    if cut>offset && w+adv>room {break}
+                    cut+=d.len
+                    w+=adv
+                }
             }
-            has_pending_space = false
-            let w = count_scalars(chunk).to_f64() * cw
-            items.push(LineItem { kind: 0u8, x: cur_x, w: w, text: chunk, style: st, box_idx: 0u64 })
-            cur_x = cur_x + w
-            line_has_content = true
-            line_max_h = std.num.max<f64>(line_max_h, line_height(st))
-            line_text_style = st
-            if remaining.len() > 0 && wrap_allowed {
-                let h = if line_max_h > 0.0 { line_max_h } else { line_height(line_text_style) }
-                lines.push(Line { items: items.clone(), width: cur_x, height: h })
+            let chunk=tok.text[offset..cut].clone()
+            offset=cut
+            remaining_w=std.num.max(0.0,remaining_w-w)
+            if has_pending_space && cur_x>0.0 {
+                let ps=pending_style
+                let sw=engine.css.glyph_width(cs,ps,32u32)
+                items.push(LineItem{kind:0u8,x:cur_x,w:sw,text:" ".clone(),style:ps,box_idx:0u64})
+                cur_x+=sw
+            }
+            has_pending_space=false
+            items.push(LineItem{kind:0u8,x:cur_x,w:w,text:chunk,style:st,box_idx:0u64})
+            cur_x+=w
+            line_has_content=true
+            line_max_h=std.num.max(line_max_h,line_height(st))
+            line_text_style=st
+            if offset<tok.text.len() && wrap_allowed {
+                let h=if line_max_h>0.0 {line_max_h} else {line_height(line_text_style)}
+                lines.push(Line{items:items.clone(),width:cur_x,height:h})
                 items.clear()
-                cur_x = 0.0
-                has_pending_space = false
-                line_has_content = false
-                line_max_h = 0.0
+                cur_x=0.0
+                has_pending_space=false
+                line_has_content=false
+                line_max_h=0.0
             }
         }
     }
@@ -722,7 +717,13 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
 
     let flow_bottom = box.content_y
     let tag = engine.dom.tag_name(doc, node)
-    if tag == "img" {
+    if tag=="svg" {
+        if explicit_h.is_none() {
+            let natural=if engine.css.svg_viewbox(doc,node) is .Some(v) {content_w*v.h/v.w} else {150.0}
+            let h=std.num.clamp(engine.css.svg_length(doc,node,"height")??natural,0.0,4096.0)
+            flow_bottom=box.content_y+h
+        }
+    } else if tag == "img" {
         // Replaced image box: decoded resource intrinsic size is applied by the session; HTML height is the fallback.
         if explicit_h is .None {
             let ha = engine.dom.get_attr(doc, node, "height")
@@ -732,7 +733,7 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
             } else { Option.None }
             if ha2 is .Some(hh) { flow_bottom = box.content_y + hh; box.content_h = hh }
         }
-    } else if style.display is engine.css.Display.Flex {
+    } else if style.display is engine.css.Display.Flex || style.display is engine.css.Display.InlineFlex {
         flow_bottom = layout_flex_children(mut box, doc, cs)
     } else if style.display is engine.css.Display.Grid {
         flow_bottom=layout_grid_children(mut box,doc,cs)
@@ -772,7 +773,7 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
     if !(style.max_height is engine.css.Dim.Auto) {content_h=std.num.min(content_h,std.num.max(0.0,engine.css.resolve_dim(style.max_height,cb_h)))}
     box.content_h = content_h
     box.h = content_h + vb
-    layout_positioned_children(mut box,doc,cs)
+    if tag!="svg" {layout_positioned_children(mut box,doc,cs)}
     box
 }
 
@@ -785,7 +786,7 @@ fn flush_inline_batch(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.c
         } else if k is engine.dom.NodeKind.Element {
             let est = cs.get(n)
             if est.display is engine.css.Display.None { continue }
-            if est.display is engine.css.Display.InlineBlock || is_block_display(est.display) {
+            if (est.display is engine.css.Display.InlineBlock || est.display is engine.css.Display.InlineFlex) || is_block_display(est.display) {
                 // Top-level atomic inline (or a block flattened into an inline context).
                 let content_w = if est.width is engine.css.Dim.Auto {
                     shrink_content_width(doc, cs, n, est, box.content_w)
@@ -799,7 +800,7 @@ fn flush_inline_batch(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.c
         }
     }
     if tokens.len() == 0 { return cur_y }
-    layout_inline_tokens(mut box, tokens, box.content_x, cur_y, box.content_w)
+    layout_inline_tokens(mut box,cs, tokens, box.content_x, cur_y, box.content_w)
 }
 
 // ---------------------------------------------------------------------------
@@ -847,12 +848,16 @@ fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
     let bottom=y
     for node in engine.dom.children_of(doc,box.node) {
         if engine.dom.kind(doc,node) is engine.dom.NodeKind.Element && !(cs.get(node).display is engine.css.Display.None) && !out_of_flow(cs.get(node)) {
-            let cell=width*tracks.weights[col]/sum
+            let st=cs.get(node)
+            let span=if st.grid_span==0u64 {n} else {std.num.clamp(st.grid_span,1u64,n)}
+            if col+span>n {col=0u64;x=box.content_x;y+=row_h+gap;row_h=0.0}
+            let cell=gap*(span-1u64).to_f64()
+            for i in col..col+span {cell+=width*tracks.weights[i]/sum}
             let child=layout_block(doc,cs,node,x,y,cell,0.0,.None)
             row_h=std.num.max(row_h,child.y+child.h+child.margin_bottom-y)
             bottom=y+row_h
             box.children.push(child)
-            col+=1u64
+            col+=span
             if col==n {col=0u64;x=box.content_x;y=bottom+gap;row_h=0.0}
             else {x+=cell+gap}
         }
@@ -860,13 +865,36 @@ fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
     bottom
 }
 
+fn flex_item_style(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:engine.dom.NodeId,parent:engine.css.Style)->engine.css.Style {
+    if engine.dom.kind(doc,node) is engine.dom.NodeKind.Text {engine.css.Style.inherited_from(parent)}
+    else {cs.get(node)}
+}
+
+fn layout_flex_item(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:engine.dom.NodeId,parent:engine.css.Style,x:f64,y:f64,cb_w:f64,width:Option<f64>)->LayoutBox {
+    if !(engine.dom.kind(doc,node) is engine.dom.NodeKind.Text) {return layout_block(doc,cs,node,x,y,cb_w,0.0,width)}
+    let style=engine.css.Style.inherited_from(parent)
+    let box=empty_box(node,style)
+    let tokens:Vec<InlineToken>=[]
+    push_text_tokens(mut tokens,engine.dom.text_data(doc,node),style)
+    box.x=x
+    box.y=y
+    box.content_x=x
+    box.content_y=y
+    box.w=width??std.num.min(cb_w,collapsed_width(cs,style,engine.dom.text_data(doc,node)))
+    box.content_w=box.w
+    let end=layout_inline_tokens(mut box,cs,tokens,x,y,box.w)
+    box.h=end-y
+    box.content_h=box.h
+    box
+}
+
 fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.css.ComputedStyles) -> f64 {
     let items: Vec<engine.dom.NodeId> = []
     for c in engine.dom.children_of(doc, box.node) {
         if engine.dom.kind(doc, c) is engine.dom.NodeKind.Element {
-            let cst = cs.get(c)
+            let cst = flex_item_style(doc,cs,c,box.style)
             if !(cst.display is engine.css.Display.None) && !out_of_flow(cst) { items.push(c) }
-        }
+        } else if engine.dom.kind(doc,c) is engine.dom.NodeKind.Text && count_nonspace(engine.dom.text_data(doc,c))>0u64 {items.push(c)}
     }
     if items.len() == 0 { return box.content_y }
     let gap = box.style.gap
@@ -874,13 +902,13 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
     if box.style.flex_direction is engine.css.FlexDirection.Column {
         let y = box.content_y
         for c in items {
-            let cst = cs.get(c)
+            let cst = flex_item_style(doc,cs,c,box.style)
             let ce = edges_of(cst, box.content_w)
             let cw = if cst.width is engine.css.Dim.Auto {
                 std.num.max<f64>(0.0, box.content_w - ce.ml - ce.mr - ce.pl - ce.pr - ce.bl - ce.br)
             } else { 0.0 }
             let ov: Option<f64> = if cst.width is engine.css.Dim.Auto { Option.Some(cw) } else { Option.None }
-            let cb = layout_block(doc, cs, c, box.content_x, y, box.content_w, 0.0, ov)
+            let cb = layout_flex_item(doc,cs,c,box.style,box.content_x,y,box.content_w,ov)
             box.children.push(cb)
             y = y + box.children[box.children.len() - 1].h + box.children[box.children.len() - 1].margin_top + box.children[box.children.len() - 1].margin_bottom + gap
         }
@@ -892,7 +920,7 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
     let grows: Vec<f64> = []
     let total: f64 = 0.0
     for c in items {
-        let cst = cs.get(c)
+        let cst = flex_item_style(doc,cs,c,box.style)
         let ce = edges_of(cst, box.content_w)
         let pb = ce.pl + ce.pr + ce.bl + ce.br
         let basis: f64 = 0.0
@@ -948,11 +976,11 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
     let max_h: f64 = 0.0
     for i in 0..n {
         let c = items[i]
-        let cst = cs.get(c)
+        let cst = flex_item_style(doc,cs,c,box.style)
         let ce = edges_of(cst, box.content_w)
         let pb = ce.pl + ce.pr + ce.bl + ce.br
         let cw = std.num.max<f64>(0.0, target[i] - pb - ce.ml - ce.mr)
-        let cb = layout_block(doc, cs, c, x + ce.ml, box.content_y, box.content_w, 0.0, Option.Some(cw))
+        let cb = layout_flex_item(doc,cs,c,box.style,x+ce.ml,box.content_y,box.content_w,Option.Some(cw))
         let outer = cb.h + ce.mt + ce.mb
         if outer > max_h { max_h = outer }
         x = x + target[i] + gap + extra_gap
@@ -1092,4 +1120,89 @@ test "absolute child uses parent offsets and does not push normal content" {
     let p=engine.css.query_selector(doc,doc.root,"div.portrait")
     let a=find_box(res.root,p)??res.root
     assert b.content_h==200.0 && a.x==210.0 && a.y==80.0
+}
+
+test "normal text moves a whole word to the next line instead of splitting it" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{width:80px;margin:0}</style><p>alpha bravo charlie</p>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let result=layout_document(doc,cs,400.0,300.0)
+    let p=engine.dom.find_first(doc,doc.root,"p")
+    let b=find_box(result.root,p) ?? result.root
+    assert b.text.len()==3u64
+    assert b.text[0].text=="alpha" && b.text[1].text=="bravo" && b.text[2].text=="charlie"
+    assert b.text[1].y>b.text[0].y && b.text[2].y>b.text[1].y
+}
+
+test "normal long word is unbroken even when wider than the line" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{width:40px;margin:0}</style><p>abcdefgh</p>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let result=layout_document(doc,cs,400.0,300.0)
+    let b=find_box(result.root,engine.dom.find_first(doc,doc.root,"p")) ?? result.root
+    assert b.text.len()==1u64 && b.text[0].text=="abcdefgh" && b.text[0].w==64.0
+}
+
+test "overflow-wrap break-word is inherited and only splits oversized words" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{width:80px;margin:0;overflow-wrap:break-word}</style><p>alpha <span>bravo</span> abcdefghijkl</p>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let result=layout_document(doc,cs,400.0,300.0)
+    let b=find_box(result.root,engine.dom.find_first(doc,doc.root,"p")) ?? result.root
+    assert b.text.len()==4u64
+    assert b.text[0].text=="alpha" && b.text[1].text=="bravo"
+    assert b.text[2].text=="abcdefghij" && b.text[3].text=="kl"
+    assert b.text[1].y>b.text[0].y && b.text[2].y>b.text[1].y
+}
+
+test "word-break break-all permits splitting while nowrap suppresses it" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{width:80px;margin:0;word-break:break-all}#nowrap{white-space:nowrap}</style><p>alpha bravo</p><p id=nowrap>alpha bravo</p>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let result=layout_document(doc,cs,400.0,300.0)
+    let b=find_box(result.root,engine.dom.find_first(doc,doc.root,"p")) ?? result.root
+    let n=find_box(result.root,engine.css.query_selector(doc,doc.root,"#nowrap")) ?? result.root
+    assert b.text.len()==3u64 && b.text[1].text=="brav" && b.text[2].text=="o"
+    assert n.text.len()==2u64 && n.text[1].text=="bravo" && n.text[1].y==n.text[0].y
+}
+
+test "CSS font size drives fallback advances and glyph height without integer scale jumps" {
+    let doc=engine.html.parse("<style>body{margin:0}p{font-size:20px;width:200px;margin:0}</style><p>abc</p>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let r=layout_document(doc,cs,400.0,300.0)
+    let b=find_box(r.root,engine.dom.find_first(doc,doc.root,"p")) ?? r.root
+    assert b.text.len()==1u64 && b.text[0].w==30.0 && b.text[0].h==20.0
+}
+
+test "proportional font advances control both width and wrap opportunity" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{font-family:Demo;width:40px;margin:0}</style><p>WWW iii</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,100.0)
+    let widths=Vec.filled(224u64,512u16)
+    widths[(87u32-32u32).to_u64()]=1024u16
+    widths[(105u32-32u32).to_u64()]=256u16
+    cs.font_metrics.push(engine.css.FontMetrics{key:engine.css.font_family_key("Demo"),advances:widths})
+    let b=find_box(layout_document(doc,cs,200.0,100.0).root,engine.dom.find_first(doc,doc.root,"p")) ?? layout_document(doc,cs,200.0,100.0).root
+    assert b.text.len()==2u64
+    assert b.text[0].text=="WWW" && b.text[0].w==48.0
+    assert b.text[1].text=="iii" && b.text[1].w==12.0 && b.text[1].y>b.text[0].y
+}
+
+test "inline-flex button preserves its anonymous text item and stays inline" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}.cta{display:inline-flex;padding:8px;background:blue;color:white;align-items:center;min-height:32px}</style><div><a class='cta'>Discuss my project</a> <span>next</span></div>")
+    let cs=engine.css.compute_document_styles(doc,400.0,100.0)
+    let r=layout_document(doc,cs,400.0,100.0)
+    let a=engine.dom.find_first(doc,doc.root,"a")
+    let .Some(button)=find_box(r.root,a) else {assert false;return}
+    assert button.w>100.0 && button.w<250.0
+    assert button.children.len()==1u64 && button.children[0u64].text.len()==3u64
+    assert button.children[0u64].text[0u64].text=="Discuss"
+    assert button.children[0u64].text[0u64].color==0xffffffffu32
+}
+
+test "grid full-row and bounded span reserve tracks before auto placement" {
+    let doc=engine.html.parse("<style>body{margin:0}.g{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:210px}.wide{grid-column:1/-1}.pair{grid-column:span 2}.g div{height:20px}</style><div class=g><div class=wide></div><div></div><div></div><div class=pair></div></div>")
+    let cs=engine.css.compute_document_styles(doc,400.0,200.0)
+    let r=layout_document(doc,cs,400.0,200.0)
+    let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".g"))??r.root
+    assert b.children.len()==4u64
+    assert b.children[0u64].w==210.0 && b.children[0u64].x==0.0
+    assert b.children[1u64].x==0.0 && b.children[1u64].y==30.0
+    assert b.children[2u64].x==110.0 && b.children[2u64].y==30.0
+    assert b.children[3u64].w==210.0 && b.children[3u64].y==60.0
 }

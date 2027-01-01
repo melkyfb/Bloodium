@@ -19,3 +19,22 @@ def ttf():
     for tag,data in sorted(tables.items()):out+=data+b'\0'*((-len(data))%4)
     return bytes(out)
 if __name__=='__main__':print(ttf().hex())
+
+def woff():
+    """WOFF1 wrapper of the synthetic TTF; compress only where it is smaller."""
+    import zlib
+    raw=ttf()
+    flavor,count,*_=struct.unpack_from('>IHHHH',raw)
+    directory=bytearray()
+    tables=bytearray()
+    offset=44+count*20
+    for i in range(count):
+        tag,checksum,start,length=struct.unpack_from('>4sIII',raw,12+16*i)
+        data=raw[start:start+length]
+        packed=zlib.compress(data,9)
+        if len(packed)>=len(data):packed=data
+        directory+=struct.pack('>4sIIII',tag,offset,len(packed),length,checksum)
+        padded=packed+b'\0'*((-len(packed))%4)
+        tables+=padded
+        offset+=len(padded)
+    return struct.pack('>4sIIHHIHHIIIII',b'wOFF',flavor,offset,count,0,len(raw),1,0,0,0,0,0,0)+directory+tables

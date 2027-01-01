@@ -6,11 +6,20 @@ HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reu
 
 **Priority:** complete the five [browser-first acceptance gates](docs/BROWSER_FIRST.md) before resuming work on Chrome extensions.
 
-## Native browser preview
+## Bloodium browser preview
 
-![Bloodium rendering melky.tech in its native X11 window](docs/screenshots/melky-tech-native-preview.png)
+![Bloodium rendering the public melky.tech homepage](docs/screenshots/melky-tech-rendering-preview.png)
 
-Actual experimental HTTPS screenshot on Pop!_OS/XWayland, captured during development immediately before the tab strip was added. HTML, linked CSS and WebP image were rendered by Bloodium itself. Typography, SVG, layout fidelity and full web standards compatibility are still in development; this is not a Chrome/Firefox comparison or a production browsing claim.
+![Bloodium rendering real SVG project illustrations and grid cards](docs/screenshots/melky-tech-project-cards.png)
+
+Actual experimental HTTPS renderer frames from Pop!_OS, not mockups or
+screenshots of another engine. Proportional portable sans typography, WOFF1
+TrueType, static inline SVG paths/graphics/text, anonymous inline-flex items
+and bounded grid spans are rendered by Bloodium itself. The earlier
+[native X11 window capture](docs/screenshots/melky-tech-native-preview.png)
+shows the shell before tab support. WOFF2 variable fonts, full CSS layout,
+gradients, viewport reflow, active scripts and full web standards compliance
+remain in development. See [rendering fidelity](docs/RENDERING_FIDELITY.md).
 
 ## Pre-alpha distributions
 

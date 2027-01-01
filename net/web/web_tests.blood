@@ -134,3 +134,16 @@ test "font acquisition only uses discovered same-origin TTF with correct MIME" {
         assert bloodium.ipc.fonts_valid(resources)
     }
 }
+
+test "WOFF1 acquisition is same-origin and WOFF2 is not advertised" {
+    let h=http.ClientHeaders.new()
+    h.append("content-type","font/woff")?
+    let cfg=http.ClientStubConfig.empty()
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/a.woff"},200u16,h,[1u8,2u8,3u8]))
+    let html="<style>@font-face{font-family:Demo;src:url(/a.woff2) format('woff2'),url(/a.woff) format('woff')} @font-face{font-family:Bad;src:url(https://other.example/b.woff)}</style>"
+    provide {http.Client.Stub(cfg),std.sys.Clock.Fixed} {
+        let resources=fetch_fonts("https://example.com/",html,[],0u64)
+        assert resources.len()==1u64 && resources[0].mime=="font/woff" && resources[0].href=="/a.woff"
+        assert bloodium.ipc.fonts_valid(resources)
+    }
+}

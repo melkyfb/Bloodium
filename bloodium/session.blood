@@ -29,6 +29,7 @@ pub fn open_session_resources(html:str,width:u64,height:u64,run_js:bool,external
     doc = engine.js.session_document(vm)
     let cs = engine.css.compute_document_styles_external(doc,width.to_f64(),height.to_f64(),external)
     apply_image_sizes(doc,mut cs,images)
+    apply_font_metrics(mut cs,fonts)
     let res = engine.layout.layout_document(doc, cs, width.to_f64(), height.to_f64())
     DocumentSession { vm: vm, scripts_enabled: run_js,external:external.clone(),images:images.clone(),fonts:fonts.clone(), width: width, height: height, scroll: 0u64, doc: doc, styles: cs, layout: res }
 }
@@ -108,6 +109,7 @@ pub fn session_click_mode(mut s: DocumentSession, x: u64, y: u64, remote:bool) -
         s.doc = engine.js.session_document(s.vm)
         s.styles = engine.css.compute_document_styles_external(s.doc,s.width.to_f64(),s.height.to_f64(),s.external)
         apply_image_sizes(s.doc,mut s.styles,s.images)
+        apply_font_metrics(mut s.styles,s.fonts)
         s.layout = engine.layout.layout_document(s.doc, s.styles, s.width.to_f64(), s.height.to_f64())
         s.scroll = std.num.min(s.scroll, session_max_scroll(s))
     }
@@ -149,6 +151,37 @@ fn apply_image_sizes(doc:engine.dom.Document,mut cs:engine.css.ComputedStyles,im
                         cs.entries[i].style=style
                         break
                     }
+                }
+            }
+        }
+    }
+}
+
+fn apply_font_metrics(mut cs:engine.css.ComputedStyles,fonts:Vec<gfx.raster.FontAtlas>) {
+    cs.font_metrics=[]
+    let regular=false
+    let bold=false
+    for f in fonts {
+        if f.advances.len()==224u64 {
+            cs.font_metrics.push(engine.css.FontMetrics{key:f.key,advances:f.advances.clone()})
+            if f.key==gfx.raster.BUNDLED_REGULAR_KEY {regular=true}
+            if f.key==gfx.raster.BUNDLED_BOLD_KEY {bold=true}
+        }
+    }
+    // Preserve trusted fixture defaults and any actual author-provided face.
+    // A named face missing from the public bundle uses the portable sans
+    // fallback unless CSS explicitly requested a monospace fallback.
+    if regular {
+        for i in 0u64..cs.entries.len() {
+            let style=cs.entries[i].style
+            if style.font_family!=0u64 && !style.font_mono_fallback {
+                let found=false
+                for metrics in cs.font_metrics {
+                    if metrics.key==style.font_family {found=true;break}
+                }
+                if !found {
+                    style.font_family=if bold && style.font_weight>=600u16 {gfx.raster.BUNDLED_BOLD_KEY} else {gfx.raster.BUNDLED_REGULAR_KEY}
+                    cs.entries[i].style=style
                 }
             }
         }
