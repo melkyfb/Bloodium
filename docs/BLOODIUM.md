@@ -42,3 +42,10 @@ The first [one-shot broker/renderer protocol](IPC_V1.md) has now been implemente
 - [WHATWG HTML](https://html.spec.whatwg.org/), [WPT](https://web-platform-tests.org/), [ECMAScript](https://tc39.es/ecma262/), [Test262](https://github.com/tc39/test262), [Wasm specification](https://webassembly.github.io/spec/)
 
 No Chromium source was copied. If later porting code rather than implementing from standards, record source file, pinned commit, applicable license, attribution, and review before incorporation; do not assume the top-level license covers every third-party dependency.
+
+
+## Extension platform direction
+
+Chrome Manifest V3 compatibility is now an explicit requirement. Keep extension
+principals, permission decisions and worker lifecycle outside the page
+interpreter. See the [MV3 compatibility roadmap](EXTENSIONS_MV3.md).

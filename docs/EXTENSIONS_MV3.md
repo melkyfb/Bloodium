@@ -1,0 +1,95 @@
+# Chrome Extensions compatibility (Manifest V3)
+
+## Decision and current evidence
+
+Chrome extension compatibility is an explicit Bloodium product requirement.
+Implement the extension platform in Blood, within the HematoBrowser monorepo;
+do not embed Chromium, use Chrome as a hidden runtime, or claim Chrome Web
+Store compatibility before verification. Browser design work is deferred.
+
+The first milestone is a strict Manifest V3 inspector and a **synthetic**,
+sandboxed one-shot content-script realm experiment. Neither tool installs,
+unpacks, launches an existing extension, reads a browser profile, grants real
+permissions, or changes the GUI. The runtime does not currently expose
+`chrome.*` APIs. The inspector's runtime_enabled field is always false.
+The grant-origin argument is only a simulated exact-origin approval for tests,
+not stored consent. Do not run third-party extension content with these tools.
+
+### Implementation
+
+- `extensions/manifest`: pure JSON parsing, version/name, mandatory and optional
+  API/host permission declarations, static content scripts, exclude patterns,
+  worker and popup path metadata. JSON ≤64 KiB, depth ≤16, ≤128 members/elements,
+  rejects duplicate decoded keys and unpaired surrogates. Unsupported fields
+  are reported and prevent even an injection preview.
+- `extensions/manifest/patterns.blood`: strict http/https scheme, exact/wildcard
+  host and subdomain match with label boundaries, literal path/query and *
+  wildcard, exclude_matches; host-permission path is ignored by host-only
+  matching, unlike content-script paths. <all_urls> is interpreted only as the
+  supported HTTP(S) preview subset. File, data, about, internal and opaque origins
+  are not admitted. Ports in manifest patterns are unsupported; real approval is
+  simulated against the exact canonical origin including non-default port.
+- Extension-relative source paths use a conservative ASCII subset with no
+  absolute path, traversal, ambiguous separators, URL scheme, percent escape,
+  query/fragment, trailing dot, or Windows reserved basename. This checks
+  declared paths only, not actual archives, symlinks, links or file integrity.
+- `app.extension_inspect`: inspect a manifest or simulate script selection for
+  an explicitly supplied URL/origin. Runs with renderer seccomp, resource
+  ceilings, no file/network capabilities after input. No execution.
+- `extensions/content_lab`: one-shot separate JS global scope/native object
+  table, receives only a DOM snapshot, applies successful mutations atomically.
+  Requires matching declared static script and simulated exact-origin grant,
+  explicitly supplied matching source paths, no API permissions, worker/popup,
+  CSS, unsupported fields or flags. Maximum 16 KiB source. On failure no DOM
+  changes are committed. The extension realm is discarded; persistent listeners
+  and asynchronous events are not implemented. Not equivalent to fully live
+  Chrome isolated worlds.
+- `app.extension_lab`: trusted synthetic JSON fixture, separate process with
+  mandatory seccomp before input, not connected to desktop browsing.
+  The actual test asserts isolated page/extension globals, DOM visibility,
+  denied grant and rollback when the script fails.
+
+## Roadmap and acceptance gates
+
+| Phase | Deliverable | Release gate |
+| --- | --- | --- |
+| E0 (implemented laboratory) | Manifest inspection, match patterns, safe path metadata, synthetic isolated realm | malformed/duplicate manifest, URL/permission negative tests, separate realm with atomic DOM mutation |
+| E1 | Trusted package/install manager: unpacked directory then signed CRX3, stable public-key ID, verified package/signature, version/updates, atomic install/revoke, per-profile storage | archive traversal/symlink/zip bomb/duplicate path/unsigned tampering rejected; no remote code execution |
+| E2 | Extension principal + user-mediated exact-origin/host/API grants, optional permission request/revoke, browser-owned document epochs; persistent isolated content worlds sharing DOM through checked handles | page cannot obtain extension globals/authority, one extension cannot access another, navigation/revocation invalidates old messages, no privileged context from page input |
+| E3 | MV3 background service worker life cycle, runtime messaging/events, extension origin and resource loader, isolated storage | wake/suspend/error/restart; typed sender/origin attribution, no external message unless authorized, quotas and API capability checks |
+| E4 | chrome.storage.local/session, runtime, tabs/activeTab, scripting, action/popup, options, alarms, contextMenus | per-extension/private profiles, UI/gesture-required operations, explicit allowlist, permission tests and compatibility fixtures |
+| E5 | declarativeNetRequest, webRequest subset, webNavigation, downloads, notifications, cookies, sessions/windows and identity at individually reviewed security gates | safe rule engine, approved per-site scopes, browser-mediated credentials and sensitive APIs, no arbitrary proxying |
+| E6 | Broader ECMAScript/WebAssembly, Web APIs, verified CRX3 update/store integration evaluation | representative real MV3 extensions tested under isolated profile, independent security review, check store terms/availability; no claim of universal compatibility |
+
+Prioritize a simple MV3 content script, then storage + messaging, then popup and
+declarativeNetRequest after the browser's actual network/security architecture.
+A password manager, identity or cookies extension must wait until credential
+isolation and extension principal tests pass. The existing browser gates for
+TLS/PKI, real navigation, standards and sandbox review remain prerequisites.
+No arbitrary user extension is installed by this commit.
+
+## Reproduce
+
+```sh
+blood build --offline --release app.extension_inspect.main -o build/hemato-extension-inspect
+blood build --offline --release app.extension_lab.main -o build/hemato-extension-lab
+build/hemato-extension-inspect --inspect < examples/extensions/hello/manifest.json
+build/hemato-extension-inspect --preview-url https://example.com/demo --grant-origin https://example.com < examples/extensions/hello/manifest.json
+build/hemato-extension-lab < examples/extensions/hello/realm-fixture.json
+INSPECTOR="$PWD/build/hemato-extension-inspect" python3 tests/extensions_integration.py
+EXTENSION_LAB="$PWD/build/hemato-extension-lab" python3 tests/extension_realm_integration.py
+```
+
+The fixture URL is only a string used to test the policy; no request is made to
+example.com or other sites.
+
+## Primary reference specifications
+
+- [Manifest file format](https://developer.chrome.com/docs/extensions/reference/manifest)
+- [Declare permissions](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions)
+- [Match patterns](https://developer.chrome.com/docs/extensions/develop/concepts/match-patterns)
+- [Manifest content scripts](https://developer.chrome.com/docs/extensions/reference/manifest/content-scripts)
+- [Content scripts and isolated worlds](https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts)
+- [MV3 API migration](https://developer.chrome.com/docs/extensions/develop/migrate/manifest)
+
+These references inform interoperable behavior, not copying Chromium source.

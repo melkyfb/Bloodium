@@ -1,0 +1,42 @@
+/// Synthetic one-shot content-script realm experiment, not an extension runtime.
+/// No APIs, storage, downloads, installer, worker, persistent listeners, archive
+/// or filesystem access. All code must be explicitly supplied by the test.
+namespace extensions.content_lab
+
+@derive(std.Json)
+pub struct Source {
+    pub path: str
+    pub code: str
+}
+
+const MAX_SOURCE_BYTES: u64 = 16384u64
+
+/// Only an explicitly approved, manifest-matched, no-API JS-only script set
+/// may run in this laboratory. Commit the DOM snapshot only on success.
+pub fn run_once(mut page: engine.js.Session, manifest: extensions.manifest.Manifest, url: str, grant_origin: str, sources: Vec<Source>) -> bool {
+    if engine.js.session_failed(page) || manifest.permissions.len() > 0u64 || manifest.optional_permissions.len() > 0u64 || manifest.background_worker.len() > 0u64 || manifest.popup.len() > 0u64 { return false }
+    let plan = extensions.manifest.report(manifest,url,grant_origin)
+    if plan.unsupported.len() > 0u64 || plan.styles.len() > 0u64 || plan.scripts.len() == 0u64 || sources.len() != plan.scripts.len() { return false }
+    let seen: Set<str> = Set.new()
+    let total = 0u64
+    let scripts: Vec<str> = []
+    for path in plan.scripts {
+        if !seen.insert(path.clone()) { return false }
+        let found = false
+        for source in sources {
+            if source.path == path {
+                if found || source.code.len() > MAX_SOURCE_BYTES-total { return false }
+                total += source.code.len()
+                scripts.push(source.code.clone())
+                found = true
+            }
+        }
+        if !found { return false }
+    }
+    // A distinct VM has a fresh global scope and native object table. DOM is
+    // copied, then committed to the page realm only after all scripts succeed.
+    let realm = engine.js.start_session(engine.js.session_document(page), scripts)
+    if engine.js.session_failed(realm) { return false }
+    engine.js.session_replace_document(mut page,engine.js.session_document(realm))
+    true
+}

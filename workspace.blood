@@ -11,6 +11,8 @@ Workspace {
         "net/http",
         "bloodium",
         "core/ipc",
+        "extensions/manifest",
+        "extensions/content_lab",
         "core/broker",
         "core/sandbox",
         "app/sandbox_probe",
@@ -19,6 +21,8 @@ Workspace {
         "app/broker",
         "app/headless",
         "app/network",
+        "app/extension_inspect",
+        "app/extension_lab",
         "app/browser",
     ]
 }

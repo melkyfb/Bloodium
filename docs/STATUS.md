@@ -65,3 +65,16 @@ same-origin redirects are permitted. The synthetic cross-origin server receives
 zero requests. The acquired HTML can be rendered by a separate seccomp-filtered
 child, with scripts disabled by default. No GUI web navigation, TLS, or
 kernel-enforced network sandbox claim. See [network lab](NETWORK_LAB.md).
+
+
+## Chrome extension platform (first laboratory milestone)
+
+76 Blood unit tests and 120 integration groups (110 previously recorded and
+10 new manifest/realm groups), 196 aggregated checks. MV3 manifest parsing,
+duplicate-key validation, resource path validation, requested host/API
+permissions, match/exclusion patterns and simulated exact-origin grant previews
+are implemented in Blood. A separate seccomp-filtered synthetic content-script
+realm demonstrates isolated globals and atomic DOM snapshot commit/rollback.
+No real extension is installed; no Chrome API, background worker runtime,
+persistent content realm or Chrome Web Store support yet. See [MV3 compatibility
+roadmap](EXTENSIONS_MV3.md). Browser design unchanged.

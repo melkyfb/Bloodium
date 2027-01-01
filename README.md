@@ -71,3 +71,13 @@ build/hemato-broker --trusted-loopback "$PWD/build/hemato-network" http://127.0.
 ```
 
 See [network laboratory architecture and limits](docs/NETWORK_LAB.md).
+
+
+## Chrome extension compatibility foundation
+
+Manifest V3 compatibility is an explicit target. The current Blood-only
+laboratory inspects manifests and requested permissions, evaluates conservative
+URL patterns and simulated explicit origin grants, and demonstrates a
+sandboxed isolated one-shot content script changing a DOM snapshot. It does
+not install extensions or implement Chrome API/runtime/store compatibility.
+See [MV3 architecture, tests, and roadmap](docs/EXTENSIONS_MV3.md).

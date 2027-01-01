@@ -2219,6 +2219,27 @@ pub fn start_session(doc: engine.dom.Document, scripts: Vec<str>) -> Session {
 
 pub fn session_document(s: Session) -> engine.dom.Document { s.rt.doc.clone() }
 
+/// Trusted embedder helpers, not exposed to page JavaScript. A fresh realm can
+/// receive a DOM snapshot and commit a successful updated document without
+/// exposing its globals or native object table to the page realm.
+pub fn session_replace_document(mut s: Session, doc: engine.dom.Document) {
+    s.rt.doc = doc.clone()
+}
+
+pub fn session_console(s: Session) -> str { s.rt.console.clone() }
+
+pub fn session_run_more(mut s: Session, scripts: Vec<str>) {
+    for src in scripts {
+        if s.rt.failed { break }
+        let parsed = parse_program(src.clone())
+        if parsed.failed {
+            fail_rt(mut s.rt, "SyntaxError: ${parsed.error}")
+            break
+        }
+        execute_program(mut s.rt, parsed)
+    }
+}
+
 pub fn session_failed(s: Session) -> bool { s.rt.failed }
 
 /// Returns whether the default click action was canceled by the listener.

@@ -1,0 +1,29 @@
+namespace extensions.content_lab
+
+test "granted local content script shares DOM but not page JavaScript globals" {
+    let manifest = extensions.manifest.parse_manifest(r###"{"manifest_version":3,"name":"Realm lab","version":"1","content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###)?
+    let page = engine.js.start_session(engine.html.parse("<div id='out'>original</div>"), ["var pageSecret='private';"])
+    let sources: Vec<Source> = [Source { path: "content.js", code: "var extensionSecret='extension';document.getElementById('out').textContent=typeof pageSecret;" }]
+    assert run_once(mut page,manifest,"https://example.com/page","https://example.com",sources)
+    engine.js.session_run_more(mut page,["console.log(typeof extensionSecret,pageSecret,document.getElementById('out').textContent);"])
+    assert !engine.js.session_failed(page)
+    assert engine.js.session_console(page) == "undefined private undefined\n"
+}
+
+test "content script grant and atomic failure preserve page document" {
+    let manifest = extensions.manifest.parse_manifest(r###"{"manifest_version":3,"name":"Realm lab","version":"1","content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###)?
+    let page = engine.js.start_session(engine.html.parse("<div id='out'>original</div>"), [])
+    let sources: Vec<Source> = [Source { path: "content.js", code: "document.getElementById('out').textContent='changed';nonexistent();" }]
+    assert !run_once(mut page,manifest,"https://example.com/page","",sources)
+    assert !run_once(mut page,manifest,"https://example.com/page","https://example.com",sources)
+    let doc = engine.js.session_document(page)
+    assert engine.dom.text_content(doc,engine.dom.find_first(doc,doc.root,"div")) == "original"
+    assert !engine.js.session_failed(page)
+}
+
+test "unimplemented Chrome API and background worker never run in the lab" {
+    let manifest = extensions.manifest.parse_manifest(r###"{"manifest_version":3,"name":"API lab","version":"1","permissions":["storage"],"content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###)?
+    let page = engine.js.start_session(engine.html.parse("<p>safe</p>"), [])
+    let sources: Vec<Source> = [Source { path: "content.js", code: "document.body.textContent='unsafe';" }]
+    assert !run_once(mut page,manifest,"https://example.com/","https://example.com",sources)
+}
