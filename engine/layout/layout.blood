@@ -452,11 +452,98 @@ fn glyph_height(style: engine.css.Style) -> f64 {
     std.num.clamp(style.font_size,4.0,256.0)
 }
 
+// A bounded balance profile for short, plain inline text. Preserve the
+// greedy line count, then minimize squared deviations from the target width
+// using a small dynamic program over legal word boundaries. Alignment still
+// uses the actual content box.
+fn count_balanced_lines(words:Vec<(f64,f64)>,limit:f64)->u64 {
+    let n=1u64
+    let used=0.0
+    let occupied=false
+    for (word,gap) in words {
+        if occupied && used+gap+word>limit+0.0000001 {n+=1u64;used=word}
+        else {used+=if occupied {word+gap} else {word}}
+        occupied=true
+    }
+    n
+}
+fn balanced_breaks(cs:engine.css.ComputedStyles,tokens:Vec<InlineToken>,avail:f64)->Vec<u64> {
+    if avail<=0.0 || tokens.len()>128u64 {return []}
+    let words:Vec<(f64,f64)>=[]
+    let token_ids:Vec<u64>=[]
+    let gap=0.0
+    let pending=false
+    let bytes=0u64
+    let gap_sum=0.0
+    let prefix:Vec<f64>=[0.0]
+    for i in 0u64..tokens.len() {
+        let tok=tokens[i]
+        if !(tok.style.white_space is engine.css.WhiteSpace.Normal) || tok.style.word_break_all {return []}
+        if tok.kind is TokenKind.Space {
+            gap=engine.css.glyph_width(cs,tok.style,32u32)
+            pending=true
+        } else if tok.kind is TokenKind.Word {
+            // A styled mid-word boundary is not a legal wrap opportunity.
+            if words.len()>0u64 && !pending {return []}
+            bytes+=tok.text.len()
+            if bytes>4096u64 {return []}
+            let w=engine.css.text_advance(cs,tok.style,tok.text)
+            if w<=0.0 || w>avail+0.0000001 {return []}
+            let g=if words.len()>0u64 {gap} else {0.0}
+            gap_sum+=g
+            words.push((w,g))
+            token_ids.push(i)
+            let next=prefix[prefix.len()-1u64]+w+g
+            prefix.push(next)
+            pending=false
+            gap=0.0
+        } else {return []}
+    }
+    let n=words.len()
+    if n<2u64 {return []}
+    let lines=count_balanced_lines(words,avail)
+    if lines<=1u64 || lines>6u64 {return []}
+    let target=(prefix[n]-gap_sum*(lines-1u64).to_f64()/(n-1u64).to_f64())/lines.to_f64()
+    let stride=n+1u64
+    let infinity:f64=1.0e30
+    let costs:Vec<f64>=Vec.filled((lines+1u64)*stride,infinity)
+    let prev:Vec<u64>=Vec.filled((lines+1u64)*stride,n+1u64)
+    costs[0u64]=0.0
+    for k in 1u64..lines+1u64 {
+        for j in k..n+1u64 {
+            for i in k-1u64..j {
+                let before=costs[(k-1u64)*stride+i]
+                if before>=infinity {continue}
+                let width=prefix[j]-prefix[i]-words[i].1
+                if width>avail+0.0000001 {continue}
+                let delta=width-target
+                let orphan=if j==n && k==lines && j-i==1u64 && width<target*0.75 {target*target*0.08} else {0.0}
+                let cost=before+delta*delta+orphan
+                let at=k*stride+j
+                if cost<costs[at] {costs[at]=cost;prev[at]=i}
+            }
+        }
+    }
+    if costs[lines*stride+n]>=infinity {return []}
+    let out:Vec<u64>=[]
+    let j=n
+    let k=lines
+    while k>1u64 {
+        let i=prev[k*stride+j]
+        if i>=j {return []}
+        out.push(token_ids[i])
+        j=i
+        k-=1u64
+    }
+    out
+}
+
 /// Lays out inline tokens starting at `content_x`; returns the y coordinate after the last
 /// line. Text runs are appended to `box.text`; inline-block boxes to `box.children`.
 fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens: Vec<InlineToken>, content_x: f64, start_y: f64, avail_w: f64) -> f64 {
     // Ignore only floating-point noise, not a perceptible fraction of a pixel.
     let fit_epsilon=0.0000001
+    let breaks:Vec<u64>=if box.style.balance_text {balanced_breaks(cs,tokens,avail_w)} else {[]}
     let lines: Vec<Line> = []
     let items: Vec<LineItem> = []
     let boxes: Vec<LayoutBox> = []
@@ -467,7 +554,8 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
     let line_max_h: f64 = 0.0
     let line_text_style = box.style
 
-    for tok in tokens {
+    for token_idx in 0u64..tokens.len() {
+        let tok=tokens[token_idx]
         let st = tok.style
         let wrap_allowed = st.white_space is engine.css.WhiteSpace.Normal
         if tok.kind is TokenKind.Newline {
@@ -522,6 +610,15 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
             line_max_h = std.num.max<f64>(line_max_h, bh)
             line_text_style = st
             continue
+        }
+        if wrap_allowed && cur_x>0.0 && breaks.contains(token_idx) {
+            let h=if line_max_h>0.0 {line_max_h} else {line_height(line_text_style)}
+            lines.push(Line{items:items.clone(),width:cur_x,height:h})
+            items.clear()
+            cur_x=0.0
+            has_pending_space=false
+            line_has_content=false
+            line_max_h=0.0
         }
         // Prefer a whitespace/atomic-element wrap opportunity. Track
         // bytes and width once, avoiding quadratic rescanning of long words.
@@ -1522,4 +1619,45 @@ test "letter spacing controls line fitting and inline text placement" {
     assert tight.text.len()==2u64 && tight.text[0u64].w==24.0 && tight.text[1u64].x==32.0
     assert tight.text[0u64].y==tight.text[1u64].y
     assert wide.text[0u64].w==36.0 && wide.text[1u64].y>wide.text[0u64].y
+}
+
+test "balanced text retains line count while avoiding an orphaned final word" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:20px}p{width:100px;margin:0}#balanced{text-wrap:balance}#center{text-wrap:balance;text-align:center}</style><p id=normal>aaaa bbbb cc</p><p id=balanced>aaaa bbbb cc</p><p id=center>aaaa bbbb cc</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let r=layout_document(doc,cs,200.0,200.0)
+    let normal=find_box(r.root,engine.css.query_selector(doc,doc.root,"#normal"))??r.root
+    let balanced=find_box(r.root,engine.css.query_selector(doc,doc.root,"#balanced"))??r.root
+    let center=find_box(r.root,engine.css.query_selector(doc,doc.root,"#center"))??r.root
+    assert normal.text[0u64].y==normal.text[1u64].y && normal.text[2u64].y>normal.text[1u64].y
+    assert balanced.text[0u64].y<balanced.text[1u64].y && balanced.text[1u64].y==balanced.text[2u64].y
+    assert balanced.h==normal.h && balanced.w==normal.w
+    // Align against the real content box, not the narrower wrapping budget.
+    assert center.text[0u64].x==30.0 && center.text[1u64].x==15.0
+}
+
+test "balance leaves explicit line breaks, nowrap and long paragraphs unchanged" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:20px}p{width:100px;margin:0}#hard,#nowrap,#long{text-wrap:balance}#nowrap{white-space:nowrap}</style><p id=hard>aaaa bbbb<br>cc</p><p id=nowrap>aaaa bbbb cc</p><p id=long>aaaa bbbb cc aaaa bbbb cc aaaa bbbb cc aaaa bbbb cc aaaa bbbb cc aaaa bbbb cc aaaa bbbb cc aaaa bbbb cc</p><p id=regular>aaaa bbbb cc aaaa bbbb cc aaaa bbbb cc aaaa bbbb cc aaaa bbbb cc aaaa bbbb cc aaaa bbbb cc aaaa bbbb cc</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,1000.0)
+    let r=layout_document(doc,cs,200.0,1000.0)
+    let hard=find_box(r.root,engine.css.query_selector(doc,doc.root,"#hard"))??r.root
+    let nowrap=find_box(r.root,engine.css.query_selector(doc,doc.root,"#nowrap"))??r.root
+    let long=find_box(r.root,engine.css.query_selector(doc,doc.root,"#long"))??r.root
+    let regular=find_box(r.root,engine.css.query_selector(doc,doc.root,"#regular"))??r.root
+    assert hard.text[0u64].y==hard.text[1u64].y && hard.text[2u64].y>hard.text[1u64].y
+    assert nowrap.text[0u64].y==nowrap.text[2u64].y
+    assert long.h==regular.h && long.text.len()==regular.text.len()
+    for i in 0u64..long.text.len() {
+        assert long.text[i].x==regular.text[i].x
+        assert long.text[i].y-long.y==regular.text[i].y-regular.y
+    }
+}
+
+test "balance optimizes all line widths rather than only the widest line" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:20px}p{width:100px;margin:0;text-wrap:balance}</style><p>aa bbbb cccc dd eee</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let r=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(r.root,engine.dom.find_first(doc,doc.root,"p"))??r.root
+    assert b.text.len()==5u64
+    assert b.text[0u64].y==b.text[1u64].y && b.text[1u64].y<b.text[2u64].y
+    assert b.text[2u64].y<b.text[3u64].y && b.text[3u64].y==b.text[4u64].y
 }

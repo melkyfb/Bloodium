@@ -92,3 +92,7 @@ The post-alpha.6 typography milestone adds bounded inherited CSS
 letter-spacing resolved with the final font size, sharing the measured
 advance with raster placement. Full shaping and line balancing remain
 future work.
+
+Balanced text wrapping preserves greedy line count and containing-block
+alignment while optimizing legal whitespace breaks within fixed word and
+line budgets; other inline formatting contexts retain ordinary wrapping.

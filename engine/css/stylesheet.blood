@@ -619,6 +619,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             },
             "text-align"=>{s.text_align=src.text_align},
             "white-space"=>{s.white_space=src.white_space},
+            "text-wrap"|"text-wrap-style"=>{s.balance_text=src.balance_text},
             "visibility"=>{s.visibility=src.visibility},
             _=>(),
         }
@@ -743,6 +744,11 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             if low=="break-all" {s.word_break_all=true}
             else if low=="normal" || low=="keep-all" {s.word_break_all=false}
         }
+        "text-wrap"|"text-wrap-style" => {
+            let low=std.text.ascii_lower_str(v)
+            if low=="balance" {s.balance_text=true}
+            else if low=="auto" || low=="wrap" || low=="pretty" || low=="stable" {s.balance_text=false}
+        },
         "white-space" => {
             let low = std.text.ascii_lower_str(v.clone())
             if low == "pre" || low == "pre-wrap" || low == "break-spaces" { s.white_space = WhiteSpace.Pre }

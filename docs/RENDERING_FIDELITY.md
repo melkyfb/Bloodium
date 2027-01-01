@@ -394,3 +394,24 @@ test and extreme negative spacing limits. Session, viewport and link
 integration and all four real-font reference comparisons passed. Actual
 desktop and narrow frames using the previously verified HTTPS resource
 bundle were captured after applying the site's negative heading spacing.
+
+### Post-alpha.6: bounded balanced text wrapping
+
+The text layout supports a laboratory subset of `text-wrap: balance` and
+`text-wrap-style: balance` for short normal-whitespace text. It retains
+the number of lines from greedy wrapping, then searches legal whitespace
+breaks with a dynamic program minimizing squared line-width deviations
+and a small penalty for a short isolated final word. The wrapping plan
+does not change the containing box, alignment, glyph advances or text
+content. Work is bounded to 128 tokens, 4,096 text bytes and six lines.
+Atomic inline boxes, hard line breaks, nowrap/pre, adjacent styled
+mid-word segments, oversized words, break-all and longer paragraphs
+retain ordinary wrapping; pretty/stable are not implemented.
+
+225 Blood tests passed, including exact line count, alignment, guarded
+fallbacks and a case where minimizing the widest line alone leaves an
+orphaned final word. Session, viewport and link integrations and all four
+real-font differential comparisons passed. Actual cached-HTTPS bundle
+frames of melky.tech/en at 1600x900 and 480x800 now end the heading with
+"and rework?" instead of an isolated last word. This is not full CSS Text
+conformance or shaping.

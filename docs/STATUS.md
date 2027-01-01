@@ -306,3 +306,7 @@ link and public web checks passed. See [rendering fidelity](RENDERING_FIDELITY.m
 Post-alpha.6: bounded CSS letter-spacing flows from computed style into
 intrinsic/line layout and glyph placement without scaling ink. 222 Blood
 tests and local session, viewport, link and font reference checks passed.
+
+Post-alpha.6: short plain text can use bounded balanced wrapping with a
+dynamic-programming line plan. 225 Blood tests and local session, viewport,
+link and variable-font differential checks passed.
