@@ -17,6 +17,26 @@ struct VisualInfo {
     bits_per_rgb: i32
 }
 
+@repr(C)
+@derive(Copy)
+struct ImagePrefix {
+    width:i32
+    height:i32
+    xoffset:i32
+    format:i32
+    data:u64
+    byte_order:i32
+    bitmap_unit:i32
+    bitmap_bit_order:i32
+    bitmap_pad:i32
+    depth:i32
+    bytes_per_line:i32
+    bits_per_pixel:i32
+    red_mask:u64
+    green_mask:u64
+    blue_mask:u64
+}
+
 @target(os: "linux")
 extern service X11 {
     fn open(name: u64) -> u64 = "XOpenDisplay"
@@ -38,6 +58,8 @@ extern service X11 {
     fn free(data: u64) = "free"
     fn image(d: u64, visual: u64, depth: u32, format: i32, offset: i32, data: u64, w: u32, h: u32, pad: i32, stride: i32) -> u64 = "XCreateImage"
     fn destroy_image(image: u64) -> i32 = "XDestroyImage"
+    fn read_image_header(mut header:ImagePrefix, src:u64, n:u64)->u64 = "memcpy"
+    fn copy_pixels(dst:u64,@ptr bytes:[u8],n:u64)->u64 = "memmove"
     fn pixel(image: u64, x: i32, y: i32, value: u64) -> i32 = "XPutPixel"
     fn show(d: u64, w: u64, gc: u64, img: u64, sx: i32, sy: i32, dx: i32, dy: i32, width: u32, height: u32) -> i32 = "XPutImage"
     fn map(d: u64, w: u64) -> i32 = "XMapWindow"
@@ -46,6 +68,7 @@ extern service X11 {
     fn flush(d: u64) -> i32 = "XFlush"
     fn foreground(d: u64, gc: u64, rgb: u64) -> i32 = "XSetForeground"
     fn fill(d: u64, win: u64, gc: u64, x: i32, y: i32, w: u32, h: u32) -> i32 = "XFillRectangle"
+    fn line(d: u64, win: u64, gc: u64, x1: i32, y1: i32, x2: i32, y2: i32) -> i32 = "XDrawLine"
     fn text(d: u64, win: u64, gc: u64, x: i32, y: i32, @ptr bytes: [u8], count: i32) -> i32 = "XDrawString"
     fn lookup(@ptr mut event: [u64], @ptr mut buffer: [u8], capacity: i32, mut keysym: u64, compose: u64) -> i32 = "XLookupString"
 }
@@ -54,8 +77,38 @@ const WIDTH: u32 = 800u32
 const HEIGHT: u32 = 600u32
 
 const CHROME_HEIGHT: u32 = 44u32
+const PUBLIC_CHROME_HEIGHT: u32 = 108u32
+const MAX_TABS:u64=4u64
 
-fn fill_image(img: u64, pixels: [u8]) needs { X11 } {
+/// XImage is an external ABI. Use the bulk path only for an exact match
+/// of the allocated data and supported little-endian 32-bpp pixel layout.
+fn can_bulk_copy(img:u64,data:u64)->bool needs {X11} {
+    let h=ImagePrefix{width:0i32,height:0i32,xoffset:0i32,format:0i32,data:0u64,byte_order:0i32,bitmap_unit:0i32,bitmap_bit_order:0i32,bitmap_pad:0i32,depth:0i32,bytes_per_line:0i32,bits_per_pixel:0i32,red_mask:0u64,green_mask:0u64,blue_mask:0u64}
+    let _=X11.read_image_header(mut h,img,80u64)
+    h.width==WIDTH.to_i32() && h.height==HEIGHT.to_i32() && h.xoffset==0i32 && h.format==2i32 &&
+    h.data==data && h.byte_order==0i32 && h.depth==24i32 && h.bits_per_pixel==32i32 && h.bytes_per_line==(WIDTH*4u32).to_i32() &&
+    h.red_mask==0xff0000u64 && h.green_mask==0xff00u64 && h.blue_mask==0xffu64
+}
+
+fn rgba_to_bgrx(pixels:[u8])->Vec<u8> {
+    if pixels.len%4u64!=0u64 {return []}
+    let result=Vec.filled(pixels.len,0u8)
+    for i in 0u64..pixels.len/4u64 {
+        let n=i*4u64
+        result[n]=pixels[n+2u64]
+        result[n+1u64]=pixels[n+1u64]
+        result[n+2u64]=pixels[n]
+    }
+    result
+}
+
+fn fill_image(img: u64,data:u64,bulk:bool,pixels: [u8]) needs { X11 } {
+    if pixels.len!=WIDTH.to_u64()*HEIGHT.to_u64()*4u64 {return}
+    if bulk {
+        let native=rgba_to_bgrx(pixels)
+        let _=X11.copy_pixels(data,native.view_of(),native.len())
+        return
+    }
     for y in 0u64..HEIGHT.to_u64() {
         for x in 0u64..WIDTH.to_u64() {
             let n = (y * WIDTH.to_u64() + x) * 4u64
@@ -94,9 +147,94 @@ fn chrome(d: u64, win: u64, gc: u64, entry: str, editing: bool, status: str, nav
     label(d, win, gc, 746i32, 26i32, "Demo", 0xffffffu64)
 }
 
-fn redraw(d: u64, win: u64, gc: u64, img: u64, interactive: bool, nav: Navigation, entry: str, editing: bool, status: str) needs { X11 } {
-    let _ = X11.show(d, win, gc, img, 0i32, 0i32, 0i32, if interactive { CHROME_HEIGHT.to_i32() } else { 0i32 }, WIDTH, HEIGHT)
-    if interactive { chrome(d, win, gc, entry, editing, status, nav) }
+/// Inactive tabs retain only bounded validated pixels and navigation history.
+/// The browser owns a single live renderer; changing tabs destroys the old
+/// renderer and reloads the newly active document under a new generation.
+struct BrowserTab {
+    nav:Navigation
+    pixels:Vec<u8>
+    scroll:u16
+    max_scroll:u16
+}
+
+enum TabAction { New, Close, Select{index:u64}, Next, Prev }
+
+fn snapshot_tab(nav:Navigation,pixels:[u8],scroll:u16,max_scroll:u16)->BrowserTab {
+    BrowserTab{nav:Navigation{history:nav.history.clone(),cursor:nav.cursor},pixels:pixels.to_vec(),scroll:scroll,max_scroll:max_scroll}
+}
+
+fn tab_width(width:u32)->u64 {
+    std.num.min(164u64,(std.num.max(width,360u32).to_u64()-44u64)/MAX_TABS)
+}
+
+fn tab_label(page:Page,capacity:u64)->str {
+    let value=if page is .Web{url} {url[8u64..url.len()].clone()} else if page is .Home {"New tab"} else {"Demo"}
+    if value.len()>capacity {value[0u64..value.floor_char_boundary(capacity)].clone()} else {value}
+}
+
+/// Public chrome uses a separate status strip. The verified viewport remains
+/// 800x600 until the renderer protocol supports negotiated dimensions.
+fn public_chrome(d:u64,win:u64,gc:u64,width:u32,entry:str,editing:bool,status:str,nav:Navigation,tabs:Vec<BrowserTab>,active:u64) needs {X11} {
+    let logical=std.num.max(width,360u32)
+    let address_end=logical-140u32
+    rect(d,win,gc,0i32,0i32,width,PUBLIC_CHROME_HEIGHT,0x131a24u64)
+    rect(d,win,gc,6i32,6i32,50u32,32u32,0x202b38u64)
+    rect(d,win,gc,62i32,6i32,50u32,32u32,0x202b38u64)
+    rect(d,win,gc,118i32,6i32,64u32,32u32,0x202b38u64)
+    rect(d,win,gc,190i32,6i32,address_end-190u32,32u32,if editing {0x355a77u64} else {0x33404fu64})
+    rect(d,win,gc,192i32,8i32,address_end-194u32,28u32,0x0d1219u64)
+    let back=if nav.cursor>0u64 {0xe6edf6u64} else {0x718198u64}
+    let forward=if nav.cursor+1u64<nav.history.len() {0xe6edf6u64} else {0x718198u64}
+    let _=X11.foreground(d,gc,back)
+    let _=X11.line(d,win,gc,23i32,22i32,38i32,22i32)
+    let _=X11.line(d,win,gc,23i32,22i32,30i32,15i32)
+    let _=X11.line(d,win,gc,23i32,22i32,30i32,29i32)
+    let _=X11.foreground(d,gc,forward)
+    let _=X11.line(d,win,gc,79i32,22i32,94i32,22i32)
+    let _=X11.line(d,win,gc,94i32,22i32,87i32,15i32)
+    let _=X11.line(d,win,gc,94i32,22i32,87i32,29i32)
+    label(d,win,gc,131i32,26i32,"Reload",0xe6edf6u64)
+    let capacity=std.num.max(1u64,(address_end.to_u64()-204u64)/6u64)
+    let visible=if entry.len()>capacity {
+        if editing {entry[entry.len()-capacity..entry.len()].clone()} else {entry[0u64..capacity].clone()}
+    } else {entry.clone()}
+    label(d,win,gc,202i32,26i32,visible,0xe6edf6u64)
+    if editing {rect(d,win,gc,(202u64+visible.len()*6u64).to_i32(),13i32,1u32,16u32,0x65c4efu64)}
+    rect(d,win,gc,(logical-132u32).to_i32(),6i32,60u32,32u32,0x202b38u64)
+    rect(d,win,gc,(logical-66u32).to_i32(),6i32,60u32,32u32,0x202b38u64)
+    label(d,win,gc,(logical-120u32).to_i32(),26i32,"Home",0xe6edf6u64)
+    label(d,win,gc,(logical-54u32).to_i32(),26i32,"Demo",0xe6edf6u64)
+    rect(d,win,gc,0i32,44i32,width,1u32,0x293646u64)
+    let tw=tab_width(width)
+    for i in 0u64..tabs.len() {
+        let tx=8u64+i*tw
+        rect(d,win,gc,tx.to_i32(),48i32,(tw-4u64).to_u32(),24u32,if i==active {0x33495du64} else {0x202b38u64})
+        let page=if i==active {current_page(nav)} else {current_page(tabs[i].nav)}
+        label(d,win,gc,(tx+8u64).to_i32(),64i32,tab_label(page,std.num.max(1u64,(tw-24u64)/6u64)),0xe6edf6u64)
+        if i==active {rect(d,win,gc,tx.to_i32(),70i32,(tw-4u64).to_u32(),2u32,0x65c4efu64)}
+    }
+    let plus=8u64+tabs.len()*tw
+    if tabs.len()<MAX_TABS {
+        rect(d,win,gc,plus.to_i32(),48i32,26u32,24u32,0x202b38u64)
+        label(d,win,gc,(plus+10u64).to_i32(),64i32,"+",0xe6edf6u64)
+    }
+    rect(d,win,gc,0i32,76i32,width,1u32,0x293646u64)
+    rect(d,win,gc,12i32,86i32,3u32,14u32,0x65c4efu64)
+    label(d,win,gc,22i32,96i32,"BLOODIUM",0xe6edf6u64)
+    let notice=if status.len()>0u64 {status.clone()} else if current_page(nav) is .Web{..} {"Experimental HTTPS - scripts off"} else {"Local page - Ctrl+L to navigate"}
+    let status_color=if status.starts_with("Loading") {0x65c4efu64} else if status.contains("failed") || status.contains("blocked") || status.contains("Invalid") {0xffa0a0u64} else {0x9daec0u64}
+    label(d,win,gc,106i32,96i32,notice,status_color)
+    rect(d,win,gc,0i32,107i32,width,1u32,0x354353u64)
+}
+
+fn redraw(d: u64, win: u64, gc: u64, img: u64, interactive: bool, public:bool, width:u32,height:u32, nav: Navigation, entry: str, editing: bool, status: str,tabs:Vec<BrowserTab>,active:u64) needs { X11 } {
+    let top=if public {PUBLIC_CHROME_HEIGHT} else if interactive {CHROME_HEIGHT} else {0u32}
+    if public {rect(d,win,gc,0i32,0i32,width,height,0x0d1219u64)}
+    if height>top {
+        let _ = X11.show(d, win, gc, img, 0i32, 0i32, 0i32, top.to_i32(), std.num.min(WIDTH,width), std.num.min(HEIGHT,height-top))
+    }
+    if public {public_chrome(d,win,gc,width,entry,editing,status,nav,tabs,active)}
+    else if interactive { chrome(d, win, gc, entry, editing, status, nav) }
     let _ = X11.flush(d)
 }
 
@@ -143,7 +281,11 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     let vi = VisualInfo { visual: 0u64, visualid: 0u64, screen: 0i32, depth: 0i32, class_value: 0i32, red: 0u64, green: 0u64, blue: 0u64, cmap_size: 0i32, bits_per_rgb: 0i32 }
     if X11.match_visual(d, screen, 24i32, 4i32, mut vi) == 0i32 || vi.visual != visual || vi.red != 0xff0000u64 || vi.green != 0xff00u64 || vi.blue != 0xffu64 { return false }
     let interactive = renderer.len() > 0u64
-    let win = X11.create(d, X11.root(d, screen), 0i32, 0i32, WIDTH, if interactive { HEIGHT + CHROME_HEIGHT } else { HEIGHT }, 0u32, 0u64, 0xffffffu64)
+    let public=network.len()>0u64
+    let top=if public {PUBLIC_CHROME_HEIGHT} else {CHROME_HEIGHT}
+    let width=WIDTH
+    let height=if interactive {HEIGHT+top} else {HEIGHT}
+    let win = X11.create(d, X11.root(d, screen), 0i32, 0i32, width, height, 0u32, 0u64, 0xffffffu64)
     if win == 0u64 { return false }
     let _ = if network.len()>0u64 {X11.title(d,win,c"HematoBrowser - Bloodium HTTPS laboratory")} else if interactive { X11.title(d, win, c"HematoBrowser - Bloodium local navigation") } else { X11.title(d, win, c"HematoBrowser - Bloodium local preview") }
     let wm_protocols = X11.atom(d, c"WM_PROTOCOLS", 0i32)
@@ -159,7 +301,8 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     let img = X11.image(d, visual, 24u32, 2i32, 0i32, data, WIDTH, HEIGHT, 32i32, (WIDTH * 4u32).to_i32())
     if img == 0u64 { X11.free(data); return false }
     defer { let _ = X11.destroy_image(img) }
-    fill_image(img, pixels)
+    let bulk=can_bulk_copy(img,data)
+    fill_image(img,data,bulk,pixels)
     let _ = X11.map(d, win)
     let _ = X11.flush(d)
     // XEvent is 24 longs on the supported LP64 X11 ABI. ClientMessage
@@ -172,6 +315,10 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     let request_id = 1u32
     let scroll = 0u16
     let max_scroll = initial_max
+    let home_pixels=pixels.to_vec()
+    let current_pixels=home_pixels.clone()
+    let tabs:Vec<BrowserTab>=[snapshot_tab(nav,current_pixels.view_of(),scroll,max_scroll)]
+    let active=0u64
     let pending:Option<PendingNavigation>=.None
     let burst=0u32
     loop {
@@ -199,30 +346,41 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         bloodium.broker.cancel_public_web(move fetch)
                     } else if bloodium.broker.finish_public_web(move fetch) is .Some(reply) {
                         let final=Page.Web{url:reply.url.clone()}
-                        let started=bloodium.broker.start_session(renderer,generation,reply.html,false)
+                        let started=bloodium.broker.start_public_session(renderer,generation,reply.html,reply.styles,reply.images,reply.fonts)
                         if move started is .Some(start) {
                             let bloodium.broker.SessionStart{session,frame}=move start
                             close_live(mut live)
                             if std.mem.replace(mut live,.Some(move session)) is .Some(old) {bloodium.broker.close_session(move old)}
-                            fill_image(img,frame.pixels)
+                            if public {current_pixels=frame.pixels.clone()}
+                            fill_image(img,data,bulk,frame.pixels)
                             scroll=frame.scroll
                             max_scroll=frame.max_scroll
                             commit_navigation_result(mut nav,action,final)
-                            status="HTTPS lab"
+                            status="Experimental HTTPS - scripts off"
                         } else {status="Renderer failed"}
                     } else {status="HTTPS failed"}
                 }
             }
             entry=address(current_page(nav))
             editing=false
-            redraw(d,win,gc,img,interactive,nav,entry,editing,status)
+            redraw(d,win,gc,img,interactive,public,width,height,nav,entry,editing,status,tabs,active)
             continue
         }
         let _ = X11.event(d, mut event.items.slice_mut(0u64, 24u64))
         if pending.is_some() {burst+=1u32} else {burst=0u32}
         let kind = event[0] & 0xffffffffu64
+        if kind==22u64 && public && event[5]==win {
+            // LP64 XConfigureEvent packs width and height into long 7.
+            let next_w=(event[7]&0xffffffffu64).to_u32()
+            let next_h=(event[7]>>32u64).to_u32()
+            if next_w>0u32 && next_h>0u32 && next_w<=16384u32 && next_h<=16384u32 {
+                width=next_w
+                height=next_h
+                redraw(d,win,gc,img,interactive,public,width,height,nav,entry,editing,status,tabs,active)
+            }
+        }
         if kind == 12u64 {
-            redraw(d, win, gc, img, interactive, nav, entry, editing, status)
+            redraw(d, win, gc, img, interactive,public,width,height, nav, entry, editing, status,tabs,active)
         }
         if kind == 33u64 && event[4] == win && event[5] == wm_protocols && (event[6] & 0xffffffffu64) == 32u64 && event[7] == wm_delete {
             let _ = X11.destroy(d, win)
@@ -231,14 +389,25 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
         if kind == 17u64 { break }
         if !interactive || event[4] != win { continue }
         let action: Option<Action> = .None
+        let tab_action:Option<TabAction>=.None
         let button = event[10] >> 32u64
         if kind == 4u64 && button == 1u64 {
             let x = event[8] & 0xffffffffu64
             let y = event[8] >> 32u64
-            if y < CHROME_HEIGHT.to_u64() {
+            if y < top.to_u64() {
+                if public && y>=CHROME_HEIGHT.to_u64() {
+                    if y>=48u64 && y<72u64 && x>=8u64 {
+                        let tw=tab_width(width)
+                        let idx=(x-8u64)/tw
+                        if idx<tabs.len() {tab_action=.Some(TabAction.Select{index:idx})}
+                        else if idx==tabs.len() && x<8u64+tabs.len()*tw+26u64 {tab_action=.Some(TabAction.New)}
+                    }
+                } else {
+                let logical=if public {std.num.max(width,360u32).to_u64()} else {WIDTH.to_u64()}
+                let address_end=logical-140u64
                 cancel_pending(mut pending)
                 status = ""
-                if x >= 190u64 && x < 660u64 {
+                if x >= 190u64 && x < address_end {
                     editing = true
                     entry = ""
                 } else {
@@ -247,24 +416,29 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                     if x < 58u64 { action = .Some(Action.Back) }
                     else if x < 115u64 { action = .Some(Action.Forward) }
                     else if x < 185u64 { action = .Some(Action.Reload) }
-                    else if x >= 668u64 && x < 732u64 { action = .Some(Action.Navigate(Page.Home)) }
-                    else if x >= 734u64 && x < 800u64 { action = .Some(Action.Navigate(Page.Demo)) }
+                    else if x >= logical-132u64 && x < logical-68u64 { action = .Some(Action.Navigate(Page.Home)) }
+                    else if x >= logical-66u64 && x < logical { action = .Some(Action.Navigate(Page.Demo)) }
+                }
                 }
             } else {
                 editing = false
                 entry = address(current_page(nav))
-                if session_mode && x < WIDTH.to_u64() && y < CHROME_HEIGHT.to_u64() + HEIGHT.to_u64() {
-                    if send_page_event(mut live, 2u8, x.to_u16(), (y - CHROME_HEIGHT.to_u64()).to_u16()) is .Some(frame) {
-                        fill_image(img, frame.pixels)
+                if session_mode && x < WIDTH.to_u64() && y < top.to_u64() + HEIGHT.to_u64() {
+                    if send_page_event(mut live, 2u8, x.to_u16(), (y - top.to_u64()).to_u16()) is .Some(frame) {
+                        if public {current_pixels=frame.pixels.clone()}
+                            fill_image(img,data,bulk,frame.pixels)
                         scroll = frame.scroll
                         max_scroll = frame.max_scroll
                         status = ""
-                        if current_page(nav) is Page.Web{..} {
-                            if !(frame.link is .Noop) {status="Use address bar"}
+                        if current_page(nav) is Page.Web{url} {
+                            if frame.link is .Href{href} {
+                                if engine.url.public_link_target(url,href) is .Some(next) {action=.Some(Action.Follow(Page.Web{url:next}))}
+                                else {status="Link blocked"}
+                            } else if !(frame.link is .Noop) {status="Link blocked"}
                         } else { match frame.link {
                             .Home => { action = .Some(Action.Navigate(Page.Home)) }
                             .Demo => { action = .Some(Action.Navigate(Page.Demo)) }
-                            .Blocked => { status = "Link destination blocked" }
+                            .Blocked | .Href{..} => { status = "Link destination blocked" }
                             .Noop => {}
                         }}
                     } else { status = "Reload to restore renderer" }
@@ -274,11 +448,12 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
         if kind == 4u64 && session_mode && (button == 4u64 || button == 5u64) {
             let x = event[8] & 0xffffffffu64
             let y = event[8] >> 32u64
-            if x < WIDTH.to_u64() && y >= CHROME_HEIGHT.to_u64() && y < CHROME_HEIGHT.to_u64() + HEIGHT.to_u64() {
+            if x < WIDTH.to_u64() && y >= top.to_u64() && y < top.to_u64() + HEIGHT.to_u64() {
                 let next = if button == 4u64 { if scroll > 120u16 { scroll - 120u16 } else { 0u16 } } else { std.num.min(scroll.to_u64() + 120u64, max_scroll.to_u64()).to_u16() }
                 if next != scroll {
                     if send_page_event(mut live, 3u8, 0u16, next) is .Some(frame) {
-                        fill_image(img, frame.pixels)
+                        if public {current_pixels=frame.pixels.clone()}
+                            fill_image(img,data,bulk,frame.pixels)
                         scroll = frame.scroll
                         max_scroll = frame.max_scroll
                         status = ""
@@ -286,11 +461,24 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 }
             }
         }
-        if kind == 2u64 && (editing || pending.is_some()) {
+        if kind == 2u64 && (editing || pending.is_some() || public) {
             let buf = Vec.filled(16u64, 0u8)
             let keysym = 0u64
             let n = X11.lookup(mut event.items.slice_mut(0u64, 24u64), mut buf.items.slice_mut(0u64, 16u64), 16i32, mut keysym, 0u64)
-            if keysym == 0xff1bu64 && pending.is_some() {
+            let modifiers=event[10]&0xffffffffu64
+            if public && (modifiers&4u64)!=0u64 && (keysym==116u64 || keysym==84u64) {tab_action=.Some(TabAction.New)}
+            else if public && (modifiers&4u64)!=0u64 && (keysym==119u64 || keysym==87u64) {tab_action=.Some(TabAction.Close)}
+            else if public && (modifiers&4u64)!=0u64 && (keysym==0xff09u64 || keysym==0xfe20u64) {
+                tab_action=.Some(if (modifiers&1u64)!=0u64 {TabAction.Prev} else {TabAction.Next})
+            } else if public && (modifiers&4u64)!=0u64 && (keysym==108u64 || keysym==76u64) {
+                cancel_pending(mut pending)
+                editing=true
+                entry=""
+                status=""
+            } else if public && (modifiers&4u64)!=0u64 && (keysym==114u64 || keysym==82u64) {action=.Some(Action.Reload)}
+            else if public && (modifiers&8u64)!=0u64 && keysym==0xff51u64 {action=.Some(Action.Back)}
+            else if public && (modifiers&8u64)!=0u64 && keysym==0xff53u64 {action=.Some(Action.Forward)}
+            else if keysym == 0xff1bu64 && pending.is_some() {
                 cancel_pending(mut pending)
                 status="Cancelled"
                 editing=false
@@ -309,6 +497,55 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 if (try std.text.from_utf8_slice(buf[0u64..1u64])) is .Ok(ch) { entry.push(ch) }
             }
         }
+        if tab_action is .Some(change) {
+            let next=active
+            let changing=false
+            if change is .New {
+                if tabs.len()<MAX_TABS {
+                    tabs[active]=snapshot_tab(nav,current_pixels.view_of(),scroll,max_scroll)
+                    tabs.push(snapshot_tab(initial_navigation(),home_pixels.view_of(),0u16,initial_max))
+                    next=tabs.len()-1u64
+                    changing=true
+                } else {status="Four-tab limit"}
+            } else if change is .Close {
+                if tabs.len()>1u64 {
+                    let kept:Vec<BrowserTab>=[]
+                    for i in 0u64..tabs.len() {
+                        if i!=active {kept.push(snapshot_tab(tabs[i].nav,tabs[i].pixels.view_of(),tabs[i].scroll,tabs[i].max_scroll))}
+                    }
+                    tabs=kept
+                    next=std.num.min(active,tabs.len()-1u64)
+                    changing=true
+                } else {status="Last tab"}
+            } else {
+                next=match change {
+                    .Select{index}=>index,
+                    .Next=>(active+1u64)%tabs.len(),
+                    .Prev=>(active+tabs.len()-1u64)%tabs.len(),
+                    _=>active
+                }
+                if next<tabs.len() && next!=active {
+                    tabs[active]=snapshot_tab(nav,current_pixels.view_of(),scroll,max_scroll)
+                    changing=true
+                }
+            }
+            if changing {
+                cancel_pending(mut pending)
+                close_live(mut live)
+                active=next
+                nav=Navigation{history:tabs[active].nav.history.clone(),cursor:tabs[active].nav.cursor}
+                current_pixels=tabs[active].pixels.clone()
+                scroll=tabs[active].scroll
+                max_scroll=tabs[active].max_scroll
+                fill_image(img,data,bulk,current_pixels.view_of())
+                entry=address(current_page(nav))
+                editing=false
+                status="Restoring tab"
+                // Show the matching verified snapshot now, then acquire a
+                // fresh document with the existing generation machinery.
+                action=.Some(Action.Reload)
+            }
+        }
         if action is .Some(a) {
             cancel_pending(mut pending)
             if target(nav, a) is .Some(page) {
@@ -316,7 +553,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 else {
                     request_id += 1u32
                     if page is Page.Web{url} {
-                        if bloodium.broker.start_public_web(network,url) is .Some(fetch) {
+                        if (if a is .Follow(_) {bloodium.broker.start_same_origin_web(network,url)} else {bloodium.broker.start_public_web(network,url)}) is .Some(fetch) {
                             if std.mem.replace(mut pending,.Some(PendingNavigation{action:a.clone(),generation:request_id,fetch:move fetch})) is .Some(old) {
                                 let PendingNavigation{action:_,generation:_,fetch:stale}=move old
                                 bloodium.broker.cancel_public_web(move stale)
@@ -332,14 +569,15 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                                 let bloodium.broker.SessionStart { session, frame } = move start
                                 close_live(mut live)
                                 if std.mem.replace(mut live, .Some(move session)) is .Some(old) { bloodium.broker.close_session(move old) }
-                                fill_image(img, frame.pixels)
+                                if public {current_pixels=frame.pixels.clone()}
+                            fill_image(img,data,bulk,frame.pixels)
                                 scroll = frame.scroll
                                 max_scroll = frame.max_scroll
                                 commit_navigation_result(mut nav,a,final)
                                 if !(current_page(nav) is Page.Web{..}) {status=""}
                             } else { status = "Renderer failed" }
                         } else if bloodium.broker.render_rgba(renderer, request_id, request_id, html, run_js && final is .Demo) is .Some(frame) {
-                            fill_image(img, frame)
+                            fill_image(img,data,bulk,frame)
                             commit_navigation_result(mut nav,a,final)
                             status = ""
                         } else { status = "Renderer failed" }
@@ -349,7 +587,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             entry = address(current_page(nav))
             editing = false
         }
-        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, img, interactive, nav, entry, editing, status) }
+        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, img, interactive,public,width,height, nav, entry, editing, status,tabs,active) }
 
     }
     if move pending is .Some(old) {
@@ -412,4 +650,9 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys
         std.sys.Stdio.eprintln("Could not open supported x86-64 X11/XWayland visual.")
         3u8
     }
+}
+
+test "X11 BGRX conversion preserves RGB but discards renderer alpha" {
+    assert rgba_to_bgrx([0x12u8,0x34u8,0x56u8,0xffu8,0xaau8,0xbbu8,0xccu8,0x11u8]) == [0x56u8,0x34u8,0x12u8,0u8,0xccu8,0xbbu8,0xaau8,0u8]
+    assert rgba_to_bgrx([1u8,2u8,3u8]).is_empty()
 }

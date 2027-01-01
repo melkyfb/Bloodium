@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Persistent trusted-local session; every input and output is a bounded frame."""
-import os, struct, subprocess, select, time
+import os, struct, subprocess, select, time, json, base64
 from pathlib import Path
 renderer=Path(os.environ['SESSION_RENDERER']).resolve()
 H=struct.Struct('<4sBBBBIIHHI')
@@ -102,8 +102,8 @@ CAP=65536
 CHUNK=4072
 def stream_head(kind,epoch,index,size,flags=0):
     return H.pack(b'BLS2',2,kind,flags,0,1,epoch,index,0,size)
-def stream_load(body,epoch=21):
-    return stream_head(1,epoch,0,len(body))+b''.join(
+def stream_load(body,epoch=21,flags=0):
+    return stream_head(1,epoch,0,len(body),flags=flags)+b''.join(
         stream_head(5,epoch,i,len(body[pos:pos+CHUNK]))+body[pos:pos+CHUNK]
         for i,pos in enumerate(range(0,len(body),CHUNK)))
 prefix=b'<!--'
@@ -134,3 +134,72 @@ for bad in [
         assert p.wait(timeout=5)!=0 and not p.stdout.read()
     finally:stop(p)
 print('ok - BLS2 rejects oversized, scripts, stale epoch, sequence, length, truncated or invalid UTF-8')
+
+# Separate CSS resource envelope; no raw HTML concatenation.
+doc={'html':'<link rel="stylesheet" href="/a.css"><style>body{background:#332211;margin:0}</style><p>safe</p>',
+     'styles':[{'href':'/a.css','url':'https://example.com/a.css','css':'body{background:#998877}'}]}
+data=json.dumps(doc,separators=(',',':')).encode()
+p=start()
+try:
+    send(p,stream_load(data,flags=3))
+    _,_,pixels=reply(p,1,21)
+    assert rgb(pixels,700,140)=='332211', 'inline sheet after external must win'
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+print('ok - separate CSS bundle preserves source order')
+for bad in [
+    b'{"html":"x","styles":[],"styles":[]}',
+    json.dumps({'html':'x','styles':[{'href':'/a','url':'https://example.com/a','css':'x'*131073}]},separators=(',',':')).encode()
+]:
+    p=start()
+    try:
+        send(p,stream_load(bad,flags=3));p.stdin.close()
+        assert p.wait(timeout=5)!=0 and not p.stdout.read()
+    finally:stop(p)
+print('ok - malformed or oversized resource bundle rejected before rendering')
+
+# Actual decoded PNG inside the isolated renderer (not a CSS placeholder).
+png=bytes.fromhex('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63f8cfc0f01f00050001ff89993d1d0000000049454e44ae426082')
+resource={'src':'/a.png','url':'https://example.com/a.png','mime':'image/png','data':base64.b64encode(png).decode()}
+doc={'html':'<style>body{margin:0;background:#112233}</style><img src="/a.png" width="80" height="60">','styles':[],'images':[resource]}
+p=start()
+try:
+    send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+    _,_,pixels=reply(p,1,21)
+    assert rgb(pixels,20,20)=='ff0000',rgb(pixels,20,20)
+    assert rgb(pixels,100,100)=='112233'
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+print('ok - same-origin PNG decoded and painted at HTML dimensions')
+resource['mime']='image/jpeg'
+p=start()
+try:
+    send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+    _,_,pixels=reply(p,1,21)
+    assert rgb(pixels,20,20)=='112233'
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+print('ok - mismatched image MIME is not decoded or painted')
+
+# Original deterministic TrueType fixture: a rectangular A draws a visibly
+# different authenticated glyph, without native font libraries or OS fonts.
+from fixtures.font_fixture import ttf
+family='fixture'
+resource={'family':family,'base':'https://example.com/','href':'/f.ttf','url':'https://example.com/f.ttf','mime':'font/ttf','data':base64.b64encode(ttf()).decode()}
+doc={'html':'<style>body{margin:0;color:#ff0000;background:#112233;font-family:fixture}</style><p style="margin:0">AAAA</p>','styles':[],'fonts':[resource]}
+p=start()
+try:
+    send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+    _,_,with_font=reply(p,1,21)
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+doc.pop('fonts')
+p=start()
+try:
+    send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+    _,_,fallback=reply(p,1,21)
+    assert fallback!=with_font
+    assert sum(1 for off in range(0,N,4) if with_font[off:off+3]==b'\xff\x00\x00')>0
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+print('ok - TrueType resource changes actual glyph raster and absence falls back')

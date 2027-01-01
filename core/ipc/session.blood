@@ -13,10 +13,16 @@ pub struct SessionRequest {
     pub y: u16
     pub run_js: bool
     pub html: str
+    pub remote: bool = false
+    pub styles:Vec<StylesheetResource> = []
+    pub images:Vec<ImageResource> = []
+    pub fonts:Vec<FontResource> = []
 }
 
-@derive(Copy, Eq)
-pub enum LinkIntent { Noop, Home, Demo, Blocked }
+@derive(Eq)
+pub enum LinkIntent { Noop, Home, Demo, Blocked, Href{href:str} }
+
+pub const MAX_LINK_BYTES:u64=2048u64
 
 pub struct SessionFrame {
     pub link: LinkIntent
@@ -87,22 +93,57 @@ pub fn session_command(kind: u8, id: u32, epoch: u32, x: u16, y: u16) -> Vec<u8>
     out.into_vec()
 }
 
-pub fn session_response(id: u32, epoch: u32, scroll: u16, max_scroll: u16, link: LinkIntent, pixels: [u8]) -> Vec<u8> {
-    if id == 0u32 || id > SESSION_MAX_MESSAGES || epoch == 0u32 || scroll > max_scroll || max_scroll > SESSION_MAX_SCROLL || pixels.len() != MAX_RASTER_BYTES { return [] }
-    let flag = match link { .Noop => 0u8, .Home => 1u8, .Demo => 2u8, .Blocked => 3u8 }
-    let out = session_header(4u8, flag, id, epoch, scroll, max_scroll, pixels.len().to_u32())
+/// The BLS2 href response is emitted only in response to a user click.
+/// Its size is the fixed raster plus the bounded UTF-8 href.
+pub fn session_response(id:u32,epoch:u32,scroll:u16,max_scroll:u16,link:LinkIntent,pixels:[u8])->Vec<u8> {
+    if id==0u32 || id>SESSION_MAX_MESSAGES || epoch==0u32 || scroll>max_scroll || max_scroll>SESSION_MAX_SCROLL || pixels.len!=MAX_RASTER_BYTES {return []}
+    let href=if link is .Href{href} {href.clone()} else {""}
+    if link is .Href{..} && (href.len()==0u64 || href.len()>MAX_LINK_BYTES) {return []}
+    let flag=match link {.Noop=>0u8,.Home=>1u8,.Demo=>2u8,.Blocked=>3u8,.Href{..}=>4u8}
+    let out=session_header(4u8,flag,id,epoch,scroll,max_scroll,(pixels.len+href.len()).to_u32())
+    if flag==4u8 {
+        // Version 2 only for the new variable-size href response.
+        let raw=out.into_vec()
+        raw[3]=50u8
+        raw[4]=2u8
+        let data=std.bytes.Bytes.from_vec(move raw)
+        data.push_bytes(pixels)
+        data.push_str(href)
+        return data.into_vec()
+    }
     out.push_bytes(pixels)
     out.into_vec()
 }
 
-pub fn session_decode_response(data: [u8], id: u32, epoch: u32) -> Option<SessionFrame> {
-    if !session_magic(data) || data[5] != 4u8 || data[6] > 3u8 || data.len() != HEADER_SIZE + MAX_RASTER_BYTES { return .None }
-    if id == 0u32 || id > SESSION_MAX_MESSAGES || epoch == 0u32 || u32_at(data, 8u64) != id || u32_at(data, 12u64) != epoch || u32_at(data, 20u64).to_u64() != MAX_RASTER_BYTES { return .None }
-    let scroll = u16_at(data, 16u64)
-    let maximum = u16_at(data, 18u64)
-    if scroll > maximum || maximum > SESSION_MAX_SCROLL { return .None }
-    let link = match data[6] { 1u8 => LinkIntent.Home, 2u8 => LinkIntent.Demo, 3u8 => LinkIntent.Blocked, _ => LinkIntent.Noop }
-    .Some(SessionFrame {link: link, id: id, epoch: epoch, scroll: scroll, max_scroll: maximum, pixels: data[HEADER_SIZE..data.len()].to_vec() })
+pub fn session_response_size(h:[u8],id:u32,epoch:u32)->Option<u64> {
+    if h.len<HEADER_SIZE || h[5]!=4u8 || h[7]!=0u8 || id==0u32 || id>SESSION_MAX_MESSAGES || epoch==0u32 || u32_at(h,8u64)!=id || u32_at(h,12u64)!=epoch {return .None}
+    let size=u32_at(h,20u64).to_u64()
+    if session_magic(h) {
+        if h[6]>3u8 || size!=MAX_RASTER_BYTES {return .None}
+    } else {
+        if h[0]!=66u8 || h[1]!=76u8 || h[2]!=83u8 || h[3]!=50u8 || h[4]!=2u8 || h[6]!=4u8 || size<=MAX_RASTER_BYTES || size>MAX_RASTER_BYTES+MAX_LINK_BYTES {return .None}
+    }
+    let scroll=u16_at(h,16u64)
+    let maximum=u16_at(h,18u64)
+    if scroll>maximum || maximum>SESSION_MAX_SCROLL {return .None}
+    .Some(size)
+}
+
+pub fn session_decode_response(data:[u8],id:u32,epoch:u32)->Option<SessionFrame> {
+    let .Some(size)=session_response_size(data,id,epoch) else {return .None}
+    if data.len!=HEADER_SIZE+size {return .None}
+    let end=HEADER_SIZE+MAX_RASTER_BYTES
+    let link=match data[6] {
+        1u8=>LinkIntent.Home,
+        2u8=>LinkIntent.Demo,
+        3u8=>LinkIntent.Blocked,
+        4u8=>{
+            let href=try {std.text.from_utf8_slice(data[end..data.len])?} catch {std.Malformed{..}=>return .None}
+            LinkIntent.Href{href:href}
+        },
+        _=>LinkIntent.Noop
+    }
+    .Some(SessionFrame{link:link,id:id,epoch:epoch,scroll:u16_at(data,16u64),max_scroll:u16_at(data,18u64),pixels:data[HEADER_SIZE..end].to_vec()})
 }
 
 test "session encoding validates command bounds and correlation" {
@@ -124,4 +165,15 @@ test "typed navigation responses reject unsupported flags" {
     assert frame.link == LinkIntent.Home
     bytes[6] = 4u8
     assert session_decode_response(bytes, 2u32, 9u32) is .None
+}
+
+test "BLS2 click intent validates lengths and document correlation" {
+    let frame=session_response(2u32,7u32,0u16,10u16,LinkIntent.Href{href:"/next"},Vec.filled(MAX_RASTER_BYTES,0u8))
+    assert session_decode_response(frame,2u32,7u32) is .Some(SessionFrame{link:LinkIntent.Href{href:"/next"},..})
+    assert session_decode_response(frame,3u32,7u32).is_none()
+    assert session_decode_response(frame,2u32,8u32).is_none()
+    assert session_decode_response(frame[0u64..frame.len()-1u64],2u32,7u32).is_none()
+    frame[3]=49u8
+    frame[4]=1u8
+    assert session_decode_response(frame,2u32,7u32).is_none()
 }

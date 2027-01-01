@@ -1,5 +1,5 @@
 /// Layout engine: block/inline formatting contexts, line wrapping, box model, and simple
-/// flexbox. No floats, no grid, no CSS tables (tables are laid out as blocks), and no margin
+/// flexbox. Initial fractional grid and direct-parent absolute positioning; no floats, full CSS tables, or margin
 /// collapsing. Coordinates are CSS pixels; vertical positions are top-down.
 namespace engine.layout
 
@@ -11,6 +11,7 @@ pub struct TextRun {
     pub text: str
     pub color: u32
     pub font_size: f64
+    pub font_family:u64
     pub bold: bool
     pub italic: bool
     pub underline: bool
@@ -151,7 +152,7 @@ fn style_char_w(style: engine.css.Style) -> f64 {
 }
 
 fn is_block_display(d: engine.css.Display) -> bool {
-    d is engine.css.Display.Block || d is engine.css.Display.ListItem || d is engine.css.Display.Flex || d is engine.css.Display.Table
+    d is engine.css.Display.Block || d is engine.css.Display.ListItem || d is engine.css.Display.Flex || d is engine.css.Display.Table || d is engine.css.Display.Grid
 }
 
 // ---------------------------------------------------------------------------
@@ -590,6 +591,7 @@ fn layout_inline_tokens(mut box: LayoutBox, tokens: Vec<InlineToken>, content_x:
                         text: item.text.clone()
                         color: item.style.color
                         font_size: item.style.font_size
+                        font_family:item.style.font_family
                         bold: item.style.font_weight >= 600u16
                         italic: item.style.italic
                         underline: item.style.underline
@@ -721,7 +723,7 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
     let flow_bottom = box.content_y
     let tag = engine.dom.tag_name(doc, node)
     if tag == "img" {
-        // Images are not loaded in this profile: honor width/height attributes as a box.
+        // Replaced image box: decoded resource intrinsic size is applied by the session; HTML height is the fallback.
         if explicit_h is .None {
             let ha = engine.dom.get_attr(doc, node, "height")
             let ha2: Option<f64> = if ha is .Some(s) {
@@ -732,6 +734,8 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
         }
     } else if style.display is engine.css.Display.Flex {
         flow_bottom = layout_flex_children(mut box, doc, cs)
+    } else if style.display is engine.css.Display.Grid {
+        flow_bottom=layout_grid_children(mut box,doc,cs)
     } else {
         let kids = engine.dom.children_of(doc, node)
         let cur_y = box.content_y
@@ -741,7 +745,7 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
             let block_level = false
             if ck is engine.dom.NodeKind.Element {
                 let cst = cs.get(c)
-                if cst.display is engine.css.Display.None { continue }
+                if cst.display is engine.css.Display.None || out_of_flow(cst) { continue }
                 block_level = is_block_display(cst.display)
             }
             if block_level {
@@ -764,8 +768,11 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
 
     let auto_h = std.num.max<f64>(0.0, flow_bottom - box.content_y)
     let content_h = if explicit_h is .Some(eh) { eh } else { auto_h }
+    if !(style.min_height is engine.css.Dim.Auto) {content_h=std.num.max(content_h,engine.css.resolve_dim(style.min_height,cb_h))}
+    if !(style.max_height is engine.css.Dim.Auto) {content_h=std.num.min(content_h,std.num.max(0.0,engine.css.resolve_dim(style.max_height,cb_h)))}
     box.content_h = content_h
     box.h = content_h + vb
+    layout_positioned_children(mut box,doc,cs)
     box
 }
 
@@ -799,12 +806,66 @@ fn flush_inline_batch(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.c
 // Flex layout (single-line row or column)
 // ---------------------------------------------------------------------------
 
+fn out_of_flow(style:engine.css.Style)->bool {
+    style.position is .Absolute || style.position is .Fixed
+}
+
+/// Initial direct-parent absolute positioning. Per-viewport fixed and
+/// arbitrary containing-block ancestry remain outside this subset.
+fn layout_positioned_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles) {
+    for node in engine.dom.children_of(doc,box.node) {
+        if engine.dom.kind(doc,node) is engine.dom.NodeKind.Element {
+            let st=cs.get(node)
+            if out_of_flow(st) && !(st.display is engine.css.Display.None) {
+                let child=layout_block(doc,cs,node,box.content_x,box.content_y,box.content_w,box.content_h,.None)
+                let x=box.content_x
+                let y=box.content_y
+                if !(st.inset_left is engine.css.Dim.Auto) {x+=engine.css.resolve_dim(st.inset_left,box.content_w)}
+                else if !(st.inset_right is engine.css.Dim.Auto) {x+=box.content_w-child.w-engine.css.resolve_dim(st.inset_right,box.content_w)}
+                if !(st.inset_top is engine.css.Dim.Auto) {y+=engine.css.resolve_dim(st.inset_top,box.content_h)}
+                else if !(st.inset_bottom is engine.css.Dim.Auto) {y+=box.content_h-child.h-engine.css.resolve_dim(st.inset_bottom,box.content_h)}
+                translate_box(mut child,x-child.x,y-child.y)
+                box.children.push(child)
+            }
+        }
+    }
+}
+
+/// Equal or weighted fractional explicit tracks, row-major auto placement.
+fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles)->f64 {
+    let tracks=box.style.grid_tracks
+    let n=std.num.clamp(tracks.count,1u64,8u64)
+    let gap=std.num.max(0.0,box.style.gap)
+    let width=std.num.max(0.0,box.content_w-gap*(n-1u64).to_f64())
+    let sum=0.0
+    for i in 0u64..n {sum+=tracks.weights[i]}
+    if sum<=0.0 {return box.content_y}
+    let col=0u64
+    let x=box.content_x
+    let y=box.content_y
+    let row_h=0.0
+    let bottom=y
+    for node in engine.dom.children_of(doc,box.node) {
+        if engine.dom.kind(doc,node) is engine.dom.NodeKind.Element && !(cs.get(node).display is engine.css.Display.None) && !out_of_flow(cs.get(node)) {
+            let cell=width*tracks.weights[col]/sum
+            let child=layout_block(doc,cs,node,x,y,cell,0.0,.None)
+            row_h=std.num.max(row_h,child.y+child.h+child.margin_bottom-y)
+            bottom=y+row_h
+            box.children.push(child)
+            col+=1u64
+            if col==n {col=0u64;x=box.content_x;y=bottom+gap;row_h=0.0}
+            else {x+=cell+gap}
+        }
+    }
+    bottom
+}
+
 fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.css.ComputedStyles) -> f64 {
     let items: Vec<engine.dom.NodeId> = []
     for c in engine.dom.children_of(doc, box.node) {
         if engine.dom.kind(doc, c) is engine.dom.NodeKind.Element {
             let cst = cs.get(c)
-            if !(cst.display is engine.css.Display.None) { items.push(c) }
+            if !(cst.display is engine.css.Display.None) && !out_of_flow(cst) { items.push(c) }
         }
     }
     if items.len() == 0 { return box.content_y }
@@ -1009,4 +1070,26 @@ fn find_box(b: LayoutBox, node: engine.dom.NodeId) -> Option<LayoutBox> {
         if r is .Some(v) { return .Some(v) }
     }
     .None
+}
+
+test "grid distributes fractional tracks and wraps rows with gap" {
+    let doc=engine.html.parse("<style>body{margin:0}.g{display:grid;width:300px;grid-template-columns:1fr 2fr;gap:12px}.g div{height:40px}</style><div class=g><div></div><div></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,800.0,600.0)
+    let res=layout_document(doc,cs,800.0,600.0)
+    let g=engine.css.query_selector(doc,doc.root,"div.g")
+    let b=find_box(res.root,g)??res.root
+    assert b.children.len()==3u64
+    assert b.children[0].w==96.0 && b.children[1].w==192.0 && b.children[1].x==108.0
+    assert b.children[2].x==0.0 && b.children[2].y==52.0 && b.content_h==92.0
+}
+
+test "absolute child uses parent offsets and does not push normal content" {
+    let doc=engine.html.parse("<style>body{margin:0}.hero{position:relative;width:300px;height:200px}.intro{height:40px}.portrait{position:absolute;width:80px;height:100px;right:10px;bottom:20px}</style><div class=hero><div class=intro></div><div class=portrait></div></div><p>after</p>")
+    let cs=engine.css.compute_document_styles(doc,800.0,600.0)
+    let res=layout_document(doc,cs,800.0,600.0)
+    let h=engine.css.query_selector(doc,doc.root,"div.hero")
+    let b=find_box(res.root,h)??res.root
+    let p=engine.css.query_selector(doc,doc.root,"div.portrait")
+    let a=find_box(res.root,p)??res.root
+    assert b.content_h==200.0 && a.x==210.0 && a.y==80.0
 }

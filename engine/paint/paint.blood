@@ -2,10 +2,12 @@
 ///
 /// Supported paint operations: solid background colors, solid borders (all four sides),
 /// text runs with the embedded bitmap font, underline and line-through decorations, and
-/// canvas background propagation from `html`/`body`. Not supported yet: image content,
+/// canvas background propagation from `html`/`body`, bounded raster images. Not supported yet: SVG,
 /// border radii, shadows, gradients, clipping for `overflow: hidden`, transforms, opacity
 /// groups (opacity is approximated as visibility at 0).
 namespace engine.paint
+
+pub struct ExternalImage {pub src:str,pub image:gfx.raster.Image}
 
 pub const MAX_CANVAS_HEIGHT: u64 = 16384u64
 
@@ -41,7 +43,7 @@ pub fn paint_layout(doc: engine.dom.Document, cs: engine.css.ComputedStyles, res
     if h_u > MAX_CANVAS_HEIGHT { h_u = MAX_CANVAS_HEIGHT }
     let w_u = if res.width < 1.0 { 1u64 } else { res.width.to_u64() }
     let img = gfx.raster.Image.new(w_u, h_u, bg)
-    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64, 0.0)
+    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64, 0.0,[],[])
     img
 }
 
@@ -51,20 +53,24 @@ pub fn paint_viewport(doc: engine.dom.Document, cs: engine.css.ComputedStyles, r
     let (bg, propagated_index) = canvas_background(doc, cs)
     let width = if res.width < 1.0 { 1u64 } else { res.width.to_u64() }
     let img = gfx.raster.Image.new(width, height, bg)
-    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64, 0.0)
+    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64, 0.0,[],[])
     img
 }
 
 /// Paint at an already clamped vertical document offset without allocating a full page.
 pub fn paint_scrolled_viewport(doc: engine.dom.Document, cs: engine.css.ComputedStyles, res: engine.layout.LayoutResult, height: u64, scroll_y: u64) -> gfx.raster.Image {
+    paint_scrolled_resources(doc,cs,res,height,scroll_y,[],[])
+}
+
+pub fn paint_scrolled_resources(doc:engine.dom.Document,cs:engine.css.ComputedStyles,res:engine.layout.LayoutResult,height:u64,scroll_y:u64,images:Vec<ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>)->gfx.raster.Image {
     let (bg, propagated_index) = canvas_background(doc, cs)
     let width = if res.width < 1.0 { 1u64 } else { res.width.to_u64() }
-    let img = gfx.raster.Image.new(width, height, bg)
-    paint_box(mut img, doc, cs, res.root, propagated_index, 0u64, scroll_y.to_f64())
+    let img = gfx.raster.Image.new(width,height,bg)
+    paint_box(mut img,doc,cs,res.root,propagated_index,0u64,scroll_y.to_f64(),images,fonts)
     img
 }
 
-fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64, scroll: f64) {
+fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64, scroll: f64,images:Vec<ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>) {
     if depth > 256u64 { return }
     let s = b.style
     if s.display is engine.css.Display.None { return }
@@ -86,9 +92,29 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
             if s.border_right_width > 0.0 {
                 gfx.raster.fill_rect(mut img, b.x + b.w - s.border_right_width, b.y - scroll, s.border_right_width, b.h, s.border_right_color)
             }
+            if engine.dom.tag_name(doc,b.node)=="img" {
+                if engine.dom.get_attr(doc,b.node,"src") is .Some(src) {
+                    for resource in images {
+                        if resource.src==src {
+                            gfx.raster.blit_scaled(mut img,resource.image,b.content_x,b.content_y-scroll,b.content_w,b.content_h)
+                            break
+                        }
+                    }
+                }
+            }
             for run in b.text {
                 let scale = engine.css.font_scale(run.font_size)
-                let _ = gfx.raster.draw_text(mut img, run.x, run.y - scroll, run.text.clone(), run.color, scale, run.bold)
+                let used=false
+                if run.font_family!=0u64 {
+                    for font in fonts {
+                        if font.key==run.font_family {
+                            gfx.raster.draw_atlas_text(mut img,font,run.x,run.y-scroll,run.text,run.color,scale,run.bold)
+                            used=true
+                            break
+                        }
+                    }
+                }
+                if !used {let _=gfx.raster.draw_text(mut img,run.x,run.y-scroll,run.text.clone(),run.color,scale,run.bold)}
                 let gh = 16.0 * scale.to_f64()
                 if run.underline {
                     gfx.raster.fill_rect(mut img, run.x, run.y - scroll + gh - 1.0 * scale.to_f64(), run.w, 1.0 * scale.to_f64(), run.color)
@@ -100,7 +126,7 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
         }
     }
     for c in b.children {
-        paint_box(mut img, doc, cs, c, propagated_index, depth + 1u64, scroll)
+        paint_box(mut img, doc, cs, c, propagated_index, depth + 1u64, scroll,images,fonts)
     }
 }
 

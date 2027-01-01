@@ -195,3 +195,61 @@ This tests identity and certificate verification behavior, not a cryptographic
 audit, external CA coverage, revocation/OCSP, Certificate Transparency
 policy, or renderer/network sandbox assurance. TLS remains unaudited and
 logins and sensitive browsing remain prohibited.
+
+## Static stylesheet bundles
+
+The explicit public worker discovers supported `link rel=stylesheet` in the
+parsed document and only requests same-origin HTTPS stylesheets. Links with
+unsupported media, disabled/alternate/SRI, credentials, invalid URLs, or
+foreign origins are not used. Four attempts, 128 KiB per sheet, 256 KiB
+aggregate and 2.5 seconds total; at most one same-origin redirect per sheet.
+Only HTTP 200 explicit text/css/UTF-8, with identity content encoding.
+Unsuccessful resources are skipped; total worker deadline is unchanged.
+No CSS @import. Direct TrueType font support is described below.
+
+The broker validates canonical resource metadata and origin; BLS2 begin flag
+3 transports a bounded canonical JSON document with separate HTML and CSS
+data. The renderer validates before decoding and computes cascade in document
+order; no concatenation of external CSS into HTML, no renderer networking.
+Tested against actual IANA and melky.tech public static pages, and synthetic
+pixel/cascade/negative fixtures. Partial CSS standard support remains.
+
+
+## Static raster images
+
+The worker discovers explicit img src references and fetches only same-origin
+HTTPS PNG/JPEG/WebP with exact MIME, HTTP 200, identity encoding, and one
+same-origin redirect at most. Four attempts, 128 KiB per image, 256 KiB raw
+total and shared 2.5-second stylesheet/image resource deadline. Base64 is
+canonical and the broker independently checks source/target origin and
+decoded byte budgets.
+
+The pinned first-party pure Blood image package decodes inside the existing
+isolated renderer, never in the broker or network worker: maximum 2,097,152
+pixels per file, 2,048 per axis, 4,096 chunks, expected format matched to MIME.
+Basic intrinsic/HTML/CSS pixel dimensions and clipped nearest-neighbor
+compositing are supported; SVG, data URI, srcset/object-fit and animated
+formats are not. A mismatched or malformed image is skipped. No decoder
+security audit is claimed. Tests verify actual red PNG pixels, MIME mismatch,
+valid and blocked fetches, and a native GUI image. The public melky.tech
+fixture returned two real same-origin WebP files and a full renderer frame.
+
+## Static TrueType fonts
+
+Supported @font-face rules in inline or acquired external CSS declare an
+explicit TrueType URL. Resolve it against the source CSS URL, require the
+same HTTPS origin and strict font MIME, HTTP 200, identity encoding; at most
+one same-origin redirect. Two attempts, 512 KiB raw total, shared 2.5-second
+resource budget. WOFF/WOFF2, local(), CFF/OTF outlines, CSS font imports,
+variation axes and font-display behavior are not implemented. An
+unsupported or unavailable font falls back to the embedded font.
+The broker independently verifies the stylesheet source and same-origin
+target and serialized body bounds. No system font access from renderer.
+
+The pinned pure Blood text.font package parses bounded TrueType contours;
+a small, capped 2×2 supersampled glyph atlas covers Latin-1, retaining
+the layout engine's fixed 8×16 cell advance. This is not accurate text
+shaping/kerning, font hinting, bidi, or complete Unicode support. An original
+minimal fixture verifies pixel differences, and a disposable local real
+TrueType file changes painted pixels versus fallback. No font bytes or keys
+from the local font installation are included in the repository.

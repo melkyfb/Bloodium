@@ -23,7 +23,7 @@ for suite in integration ipc_integration sandbox_integration raster_integration 
 done
 if [[ ${RELEASE_GUI_TESTS:-1} == 1 ]]; then
     for suite in browser_integration navigation_integration session_gui_integration link_gui_integration link_policy_integration web_gui_integration; do
-        xvfb-run -a -s '-screen 0 1280x800x24' python3 "tests/$suite.py"
+        REQUIRE_GUI_RESIZE=1 xvfb-run -a -s '-screen 0 1280x800x24' python3 "tests/$suite.py"
     done
 else
     echo 'GUI validation skipped: local packaging check only, not eligible for publication.'

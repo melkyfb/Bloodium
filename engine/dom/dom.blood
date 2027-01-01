@@ -460,3 +460,16 @@ test "set_text_content replaces children" {
     assert text_content(d, p) == "new"
     assert child_count(d, p) == 1
 }
+
+/// Supported static stylesheet link: skip alternate, disabled, SRI or
+/// media queries that this laboratory cannot faithfully evaluate yet.
+pub fn static_stylesheet_href(d:Document,id:NodeId)->Option<str> {
+    if tag_name(d,id)!="link" {return .None}
+    let rel=std.text.ascii_lower_str((get_attr(d,id,"rel")??"").trim())
+    let media=std.text.ascii_lower_str((get_attr(d,id,"media")??"").trim())
+    let ty=std.text.ascii_lower_str((get_attr(d,id,"type")??"").trim())
+    if rel!="stylesheet" || (media!="" && media!="all" && media!="screen") || (ty!="" && ty!="text/css") || get_attr(d,id,"disabled").is_some() || get_attr(d,id,"integrity").is_some() {return .None}
+    let .Some(href)=get_attr(d,id,"href") else {return .None}
+    if href.len()==0u64 || href.len()>2048u64 {return .None}
+    .Some(href)
+}

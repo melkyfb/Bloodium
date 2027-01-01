@@ -24,14 +24,16 @@ Resource acquisition, files, and current HTTP/1.1 remain outside Bloodium.
 
 | Chromium concept | Bloodium direction | Current evidence |
 | --- | --- | --- |
-| Blink | HTML/DOM/CSS/layout modules behind renderer boundary | Partial static subset |
+| Blink | HTML/DOM/CSS/layout modules behind renderer boundary | Partial static subset including linked CSS, bounded viewport media queries, custom properties and basic grid |
 | V8 | Own ECMAScript and Wasm runtime | AST interpreter, ES5-like subset only; no Wasm |
-| Skia / compositor | CPU raster then validated display lists and GPU compositor | CPU bitmap font, RGBA and PNG |
-| Mojo / content | Versioned typed IPC and broker-owned renderer lifecycle | One-shot BLDM plus persistent BLS1 per-document typed click/scroll/RGBA; no authenticated multi-origin channel |
-| Network Service | Separate process with Fetch, DNS, HTTP, TLS/PKI | Strict HTTP/1.1 subset, dedicated bounded loopback acquisition worker; no TLS |
-| Browser shell | HematoBrowser (Linux/Windows) | Linux X11/XWayland fixed viewport; two registered local pages, address bar/history, persistent click, scroll and typed registered link navigation; no general URL navigation |
+| Skia / compositor | CPU raster then validated display lists and GPU compositor | CPU bitmap font and bounded TrueType atlas, static PNG/JPEG/WebP, RGBA |
+| Mojo / content | Versioned typed IPC and broker-owned renderer lifecycle | One-shot BLDM plus persistent BLS1/BLS2 per-document typed click/scroll/RGBA and bounded document/resource stream; no authenticated multi-origin channel |
+| Network Service | Separate process with Fetch, DNS, HTTP, TLS/PKI | Strict HTTP/1.1 subset, dedicated bounded acquisition worker, experimental public HTTPS with pinned unaudited TLS and restricted same-origin resources |
+| Browser shell | HematoBrowser (Linux/Windows) | Linux X11/XWayland public laboratory with adaptive chrome, keyboard shortcuts, fixed 800×600 content, verified HTTPS address/history/same-origin clicks; four bounded tabs with independent history and snapshots; no production browsing |
 
 The first [one-shot broker/renderer protocol](IPC_V1.md) has now been implemented, verified in the laboratory. It is supplemented by the preliminary [Linux renderer seccomp filter](SANDBOX_LINUX.md), not a complete audited sandbox or persistent service layer. The next milestone is not feature parity: split navigation coordination from rendering, add a deny-by-default renderer process with bounded IPC and authenticated document epochs, and implement Blood platform adapters in Linux/Windows. Require tests proving a hostile renderer cannot access files or network, malformed IPC is rejected, and a crash leaves the shell alive. Then connect CPU surface, address bar, tabs and local navigation. Only after those gates extend HTML/CSS, script & event-loop semantics, external resources, Wasm, and TLS. Continue reference-driven standards tests and fuzzing; defer JIT, GPU, HTTP/3 and advanced APIs. Never port a C shim as a shortcut; fix missing Blood capabilities upstream or in the fork.
+
+See [the four-part delivery](BROWSER_VERTICAL_SLICE.md) for current verified milestones. Next prioritize actual page fidelity (font metrics/shaping, WOFF2, SVG, CSS line wrapping and responsive layout), then deeper tab/document isolation, asynchronous renderer scheduling and native platform adapters, before additional extension work.
 
 ## References and provenance
 

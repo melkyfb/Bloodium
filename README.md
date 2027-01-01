@@ -2,9 +2,15 @@
 
 HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reusable web engine and, eventually, its standalone browser platform. Both live in this monorepo; they are not Chromium forks and do not embed Chromium, Blink, V8 or WebKit. Chromium's architecture is a reference, while web standards and reproducible conformance suites define behavior.
 
-**Status: pre-alpha laboratory software.** Trusted local fixtures and loopback HTTP are supported; an experimental headless HTTPS path now renders static public UTF-8 HTML with the pinned, unaudited Blood TLS 1.3 provider. Remote scripts are disabled. No production security or standards-conformance claim; do not enter credentials. Renderer children use preliminary Linux x86-64 seccomp and resource limits. The fixed X11/XWayland preview supports local pages and navigation; an explicit static HTTPS GUI laboratory supports small public pages; general GUI Internet navigation and native Windows GUI are pending.
+**Status: pre-alpha laboratory software.** Trusted local fixtures and loopback HTTP are supported; an experimental headless HTTPS path now renders static public UTF-8 HTML with the pinned, unaudited Blood TLS 1.3 provider. Remote scripts are disabled. No production security or standards-conformance claim; do not enter credentials. Renderer children use preliminary Linux x86-64 seccomp and resource limits. The X11/XWayland laboratory supports bounded static public HTTPS pages with restricted same-origin resources, native navigation, keyboard shortcuts and up to four independent tabs. The verified content viewport is fixed at 800×600; full responsive layout, remote scripts, general Internet navigation and native Windows GUI remain pending.
 
 **Priority:** complete the five [browser-first acceptance gates](docs/BROWSER_FIRST.md) before resuming work on Chrome extensions.
+
+## Native browser preview
+
+![Bloodium rendering melky.tech in its native X11 window](docs/screenshots/melky-tech-native-preview.png)
+
+Actual experimental HTTPS screenshot on Pop!_OS/XWayland, captured during development immediately before the tab strip was added. HTML, linked CSS and WebP image were rendered by Bloodium itself. Typography, SVG, layout fidelity and full web standards compatibility are still in development; this is not a Chrome/Firefox comparison or a production browsing claim.
 
 ## Pre-alpha distributions
 
@@ -93,11 +99,9 @@ See [network laboratory architecture and limits](docs/NETWORK_LAB.md).
 build/hemato-browser --experimental-web-ui "$PWD/build/hemato-session-renderer" "$PWD/build/hemato-network"
 ```
 
-Type a public HTTPS URL (e.g. `https://example.com/`). The separate network
+Type a public HTTPS URL (e.g. `https://example.com/`) or press Ctrl+L. Use Ctrl+T for a new tab, Ctrl+Tab to switch, Ctrl+W to close and Ctrl+R to reload. The separate network
 worker supplies a bounded, verified final URL and HTML to the broker, and the
-sandboxed renderer runs with scripts disabled. Very small UTF-8 HTML only;
-the current 4,072-byte initial request cap and synchronous deadline are
-laboratory limitations. Do not enter credentials or browse private data.
+sandboxed renderer runs with scripts disabled. UTF-8 HTML is limited to 64 KiB; same-origin CSS, PNG/JPEG/WebP and direct TrueType resources have separate strict budgets and MIME/redirect checks. The four-tab laboratory reloads the selected document from its verified snapshot; viewport reflow and full asynchronous renderer scheduling remain pending. Do not enter credentials or browse private data.
 
 
 ## Chrome extension compatibility foundation

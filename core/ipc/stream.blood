@@ -20,29 +20,40 @@ fn stream_header(kind:u8,epoch:u32,index:u16,size:u32)->std.bytes.Bytes {
 }
 
 fn stream_magic(h:[u8])->bool {
-    h.len()==HEADER_SIZE && h[0]==66u8 && h[1]==76u8 && h[2]==83u8 && h[3]==50u8 && h[4]==2u8 && h[6]==0u8 && h[7]==0u8 && u32_at(h,8u64)==1u32 && u32_at(h,12u64)!=0u32 && u16_at(h,18u64)==0u16
+    h.len()==HEADER_SIZE && h[0]==66u8 && h[1]==76u8 && h[2]==83u8 && h[3]==50u8 && h[4]==2u8 && h[7]==0u8 && u32_at(h,8u64)==1u32 && u32_at(h,12u64)!=0u32 && u16_at(h,18u64)==0u16
 }
 
 pub fn stream_epoch(h:[u8])->u32 {if stream_magic(h) {u32_at(h,12u64)} else {0u32}}
 
 pub fn stream_total(h:[u8])->Option<u64> {
-    if !stream_magic(h) || h[5]!=1u8 || u16_at(h,16u64)!=0u16 {return .None}
+    if !stream_magic(h) || h[5]!=1u8 || (h[6]!=0u8 && h[6]!=2u8 && h[6]!=3u8) || u16_at(h,16u64)!=0u16 {return .None}
     let total=u32_at(h,20u64).to_u64()
-    if total==0u64 || total>MAX_REQUEST {return .None}
+    if total==0u64 || total>(if h[6]==3u8 {MAX_PUBLIC_BUNDLE} else {MAX_REQUEST}) {return .None}
     .Some(total)
 }
 
 pub fn stream_chunk_size(h:[u8],epoch:u32,index:u16,remaining:u64)->Option<u64> {
-    if !stream_magic(h) || h[5]!=5u8 || u32_at(h,12u64)!=epoch || u16_at(h,16u64)!=index || remaining==0u64 || remaining>MAX_REQUEST {return .None}
+    if !stream_magic(h) || h[5]!=5u8 || h[6]!=0u8 || u32_at(h,12u64)!=epoch || u16_at(h,16u64)!=index || remaining==0u64 || remaining>MAX_PUBLIC_BUNDLE {return .None}
     let size=u32_at(h,20u64).to_u64()
     if size!=std.num.min(STREAM_CHUNK,remaining) {return .None}
     .Some(size)
 }
 
-pub fn session_stream_load(epoch:u32,html:str)->Vec<u8> {
-    if epoch==0u32 || html.len()==0u64 || html.len()>MAX_REQUEST {return []}
+pub fn session_stream_load(epoch:u32,html:str)->Vec<u8> {stream_load_mode(epoch,html,0u8)}
+
+pub fn session_public_load(epoch:u32,html:str)->Vec<u8> {stream_load_mode(epoch,html,2u8)}
+
+pub fn session_bundle_load(epoch:u32,doc:PublicDocument)->Vec<u8> {
+    if !public_document_valid(doc) {return []}
+    stream_load_mode(epoch,std.json.encode(doc),3u8)
+}
+
+fn stream_load_mode(epoch:u32,html:str,mode:u8)->Vec<u8> {
+    if epoch==0u32 || html.len()==0u64 || html.len()>(if mode==3u8 {MAX_PUBLIC_BUNDLE} else {MAX_REQUEST}) {return []}
     let bytes=std.bytes.of_str(html)
-    let out=stream_header(1u8,epoch,0u16,bytes.len().to_u32())
+    let header=stream_header(1u8,epoch,0u16,bytes.len().to_u32()).into_vec()
+    header[6]=mode
+    let out=std.bytes.Bytes.from_vec(move header)
     let offset=0u64
     let index=0u16
     while offset<bytes.len() {

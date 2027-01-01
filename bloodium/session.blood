@@ -5,6 +5,9 @@ namespace bloodium
 pub struct DocumentSession {
     vm: engine.js.Session
     scripts_enabled: bool
+    external:Vec<engine.css.ExternalStyle>
+    images:Vec<engine.paint.ExternalImage>
+    fonts:Vec<gfx.raster.FontAtlas>
     width: u64
     height: u64
     scroll: u64
@@ -13,14 +16,21 @@ pub struct DocumentSession {
     layout: engine.layout.LayoutResult
 }
 
-pub fn open_session(html: str, width: u64, height: u64, run_js: bool) -> DocumentSession {
+pub fn open_session(html:str,width:u64,height:u64,run_js:bool)->DocumentSession {open_session_styles(html,width,height,run_js,[])}
+
+pub fn open_session_styles(html: str, width: u64, height: u64, run_js: bool,external:Vec<engine.css.ExternalStyle>) -> DocumentSession {
+    open_session_resources(html,width,height,run_js,external,[],[])
+}
+
+pub fn open_session_resources(html:str,width:u64,height:u64,run_js:bool,external:Vec<engine.css.ExternalStyle>,images:Vec<engine.paint.ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>)->DocumentSession {
     let doc = engine.html.parse(html)
     let scripts = if run_js { collect_scripts(doc).inline.clone() } else { [] }
     let vm = engine.js.start_session(doc, scripts)
     doc = engine.js.session_document(vm)
-    let cs = engine.css.compute_document_styles(doc, width.to_f64(), height.to_f64())
+    let cs = engine.css.compute_document_styles_external(doc,width.to_f64(),height.to_f64(),external)
+    apply_image_sizes(doc,mut cs,images)
     let res = engine.layout.layout_document(doc, cs, width.to_f64(), height.to_f64())
-    DocumentSession { vm: vm, scripts_enabled: run_js, width: width, height: height, scroll: 0u64, doc: doc, styles: cs, layout: res }
+    DocumentSession { vm: vm, scripts_enabled: run_js,external:external.clone(),images:images.clone(),fonts:fonts.clone(), width: width, height: height, scroll: 0u64, doc: doc, styles: cs, layout: res }
 }
 
 pub fn session_failed(s: DocumentSession) -> bool { engine.js.session_failed(s.vm) }
@@ -56,8 +66,8 @@ fn hit(b: engine.layout.LayoutBox, x: f64, y: f64, depth: u64) -> engine.dom.Nod
 }
 
 /// Typed destination, deliberately no URL, file path or script payload.
-@derive(Copy, Eq)
-pub enum LinkIntent { Noop, Home, Demo, Blocked }
+@derive(Eq)
+pub enum LinkIntent { Noop, Home, Demo, Blocked, Href{href:str} }
 
 fn nearest_link(doc: engine.dom.Document, target: engine.dom.NodeId) -> engine.dom.NodeId {
     let node = target
@@ -69,11 +79,15 @@ fn nearest_link(doc: engine.dom.Document, target: engine.dom.NodeId) -> engine.d
     engine.dom.NodeId.none()
 }
 
-fn link_intent(doc: engine.dom.Document, link: engine.dom.NodeId) -> LinkIntent {
+fn link_intent(doc: engine.dom.Document, link: engine.dom.NodeId, remote:bool) -> LinkIntent {
     if link.is_none() || !engine.dom.valid(doc, link) { return .Noop }
     let .Some(href) = engine.dom.get_attr(doc, link, "href") else { return .Noop }
     let target = engine.dom.get_attr(doc, link, "target") ?? ""
     if (target != "" && target != "_self") || engine.dom.get_attr(doc, link, "download").is_some() { return .Blocked }
+    if remote {
+        if href.len()==0u64 || href.len()>2048u64 {return .Blocked}
+        return .Href{href:href.clone()}
+    }
     match href {
         "about:home" => .Home
         "about:demo" => .Demo
@@ -81,7 +95,9 @@ fn link_intent(doc: engine.dom.Document, link: engine.dom.NodeId) -> LinkIntent 
     }
 }
 
-pub fn session_click(mut s: DocumentSession, x: u64, y: u64) -> LinkIntent {
+pub fn session_click(mut s:DocumentSession,x:u64,y:u64)->LinkIntent {session_click_mode(mut s,x,y,false)}
+
+pub fn session_click_mode(mut s: DocumentSession, x: u64, y: u64, remote:bool) -> LinkIntent {
     if x >= s.width || y >= s.height || session_failed(s) { return .Noop }
     let node = hit(s.layout.root, x.to_f64(), (y + s.scroll).to_f64(), 0u64)
     if node.is_none() { return .Noop }
@@ -90,14 +106,51 @@ pub fn session_click(mut s: DocumentSession, x: u64, y: u64) -> LinkIntent {
     if s.scripts_enabled {
         canceled = engine.js.session_click(mut s.vm, node)
         s.doc = engine.js.session_document(s.vm)
-        s.styles = engine.css.compute_document_styles(s.doc, s.width.to_f64(), s.height.to_f64())
+        s.styles = engine.css.compute_document_styles_external(s.doc,s.width.to_f64(),s.height.to_f64(),s.external)
+        apply_image_sizes(s.doc,mut s.styles,s.images)
         s.layout = engine.layout.layout_document(s.doc, s.styles, s.width.to_f64(), s.height.to_f64())
         s.scroll = std.num.min(s.scroll, session_max_scroll(s))
     }
     if canceled || session_failed(s) { return .Noop }
-    link_intent(s.doc, link)
+    link_intent(s.doc, link,remote)
 }
 
 pub fn session_raster(s: DocumentSession) -> gfx.raster.Image {
-    engine.paint.paint_scrolled_viewport(s.doc, s.styles, s.layout, s.height, s.scroll)
+    engine.paint.paint_scrolled_resources(s.doc,s.styles,s.layout,s.height,s.scroll,s.images,s.fonts)
+}
+
+/// Basic replaced-element layout. Author pixel dimensions beat HTML
+/// attributes, then intrinsic dimensions/aspect ratio; inline images gain
+/// an atomic inline-block. Full object-fit / responsive srcset are pending.
+fn image_attr(doc:engine.dom.Document,id:engine.dom.NodeId,name:str)->Option<f64> {
+    let .Some(raw)=engine.dom.get_attr(doc,id,name) else {return .None}
+    let value=try {std.num.parse_f64(raw)?} catch {std.Malformed{..}=>return .None}
+    if std.f64.is_nan(value) || std.f64.is_infinite(value) || value<0.0 || value>4096.0 {return .None}
+    .Some(value)
+}
+fn apply_image_sizes(doc:engine.dom.Document,mut cs:engine.css.ComputedStyles,images:Vec<engine.paint.ExternalImage>) {
+    for i in 0u64..cs.entries.len() {
+        let id=cs.entries[i].node
+        if engine.dom.tag_name(doc,id)=="img" {
+            if engine.dom.get_attr(doc,id,"src") is .Some(src) {
+                for res in images {
+                    if res.src==src {
+                        let style=cs.entries[i].style
+                        if style.display is engine.css.Display.Inline {style.display=engine.css.Display.InlineBlock}
+                        let iw=res.image.w.to_f64()
+                        let ih=res.image.h.to_f64()
+                        let auto_w=style.width is engine.css.Dim.Auto
+                        if auto_w {style.width=engine.css.Dim.Px{v:image_attr(doc,id,"width")??iw}}
+                        if style.height is engine.css.Dim.Auto {
+                            let w=if style.width is engine.css.Dim.Px{v} {v} else {iw}
+                            let h=if auto_w {image_attr(doc,id,"height")??(w*ih/iw)} else {w*ih/iw}
+                            style.height=engine.css.Dim.Px{v:h}
+                        }
+                        cs.entries[i].style=style
+                        break
+                    }
+                }
+            }
+        }
+    }
 }

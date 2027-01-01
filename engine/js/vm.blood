@@ -310,6 +310,28 @@ fn wrap_classlist(mut rt: Runtime, node: engine.dom.NodeId) -> u64 {
     id
 }
 
+fn wrap_dataset(mut rt:Runtime,node:engine.dom.NodeId)->u64 {
+    // Native kind 13: a live DOMStringMap restricted to data-* attributes.
+    let id=new_obj(mut rt,13u8)
+    rt.objects[id].dom=.Some(node)
+    id
+}
+
+fn dataset_key(name:str)->Option<str> {
+    if name.len()==0u64 || name.len()>128u64 {return .None}
+    let out="data-"
+    for i in 0u64..name.len() {
+        let b=name.byte(i)
+        if b>=65u8 && b<=90u8 {out.push_byte(45u8);out.push_byte(b+32u8)}
+        else if (b>=97u8 && b<=122u8) || (b>=48u8 && b<=57u8) || b==95u8 || b==46u8 || b==58u8 {out.push_byte(b)}
+        else if b==45u8 {
+            if i+1u64<name.len() && name.byte(i+1u64)>=97u8 && name.byte(i+1u64)<=122u8 {return .None}
+            out.push_byte(b)
+        } else {return .None}
+    }
+    .Some(out)
+}
+
 fn push_env(mut rt: Runtime, parent: Option<u64>) -> u64 {
     let vars: Map<str, Value> = Map.new()
     rt.envs.push(Env { vars: vars, parent: parent })
@@ -907,18 +929,14 @@ fn js_parse_float(s: str) -> f64 {
 // Property access: primitives, objects, DOM wrappers and style/classList proxies
 // ---------------------------------------------------------------------------
 
-fn camel_to_kebab(s: str) -> str {
-    let out = ""
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b >= 'A' && b <= 'Z' {
-            out.push_byte('-')
-            out.push_byte(b + 32u8)
-        } else {
-            out.push_byte(b)
-        }
+fn camel_to_kebab(s:str)->str {
+    let out=std.bytes.Bytes.new()
+    for i in 0u64..s.len() {
+        let b=s.byte(i)
+        if b>=65u8 && b<=90u8 {out.push_byte(45u8);out.push_byte(b+32u8)}
+        else {out.push_byte(b)}
     }
-    out
+    try {out.to_str()?} catch {std.Malformed{..}=>""}
 }
 
 fn expanded_names(prop: str) -> Vec<str> {
@@ -990,6 +1008,14 @@ fn get_object_prop(mut rt: Runtime, id: u64, name: str) -> Value {
         if name == "LN2" { return v_num(0.6931471805599453) }
         if name == "LN10" { return v_num(2.302585092994046) }
         if name == "SQRT2" { return v_num(1.4142135623730951) }
+    }
+    if native==13u8 {
+        if rt.objects[id].dom is .Some(node) {
+            if dataset_key(name) is .Some(key) {
+                if engine.dom.get_attr(rt.doc,node,key) is .Some(value) {return v_str(value)}
+            }
+        }
+        return Value.Undefined
     }
     if native == 4u8 {
         let om = rt.objects[id].dom
@@ -1126,6 +1152,7 @@ fn get_dom_prop(mut rt: Runtime, nid: engine.dom.NodeId, name: str) -> Value {
         if name == "className" { return v_str(engine.dom.get_attr(rt.doc, nid, "class") ?? "") }
         if name == "style" { return Value.Object { id: wrap_style(mut rt, nid) } }
         if name == "classList" { return Value.Object { id: wrap_classlist(mut rt, nid) } }
+        if name=="dataset" {return Value.Object{id:wrap_dataset(mut rt,nid)}}
         if name == "value" { return v_str(engine.dom.get_attr(rt.doc, nid, "value") ?? "") }
         if name == "checked" { return v_bool(engine.dom.has_attr(rt.doc, nid, "checked")) }
         if name == "disabled" { return v_bool(engine.dom.has_attr(rt.doc, nid, "disabled")) }
@@ -1156,6 +1183,12 @@ fn get_dom_prop(mut rt: Runtime, nid: engine.dom.NodeId, name: str) -> Value {
 fn set_prop(mut rt: Runtime, recv: Value, name: str, val: Value) {
     if recv is Value.Object { id } {
         let native = rt.objects[id].native
+        if native==13u8 {
+            if rt.objects[id].dom is .Some(node) && engine.dom.valid(rt.doc,node) {
+                if dataset_key(name) is .Some(key) {engine.dom.set_attr(mut rt.doc,node,key,to_string_value(val))}
+            }
+            return
+        }
         if native == 4u8 {
             let owner = rt.objects[id].dom
             if owner is .Some(nid) && engine.dom.valid(rt.doc, nid) {
@@ -1339,6 +1372,7 @@ fn call_method(mut rt: Runtime, recv: Value, name: str, args: Vec<Value>) -> Val
                 warn_unsupported(mut rt, "location.${name}")
                 return Value.Undefined
             }
+            if native==13u8 {fail_rt(mut rt,"TypeError: dataset property is not a function");return Value.Undefined}
             let domopt = rt.objects[id].dom
             if domopt is .Some(nid) && engine.dom.valid(rt.doc, nid) {
                 if engine.dom.kind(rt.doc, nid) is engine.dom.NodeKind.Document {
@@ -1866,6 +1900,7 @@ fn call_document_method(mut rt: Runtime, name: str, args: Vec<Value>) -> Value {
 
 fn resolve_node(rt: Runtime, v: Value) -> Option<engine.dom.NodeId> {
     if v is Value.Object { id } {
+        if rt.objects[id].native!=0u8 {return .None}
         let d = rt.objects[id].dom
         if d is .Some(n) && engine.dom.valid(rt.doc, n) { return Option.Some(n) }
     }
@@ -2001,6 +2036,20 @@ fn call_element_method(mut rt: Runtime, nid: engine.dom.NodeId, name: str, args:
         let an = to_string_value(arg_of(args, 0u64))
         if !engine.dom.valid(rt.doc, nid) { return Value.Bool { v: false } }
         return v_bool(engine.dom.has_attr(rt.doc, nid, an.clone()))
+    }
+    if name=="toggleAttribute" {
+        let key=to_string_value(arg_of(args,0u64))
+        if !engine.dom.valid(rt.doc,nid) || key.len()==0u64 || key.len()>128u64 {return v_bool(false)}
+        for i in 0u64..key.len() {let b=key.byte(i);if b<=32u8 || b>=127u8 || b==34u8 || b==39u8 || b==60u8 || b==62u8 || b==61u8 {return v_bool(false)}}
+        let on=if args.len()>1u64 {to_bool(args[1])} else {!engine.dom.has_attr(rt.doc,nid,key)}
+        if on {if !engine.dom.has_attr(rt.doc,nid,key) {engine.dom.set_attr(mut rt.doc,nid,key,"")}}
+        else {engine.dom.remove_attr(mut rt.doc,nid,key)}
+        return v_bool(on)
+    }
+    if name=="getAttributeNames" {
+        let names:Vec<Value>=[]
+        for a in engine.dom.attrs_of(rt.doc,nid) {names.push(v_str(a.name))}
+        return new_array(mut rt,names)
     }
     if name == "removeAttribute" {
         let an = to_string_value(arg_of(args, 0u64))

@@ -56,22 +56,27 @@ fn top_level_split(input: str, sep: u8) -> Vec<str> {
 }
 
 fn split_tokens(input: str) -> Vec<str> {
-    let out: Vec<str> = []
-    let cur = ""
-    let i: u64 = 0
-    let depth: i64 = 0
-    while i < input.len() {
-        let b = input.byte(i)
-        if b == '(' { depth = depth + 1; cur.push_byte(b) }
-        else if b == ')' { if depth > 0 { depth = depth - 1 }; cur.push_byte(b) }
-        else if depth == 0 && (b == ' ' || b == '\t' || b == '\n' || b == '\r') {
-            if cur.len() > 0 { out.push(cur.clone()); cur.clear() }
-        } else {
-            cur.push_byte(b)
+    let out:Vec<str>=[]
+    let start=0u64
+    let i=0u64
+    let depth=0i64
+    let quote=0u8
+    let escaped=false
+    while i<input.len() {
+        let b=input.byte(i)
+        if escaped {escaped=false}
+        else if b==92u8 {escaped=true}
+        else if quote!=0u8 {if b==quote {quote=0u8}}
+        else if b==34u8 || b==39u8 {quote=b}
+        else if b==40u8 {depth+=1i64}
+        else if b==41u8 {if depth>0i64 {depth-=1i64}}
+        else if depth==0i64 && (b==32u8 || b==9u8 || b==10u8 || b==13u8) {
+            if i>start {out.push(input[start..i].clone())}
+            start=i+1u64
         }
-        i = i + 1
+        i+=1u64
     }
-    if cur.len() > 0 { out.push(cur.clone()) }
+    if start<input.len() {out.push(input[start..input.len()].clone())}
     out
 }
 
@@ -116,14 +121,19 @@ fn expand_border_side(mut out: Vec<Declaration>, side: str, value: str, importan
 }
 
 fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, important: bool) {
-    let name = std.text.ascii_lower_str(name_raw.trim())
+    let name=if name_raw.trim().starts_with("--") {name_raw.trim().clone()} else {std.text.ascii_lower_str(name_raw.trim())}
     let value = value_raw.trim().clone()
     if value.len() == 0 { return }
+    if name.starts_with("--") || value.contains("var(") {
+        out.push(Declaration{name:name,value:value,important:important})
+        return
+    }
     if value == "inherit" || value == "initial" || value == "unset" {
         // Inheritance is the default for inherited fields and child styles start from
         // inherited values; `initial`/`unset` are approximated by ignoring the declaration.
         return
     }
+    if name=="inset" {expand_four(mut out,"","",value,important);return}
     if name == "margin" {
         expand_four(mut out, "margin-", "", value, important)
         return
@@ -173,7 +183,10 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
     }
     if name == "font" {
         let tokens = split_tokens(value)
+        let size_seen=false
+        let family=""
         for tok in tokens {
+            if size_seen {if family.len()>0u64 {family.push(" ")};family.push(tok);continue}
             let low = std.text.ascii_lower_str(tok.clone())
             if low == "italic" || low == "oblique" {
                 out.push(Declaration { name: "font-style", value: low.clone(), important: important })
@@ -185,7 +198,8 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
                 out.push(Declaration { name: "font-weight", value: "300".clone(), important: important })
             } else if low == "normal" || low == "small-caps" {
                 // Ignored for this bitmap font profile.
-            } else if has_unit_suffix(low.clone()) || low == "x-small" || low == "small" || low == "medium" || low == "large" || low == "x-large" || low == "xx-large" {
+            } else if has_unit_suffix(low.clone()) || low.starts_with("clamp(") || low.starts_with("min(") || low.starts_with("max(") || low == "x-small" || low == "small" || low == "medium" || low == "large" || low == "x-large" || low == "xx-large" {
+                size_seen=true
                 let slash = find_char(low, '/')
                 if slash < low.len() {
                     let size = low[0..slash].clone()
@@ -197,6 +211,7 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
                 }
             }
         }
+        if family.len()>0u64 {out.push(Declaration{name:"font-family",value:family,important:important})}
         return
     }
     out.push(Declaration { name: name, value: value, important: important })
@@ -241,32 +256,50 @@ pub fn parse_declarations_block(input: str) -> Vec<Declaration> {
 // Stylesheet parser
 // ---------------------------------------------------------------------------
 
-fn strip_comments(input: str) -> str {
-    let out = ""
-    let i: u64 = 0
-    while i < input.len() {
-        if i + 1 < input.len() && input.byte(i) == '/' && input.byte(i + 1) == '*' {
-            let j = i + 2
-            while j + 1 < input.len() && !(input.byte(j) == '*' && input.byte(j + 1) == '/') { j = j + 1 }
-            i = if j + 1 < input.len() { j + 2 } else { input.len() }
-            out.push(" ")
-        } else {
-            out.push_byte(input.byte(i))
-            i = i + 1
+fn strip_comments(input:str)->str {
+    let out=std.bytes.Bytes.new()
+    let i=0u64
+    let start=0u64
+    let quote=0u8
+    let escaped=false
+    while i<input.len() {
+        let ch=input.byte(i)
+        if escaped {escaped=false;i+=1u64;continue}
+        if ch==92u8 {escaped=true;i+=1u64;continue}
+        if quote!=0u8 {
+            if ch==quote {quote=0u8}
+            i+=1u64
+            continue
         }
+        if ch==34u8 || ch==39u8 {quote=ch;i+=1u64;continue}
+        if i+1u64<input.len() && ch==47u8 && input.byte(i+1u64)==42u8 {
+            // ASCII delimiters always occur on UTF-8 boundaries.
+            out.push_str(input[start..i].clone())
+            let j=i+2u64
+            while j+1u64<input.len() && !(input.byte(j)==42u8 && input.byte(j+1u64)==47u8) {j+=1u64}
+            i=if j+1u64<input.len() {j+2u64} else {input.len()}
+            out.push_str(" ")
+            start=i
+        } else {i+=1u64}
     }
-    out
+    out.push_str(input[start..input.len()].clone())
+    try {out.to_str()?} catch {std.Malformed{..}=>""}
 }
 
 /// Parses a CSS stylesheet. Nested at-rule blocks (`@media`, `@supports`, `@keyframes`) are
 /// skipped; `@media screen`/`all` and `@media (min-width: ...)` are flattened conservatively
 /// only for the simple screen/all case. Unknown at-rules are ignored.
-pub fn parse_stylesheet(input: str, origin: u8) -> Stylesheet {
+pub fn parse_stylesheet(input:str,origin:u8)->Stylesheet {parse_stylesheet_viewport(input,origin,800.0,600.0)}
+
+pub fn parse_stylesheet_viewport(input:str,origin:u8,vw:f64,vh:f64)->Stylesheet {parse_sheet_bounded(input,origin,vw,vh,0u64)}
+
+fn parse_sheet_bounded(input:str,origin:u8,vw:f64,vh:f64,level:u64)->Stylesheet {
+    if level>=8u64 {return Stylesheet.empty()}
     let text = strip_comments(input)
     let rules: Vec<Rule> = []
     let order: u64 = 0
     let i: u64 = 0
-    while i < text.len() {
+    while i < text.len() && rules.len()<4096u64 {
         while i < text.len() && (text.byte(i) == ' ' || text.byte(i) == '\t' || text.byte(i) == '\n' || text.byte(i) == '\r') { i = i + 1 }
         if i >= text.len() { break }
         if text.byte(i) == '@' {
@@ -275,6 +308,7 @@ pub fn parse_stylesheet(input: str, origin: u8) -> Stylesheet {
             while j < text.len() && text.byte(j) != ';' && text.byte(j) != '{' { j = j + 1 }
             if j < text.len() && text.byte(j) == '{' {
                 let start = i
+                let block_begin=j
                 let depth: i64 = 0
                 while j < text.len() {
                     let b = text.byte(j)
@@ -282,17 +316,15 @@ pub fn parse_stylesheet(input: str, origin: u8) -> Stylesheet {
                     else if b == '}' { depth = depth - 1; if depth == 0 { j = j + 1; break } }
                     j = j + 1
                 }
-                let prelude = std.text.ascii_lower_str(text[start..j].clone())
-                // Flatten simple screen/all media blocks.
-                if prelude.starts_with("@media") {
-                    if find_char(prelude, '{') < prelude.len() && (prelude.contains("all") || prelude.contains("screen") || prelude.contains("min-width") || prelude.contains("max-width")) {
-                        let inner_start = find_char(text[start..j].clone(), '{') + start + 1
-                        let inner = if j > inner_start { text[inner_start..j - 1].clone() } else { "" }
-                        let sub = parse_stylesheet(inner, origin)
-                        for r in sub.rules {
-                            rules.push(Rule { selectors: r.selectors.clone(), declarations: r.declarations.clone(), origin: r.origin, order: order })
-                            order = order + 1
-                        }
+                let prelude=std.text.ascii_lower_str(text[start..block_begin].trim())
+                let enabled=if prelude.starts_with("@media") {media_matches(prelude[6u64..prelude.len()],vw,vh)} else {prelude.starts_with("@layer")}
+                if enabled && depth==0i64 && j>block_begin+1u64 {
+                    let inner=text[block_begin+1u64..j-1u64].clone()
+                    let sub=parse_sheet_bounded(inner,origin,vw,vh,level+1u64)
+                    for r in sub.rules {
+                        if rules.len()>=4096u64 {break}
+                        rules.push(Rule{selectors:r.selectors.clone(),declarations:r.declarations.clone(),origin:r.origin,order:order})
+                        order+=1u64
                     }
                 }
                 i = j
@@ -517,6 +549,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             else if low == "list-item" { s.display = Display.ListItem }
             else if low == "none" { s.display = Display.None }
             else if low == "flex" { s.display = Display.Flex }
+            else if low=="grid" || low=="inline-grid" {s.display=Display.Grid}
             else if low == "table" { s.display = Display.Table }
             else if low == "table-row" || low == "table-row-group" || low == "table-header-group" || low == "table-footer-group" { s.display = Display.Block }
             else if low == "table-cell" { s.display = Display.InlineBlock }
@@ -537,6 +570,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             let c = parse_color(v.clone())
             if c is .Some(col) { s.background_color = col }
         },
+        "font-family" => {s.font_family=font_family_key(value)}
         "font-size" => {
             let f = parse_font_size(v.clone(), parent_fs, root_fs, vw, vh)
             if f is .Some(px) { s.font_size = std.num.max<f64>(px, 4.0) }
@@ -582,13 +616,22 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             let f = try { std.num.parse_f64(v.clone())? } catch { std.Malformed { .. } => 1.0 }
             s.opacity = std.num.min<f64>(1.0, std.num.max<f64>(0.0, f))
         },
-        "width" | "height" | "min-width" | "max-width" | "min-height" => {
+        "top" | "right" | "bottom" | "left" => {
+            if parse_dim(v,fs,root_fs,vw,vh) is .Some(d) {
+                if name=="top" {s.inset_top=d}
+                else if name=="right" {s.inset_right=d}
+                else if name=="bottom" {s.inset_bottom=d}
+                else {s.inset_left=d}
+            }
+        }
+        "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height" => {
             let d = if v == "auto" { Option.Some(Dim.Auto) } else { parse_dim(v.clone(), fs, root_fs, vw, vh) }
             if d is .Some(dim) {
                 if name == "width" { s.width = dim }
                 else if name == "height" { s.height = dim }
                 else if name == "min-width" { s.min_width = dim }
                 else if name == "max-width" { s.max_width = dim }
+                else if name=="max-height" {s.max_height=dim}
                 else { s.min_height = dim }
             }
         },
@@ -658,6 +701,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             else if low == "flex-start" || low == "start" { s.align_items = Align.Start }
             else if low == "stretch" { s.align_items = Align.Stretch }
         },
+        "grid-template-columns" => {if parse_grid_tracks(v) is .Some(tracks) {s.grid_tracks=tracks}}
         "gap" | "row-gap" | "column-gap" => {
             let d = parse_dim(v.clone(), fs, root_fs, vw, vh)
             if d is .Some(Dim.Px { v: px }) { s.gap = px }
@@ -685,8 +729,10 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
 }
 
 fn collect_candidates(doc: engine.dom.Document, id: engine.dom.NodeId, sheets: Vec<Stylesheet>, mut out: Vec<Candidate>) {
+    let global_order=0u64
     for sheet in sheets {
         for rule in sheet.rules {
+            global_order+=1u64
             let matched = false
             let best_id: u32 = 0u32
             let best_class: u32 = 0u32
@@ -713,7 +759,7 @@ fn collect_candidates(doc: engine.dom.Document, id: engine.dom.NodeId, sheets: V
                     spec_id: best_id
                     spec_class: best_class
                     spec_type: best_type
-                    order: rule.order
+                    order: global_order
                     inline: false
                 })
             }
@@ -749,15 +795,15 @@ pub fn compute_styles(doc: engine.dom.Document, author_sheets: Vec<Stylesheet>, 
     let root_fs: f64 = 16.0
     let result = ComputedStyles.empty()
     let root_style = Style.initial()
-    compute_recursive(doc, doc.root, root_style, sheets, vw, vh, root_fs, mut result)
+    compute_recursive(doc,doc.root,root_style,sheets,vw,vh,root_fs,[],mut result)
     result
 }
 
-fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_style: Style, sheets: Vec<Stylesheet>, vw: f64, vh: f64, root_fs: f64, mut out: ComputedStyles) {
+fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_style: Style, sheets: Vec<Stylesheet>, vw: f64, vh: f64, root_fs: f64,parent_vars:Vec<Variable>,mut out: ComputedStyles) {
     let k = engine.dom.kind(doc, id)
     if k is engine.dom.NodeKind.Document || k is engine.dom.NodeKind.Fragment {
         for c in engine.dom.children_of(doc, id) {
-            compute_recursive(doc, c, parent_style, sheets, vw, vh, root_fs, mut out)
+            compute_recursive(doc,c,parent_style,sheets,vw,vh,root_fs,parent_vars,mut out)
         }
         return
     }
@@ -769,32 +815,54 @@ fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_sty
     for c in cands {
         insert_candidate_after_sorted(mut sorted, c.clone())
     }
+    let vars=parent_vars.clone()
+    for c in sorted {if c.name.starts_with("--") {set_variable(mut vars,c.name,c.value)}}
     for c in sorted {
-        apply_property(mut st, c.name, c.value, parent_style.font_size, root_fs, vw, vh)
+        if !c.name.starts_with("--") {
+            if c.value.contains("var(") {
+                if resolve_vars(c.value,vars,[],0u64) is .Some(value) {
+                    let expanded:Vec<Declaration>=[]
+                    expand_declaration(mut expanded,c.name,value,c.important)
+                    for d in expanded {apply_property(mut st,d.name,d.value,parent_style.font_size,root_fs,vw,vh)}
+                }
+            } else {apply_property(mut st,c.name,c.value,parent_style.font_size,root_fs,vw,vh)}
+        }
     }
     out.entries.push(ComputedStyle { node: id, style: st })
     for c in engine.dom.children_of(doc, id) {
-        compute_recursive(doc, c, st, sheets, vw, vh, root_fs, mut out)
+        compute_recursive(doc,c,st,sheets,vw,vh,root_fs,vars,mut out)
     }
 }
 
 /// Convenience: gathers `<style>` elements from the document, parses them and computes styles.
 pub fn compute_document_styles(doc: engine.dom.Document, vw: f64, vh: f64) -> ComputedStyles {
-    let sheets: Vec<Stylesheet> = []
-    collect_style_sheets(doc, doc.root, mut sheets)
-    compute_styles(doc, sheets, vw, vh)
+    compute_document_styles_external(doc,vw,vh,[])
 }
 
-fn collect_style_sheets(doc: engine.dom.Document, id: engine.dom.NodeId, mut out: Vec<Stylesheet>) {
+pub struct ExternalStyle {pub href:str,pub css:str}
+
+pub fn compute_document_styles_external(doc:engine.dom.Document,vw:f64,vh:f64,external:Vec<ExternalStyle>)->ComputedStyles {
+    let sheets:Vec<Stylesheet>=[]
+    collect_style_sheets(doc,doc.root,external,vw,vh,mut sheets)
+    compute_styles(doc,sheets,vw,vh)
+}
+
+fn collect_style_sheets(doc:engine.dom.Document,id:engine.dom.NodeId,external:Vec<ExternalStyle>,vw:f64,vh:f64,mut out:Vec<Stylesheet>) {
     if engine.dom.kind(doc, id) is engine.dom.NodeKind.Element {
         let tag = engine.dom.tag_name(doc, id)
         if tag == "style" {
             let css_text = engine.dom.text_content(doc, id)
-            out.push(parse_stylesheet(css_text, 1u8))
+            out.push(parse_stylesheet_viewport(css_text,1u8,vw,vh))
+        } else if tag=="link" {
+            if engine.dom.static_stylesheet_href(doc,id) is .Some(href) {
+                for style in external {
+                    if style.href==href {out.push(parse_stylesheet_viewport(style.css,1u8,vw,vh));break}
+                }
+            }
         }
     }
     for c in engine.dom.children_of(doc, id) {
-        collect_style_sheets(doc, c, mut out)
+        collect_style_sheets(doc,c,external,vw,vh,mut out)
     }
 }
 
@@ -865,4 +933,27 @@ test "important beats normal and author important beats ua important" {
     let cs = compute_styles(doc, sheets, 800.0, 600.0)
     // Inline important and author important are both author-origin; inline wins.
     assert cs.get(p).color == rgba(255, 0, 0, 255)
+}
+
+test "CSS scanner preserves split UTF-8 and quoted comment text" {
+    assert strip_comments("/*é*/ p {font-family:'Café';content:'/*x*/'}")=="  p {font-family:'Café';content:'/*x*/'}"
+    assert split_tokens("1px 'Café com leite' 2px")==["1px","'Café com leite'","2px"]
+    let result=parse_stylesheet("body {font-family:'Café';color:red}",1u8)
+    assert result.rules.len()==1u64
+}
+
+test "custom properties inherit, resolve fallback and expand shorthand without recursion" {
+    let doc=engine.html.parse("<style>:root{--ink:#123456;--bg:#e2e9f6;--cycle:var(--cycle)}body{background:var(--bg);color:var(--ink)}p{color:var(--missing,#abcdef);background:var(--cycle,#314159)}</style><p>test</p>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let body=engine.dom.find_first(doc,doc.root,"body")
+    let p=engine.dom.find_first(doc,doc.root,"p")
+    assert cs.get(body).background_color==0xffe2e9f6u32 && cs.get(body).color==0xff123456u32
+    assert cs.get(p).color==0xffabcdefu32 && cs.get(p).background_color==0xff314159u32
+}
+
+test "responsive width media and source order respect actual viewport" {
+    let doc=engine.html.parse("<style>body{background:#111111}@media (width>=40rem){body{background:#123456}}@media (width>=64rem){body{background:#ff0000}}@media (prefers-color-scheme:dark){body{background:#000000}}</style><body>test</body>")
+    let body=engine.dom.find_first(doc,doc.root,"body")
+    assert compute_document_styles(doc,800.0,600.0).get(body).background_color==0xff123456u32
+    assert compute_document_styles(doc,500.0,600.0).get(body).background_color==0xff111111u32
 }
