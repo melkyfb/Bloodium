@@ -143,6 +143,32 @@ fn count_scalars(s: str) -> u64 {
 /// Measure after whitespace collapsing, using the same face advances as paint.
 fn collapsed_width(cs:engine.css.ComputedStyles,style:engine.css.Style,value:str)->f64 {
     if style.white_space is .Pre {return engine.css.text_advance(cs,style,value)}
+    if style.white_space is .PreWrap || style.white_space is .PreLine {
+        let preserve=style.white_space is .PreWrap
+        let maximum:f64=0.0
+        let line:f64=0.0
+        let pending=false
+        let i=0u64
+        let sw=engine.css.glyph_width(cs,style,32u32)
+        while i<value.len() {
+            let d=std.text.decode_char(value,i)
+            let cp:u32=d.c
+            if cp==10u32 || cp==13u32 {
+                maximum=std.num.max(maximum,line)
+                line=0.0
+                pending=false
+            } else if cp==32u32 || cp==9u32 || (!preserve && cp==12u32) {
+                if preserve {line+=if cp==9u32 {sw*4.0} else {sw}}
+                else {pending=line>0.0}
+            } else {
+                if pending {line+=sw}
+                pending=false
+                line+=engine.css.glyph_width(cs,style,cp)
+            }
+            i+=d.len
+        }
+        return std.num.max(maximum,line)
+    }
     let i=0u64
     let width=0.0
     let in_ws=false
@@ -396,16 +422,16 @@ fn empty_inline_box(node: engine.dom.NodeId) -> LayoutBox {
 }
 
 fn push_text_tokens(mut tokens: Vec<InlineToken>, text: str, style: engine.css.Style) {
-    if style.white_space is engine.css.WhiteSpace.Pre {
+    if style.white_space is engine.css.WhiteSpace.Pre || style.white_space is engine.css.WhiteSpace.PreWrap {
         let word = ""
         let i: u64 = 0
         while i < text.len() {
             let b = text.byte(i)
-            if b == '\r' { i = i + 1; continue }
-            if b == '\n' {
+            if b == '\n' || b == '\r' {
                 if word.len() > 0 { tokens.push(InlineToken { kind: TokenKind.Word, text: word.clone(), style: style, box: empty_inline_box(engine.dom.NodeId.none()) }); word.clear() }
                 tokens.push(InlineToken { kind: TokenKind.Newline, text: "", style: style, box: empty_inline_box(engine.dom.NodeId.none()) })
                 i = i + 1
+                if b=='\r' && i<text.len() && text.byte(i)=='\n' {i+=1u64}
                 continue
             }
             if b == ' ' || b == '\t' {
@@ -441,6 +467,16 @@ fn push_text_tokens(mut tokens: Vec<InlineToken>, text: str, style: engine.css.S
         let i: u64 = 0
         while i < text.len() {
             let b = text.byte(i)
+            if style.white_space is engine.css.WhiteSpace.PreLine && (b=='\n' || b=='\r') {
+                if word.len()>0u64 {
+                    tokens.push(InlineToken{kind:TokenKind.Word,text:word.clone(),style:style,box:empty_inline_box(engine.dom.NodeId.none())})
+                    word.clear()
+                }
+                tokens.push(InlineToken{kind:TokenKind.Newline,text:"",style:style,box:empty_inline_box(engine.dom.NodeId.none())})
+                i+=1u64
+                if b=='\r' && i<text.len() && text.byte(i)=='\n' {i+=1u64}
+                continue
+            }
             if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\x0c' {
                 if word.len() > 0 {
                     tokens.push(InlineToken { kind: TokenKind.Word, text: word.clone(), style: style, box: empty_inline_box(engine.dom.NodeId.none()) })
@@ -706,7 +742,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
     for token_idx in 0u64..tokens.len() {
         let tok=tokens[token_idx]
         let st = tok.style
-        let wrap_allowed = st.white_space is engine.css.WhiteSpace.Normal
+        let wrap_allowed = st.white_space is engine.css.WhiteSpace.Normal || st.white_space is engine.css.WhiteSpace.PreWrap || st.white_space is engine.css.WhiteSpace.PreLine
         if tok.kind is TokenKind.Newline {
             let h = if line_max_h > 0.0 { line_max_h } else { line_height(line_text_style) }
             lines.push(Line { items: items.clone(), width: cur_x, height: h })
@@ -719,7 +755,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
             continue
         }
         if tok.kind is TokenKind.Space {
-            if st.white_space is engine.css.WhiteSpace.Pre {
+            if st.white_space is engine.css.WhiteSpace.Pre || st.white_space is engine.css.WhiteSpace.PreWrap {
                 let sw = engine.css.glyph_width(cs,st,32u32)
                 items.push(LineItem { kind: 0u8, x: cur_x, w: sw, text: " ".clone(), style: st, box_idx: 0u64 })
                 cur_x = cur_x + sw
@@ -777,7 +813,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
         while offset<tok.text.len() {
             let pending_w=if has_pending_space && cur_x>0.0 {engine.css.glyph_width(cs,pending_style,32u32)} else {0.0}
             let room=if wrap_allowed && avail_w>0.0 {avail_w-cur_x-pending_w} else {remaining_w}
-            let legal_boundary=has_pending_space || (items.len()>0u64 && items[items.len()-1u64].kind==1u8)
+            let legal_boundary=has_pending_space || (items.len()>0u64 && (items[items.len()-1u64].kind==1u8 || (st.white_space is engine.css.WhiteSpace.PreWrap && items[items.len()-1u64].text==" ")))
             let first=std.text.decode_char(tok.text,offset)
             let cp:u32=first.c
             let first_w=engine.css.glyph_width(cs,st,cp)
@@ -1319,7 +1355,7 @@ fn flush_inline_batch(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.c
     // Collapsible whitespace alone between block siblings is not a line.
     let meaningful=false
     for tok in tokens {
-        if !(tok.kind is TokenKind.Space) || tok.style.white_space is engine.css.WhiteSpace.Pre {meaningful=true;break}
+        if !(tok.kind is TokenKind.Space) || tok.style.white_space is engine.css.WhiteSpace.Pre || tok.style.white_space is engine.css.WhiteSpace.PreWrap {meaningful=true;break}
     }
     if !meaningful {return cur_y}
     layout_inline_tokens(mut box,cs, tokens, box.content_x, cur_y, box.content_w)
@@ -2578,4 +2614,37 @@ test "relative offsets move descendants visually while preserving following bloc
     assert a.x==20.0 && a.y==10.0
     assert a.text[0].x==20.0
     assert b.x==0.0 && b.y==20.0
+}
+
+test "pre-line collapses horizontal spaces but preserves forced and soft line breaks" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{width:48px;margin:0;line-height:20px;white-space:pre-line}</style><p>aa  bb cc\n  dd\n\n ee</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(res.root,engine.dom.find_first(doc,doc.root,"p"))??res.root
+    assert b.text.len()==5u64
+    assert b.text[1u64].x==24.0 && b.text[1u64].y==b.text[0u64].y
+    assert b.text[2u64].y==b.text[0u64].y+20.0 && b.text[2u64].x==0.0
+    assert b.text[3u64].y==b.text[2u64].y+20.0 && b.text[3u64].x==0.0
+    assert b.text[4u64].y==b.text[3u64].y+40.0 && b.text[4u64].x==0.0
+}
+
+test "pre-wrap preserves horizontal spacing and wraps after preserved spaces" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{width:48px;margin:0;line-height:20px;white-space:pre-wrap}</style><p>aa  bb cc\r\n  dd</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(res.root,engine.dom.find_first(doc,doc.root,"p"))??res.root
+    assert b.text.len()==4u64
+    assert b.text[1u64].x==32.0 && b.text[1u64].y==b.text[0u64].y
+    assert b.text[2u64].y==b.text[0u64].y+20.0 && b.text[2u64].x==0.0
+    assert b.text[3u64].y==b.text[2u64].y+20.0 && b.text[3u64].x==16.0
+}
+
+test "pre-wrap and pre-line intrinsic text widths use longest forced line" {
+    let doc=engine.html.parse("<p>text</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let st=engine.css.Style.initial()
+    st.white_space=engine.css.WhiteSpace.PreWrap
+    assert collapsed_width(cs,st,"aa\n  bb")==32.0
+    st.white_space=engine.css.WhiteSpace.PreLine
+    assert collapsed_width(cs,st,"  aa  bb \n cccc")==40.0
 }

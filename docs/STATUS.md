@@ -415,6 +415,12 @@ precomposed Hangul and punctuation/forms). 276 tests passed on #12 base;
 real licensed Chinese/Japanese sample rendered and all eight prior
 public-site frames byte-identical. Bundled CJK fallback is pending.
 
+Independent inline layout stage: pre-wrap/pre-line preserve forced
+breaks, wrap at ordinary opportunities, and respect per-text-node
+intrinsic line width. 280 tests and native session/viewport/link
+passed; eight public-site frames remain byte-identical. Full CSS
+Text whitespace conformance remains pending.
+
 Next stage: on-demand trusted portable East Asian subset with 5,361
 mapped scalars, embedded as a bounded compile-time asset. 277 Blood
 tests passed, native session/viewport/link integrations passed; W3C
