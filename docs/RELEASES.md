@@ -1,9 +1,10 @@
 # Bloodium / HematoBrowser pre-alpha distributions
 
 These are experimental test packages, not production browsers. Do not use them
-for untrusted web pages, accounts, passwords or personal browsing. No HTTPS,
-full web standards or production sandbox assurance. Only trusted fixtures and
-loopback HTTP; the sandboxed GUI supports two registered local pages.
+for untrusted web pages, accounts, passwords or personal browsing. No audited TLS, full web standards or production sandbox
+assurance. In addition to trusted local fixtures and loopback HTTP, Linux
+supports opt-in static public HTTPS through a dedicated worker with remote
+scripting disabled and a 4,072-byte HTML cap. This is not general web browsing.
 
 | Archive | Platform | Included |
 | --- | --- | --- |
@@ -13,6 +14,12 @@ loopback HTTP; the sandboxed GUI supports two registered local pages.
 Extract the archive into a directory you own. Linux requires a compatible
 system C runtime and `libX11.so.6`; no root privileges are necessary for use.
 On Linux run `./run-demo.sh` for the registered local interactive fixture.
+For the static public HTTPS laboratory (no credentials or remote scripts):
+
+```sh
+./bin/hemato-browser --experimental-web-ui "$PWD/bin/hemato-session-renderer" "$PWD/bin/hemato-network"
+```
+
 For the command-line engine:
 
 ```sh

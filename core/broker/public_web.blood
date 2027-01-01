@@ -25,9 +25,19 @@ pub fn parse_public_web_reply(requested:str,raw:str)->Option<PublicWebReply> {
     .Some(page)
 }
 
-/// Separate process with empty environment, deadline, capped output, and no
-/// shell. Does not permit page-controlled destination, scripts or credentials.
-pub fn fetch_public_web(network:str,url:str)->Option<PublicWebReply> needs {std.sys.Process,std.sys.Clock} {
+/// One owned worker and its reply buffer. The UI exclusively owns this
+/// handle; cancelling consumes it and reaps the process before a new one starts.
+pub struct PublicWebFetch {
+    child:std.sys.IoChild
+    url:str
+    output:std.bytes.Bytes
+    started:u64
+    eof:bool
+}
+@derive(Copy)
+pub enum PublicWebProgress { Pending, Ready, Failed }
+
+pub fn start_public_web(network:str,url:str)->Option<PublicWebFetch> needs {std.sys.Process,std.sys.Clock} {
     if !network.starts_with("/") || engine.url.public_https(url).is_none() {return .None}
     let cmd=std.sys.command(network)
     cmd.args.push("--experimental-https")
@@ -36,19 +46,59 @@ pub fn fetch_public_web(network:str,url:str)->Option<PublicWebReply> needs {std.
     cmd.timeout_ns=PUBLIC_WEB_DEADLINE
     let options=std.sys.SpawnOptions.piped()
     options.stderr=.Null
-    let child=try {std.sys.spawn_io(cmd,options)?} catch {_=>return .None}
+    options.own_group=true
+    let started=std.sys.Clock.now()
+    let child=try {std.sys.spawn_io(cmd,options)?} catch {std.sys.IoError{..}=>return .None}
     child.close_stdin()
-    let output=std.bytes.Bytes.new()
-    let start=std.sys.Clock.now()
-    loop {
-        let elapsed=std.sys.Clock.now()-start
-        if elapsed>=PUBLIC_WEB_DEADLINE {child.abort();return .None}
-        let n=try {child.read_stdout_within(mut output,PUBLIC_WEB_DEADLINE-elapsed)?} catch {_=>{child.abort();return .None}}
-        if output.len()>PUBLIC_WEB_MAX_REPLY {child.abort();return .None}
-        if n==0u64 {break}
+    .Some(PublicWebFetch{child:move child,url:url.clone(),output:std.bytes.Bytes.new(),started:started,eof:false})
+}
+
+/// At most one bounded pipe read or exit wait per tick. An idle pipe is
+/// not a failure or EOF. Only a complete reply from a successful child wins.
+pub fn poll_public_web(mut f:PublicWebFetch,budget:u64)->PublicWebProgress needs {std.sys.Clock} {
+    let elapsed=std.sys.Clock.now()-f.started
+    if elapsed>=PUBLIC_WEB_DEADLINE {return .Failed}
+    let remaining=std.num.min(budget,PUBLIC_WEB_DEADLINE-elapsed)
+    if !f.eof {
+        let n=try {f.child.read_stdout_within(mut f.output,remaining)?} catch {
+            std.sys.IoError{kind:.TimedOut,..}=>return .Pending,
+            std.sys.IoError{..}=>return .Failed
+        }
+        if f.output.len()>PUBLIC_WEB_MAX_REPLY {return .Failed}
+        if n!=0u64 {return .Pending}
+        f.eof=true
+        return .Pending
     }
-    let status=try {child.wait()?} catch {_=>return .None}
+    let status=try {f.child.wait_within(remaining)?} catch {std.sys.IoError{..}=>return .Failed}
+    match status {
+        .None=>.Pending,
+        .Some(std.sys.Exit.Code{code:0u8})=>.Ready,
+        _=>.Failed
+    }
+}
+
+pub fn cancel_public_web(move f:PublicWebFetch) needs {std.sys.Process} {
+    let PublicWebFetch{child,url:_,output:_,started:_,eof:_}=move f
+    child.abort()
+}
+
+pub fn finish_public_web(move f:PublicWebFetch)->Option<PublicWebReply> needs {std.sys.Process} {
+    let PublicWebFetch{child,url,output,started:_,eof}=move f
+    if !eof {child.abort();return .None}
+    let status=try {child.wait()?} catch {std.sys.IoError{..}=>return .None}
     if !(status is std.sys.Exit.Code{code:0u8}) {return .None}
-    let raw=try {output.to_str()?} catch {_=>return .None}
+    let raw=try {output.to_str()?} catch {std.Malformed{..}=>return .None}
     parse_public_web_reply(url,raw)
+}
+
+/// Synchronous CLI entry point shares exactly the same worker protocol.
+pub fn fetch_public_web(network:str,url:str)->Option<PublicWebReply> needs {std.sys.Process,std.sys.Clock} {
+    let .Some(f)=start_public_web(network,url) else {return .None}
+    loop {
+        match poll_public_web(mut f,100000000u64) {
+            .Pending=>{},
+            .Failed=>{cancel_public_web(move f);return .None},
+            .Ready=>return finish_public_web(move f)
+        }
+    }
 }
