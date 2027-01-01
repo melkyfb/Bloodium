@@ -294,3 +294,32 @@ specifications:
   of adjusted glyph tables, composite offsets, horizontal metrics and
   bounding boxes; font-weight selection and actual pixel comparisons remain
   gating criteria. No claim of variable-font display support yet.
+
+### Variable WOFF2 author faces now render (bounded one-axis profile)
+
+- Decode transformed TrueType WOFF2 to SFNT, instantiate one `wght` axis
+  at 400 or 700. Reconstruct simple outline points and XY-only untranslated
+  components, reject unsupported component matrices/point attachment,
+  resolve composite bounds with a bounded dependency pass, rebuild long
+  loca and hmtx records and check SFNT checksum. Drop instructions and
+  variation tables in the internal static instance. Cap at 2,048 glyphs
+  and 512 KiB; reject MVAR/VVAR and HVAR side-bearing maps in this profile.
+- The renderer creates at most two atlases per variable resource. CSS
+  weight >=600 selects the 700 instance, otherwise 400. Static resources
+  retain one atlas. Derived keys cannot collide with bundled or author keys.
+  Intermediate and multi-axis weight selection, general shaping and higher
+  resolution antialiasing remain pending.
+- 212 permanent tests pass, including an original synthetic variable
+  font against an independently generated static TTF, exact session pixels
+  when CSS selects 700, and malformed data regressions. Session, resizing
+  and link integration pass.
+- Real same-origin Manrope Latin and Instrument Sans Latin from melky.tech:
+  at both 400 and 700, each renderer frame was **byte-identical** to the
+  equivalent FontTools static instance and different from fallback (four
+  differential comparisons). The weights also produced different frames.
+  Test-only FontTools was used independently; no native font codec is
+  added to Bloodium. Reproduce with `SESSION_RENDERER=/path/to/renderer
+  python tests/variable_font_pixels.py /path/to/broker.json` in a test venv
+  with fonttools[woff]. Actual responsive website frames were captured at
+  1600x900 and 480x800. The low-resolution atlas remains visibly pixelated;
+  this is a typography milestone, not full browser conformance.

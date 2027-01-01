@@ -259,3 +259,24 @@ for payload,mime in [(transformed,'font/woff2'),(data,'font/ttf')]:
         p.stdin.close();assert p.wait(timeout=5)==0
     finally:stop(p)
 print('ok - static null-transform and transformed WOFF2 render exact source TTF pixels; malformed transform and MIME mismatch fall back')
+
+# CSS bold weight must select the 700 instanced author face, not the 400
+# instance, static fallback, or a different family.
+from fixtures.font_fixture import woff2_variable, ttf_variable_700
+variable_doc={'html':'<style>body{margin:0;font-family:referenceface;font-weight:700;font-size:24px}</style><p>AAAA</p>','styles':[]}
+def font_frame(raw,mime):
+    variable_doc['fonts']=[{'family':'referenceface','base':'https://example.com/','href':'/font','url':'https://example.com/font','mime':mime,'data':base64.b64encode(raw).decode()}]
+    p=start()
+    try:
+        send(p,stream_load(json.dumps(variable_doc,separators=(',',':')).encode(),flags=3))
+        _,_,pixels=reply(p,1,21)
+        p.stdin.close();assert p.wait(timeout=5)==0
+        return pixels
+    finally:stop(p)
+bold_reference=font_frame(ttf_variable_700(),'font/ttf')
+bold_variable=font_frame(woff2_variable(),'font/woff2')
+assert bold_reference==bold_variable
+variable_doc['html']=variable_doc['html'].replace('font-weight:700','font-weight:400')
+regular_variable=font_frame(woff2_variable(),'font/woff2')
+assert regular_variable!=bold_variable
+print('ok - CSS bold selects the independently validated 700 variable face')

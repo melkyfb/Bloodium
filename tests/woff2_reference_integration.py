@@ -66,8 +66,8 @@ def wrap_static(ttf):
     pad=(-length)%4
     return struct.pack('>4sIIHHIIHHIIIII',b'wOF2',flavor,length+pad,count,0,sfnt_size,n.value,1,0,0,0,0,0,0)+directory+out.raw[:n.value]+b'\0'*pad
 
-def frame(renderer, resources):
-    html='<style>body{margin:0;color:#172c44;background:#f6f8ff;font-family:referenceface;font-size:24px}</style><p>Ação · João · Gestão — ABC123</p>'
+def frame(renderer, resources, weight=400):
+    html='<style>body{margin:0;color:#172c44;background:#f6f8ff;font-family:referenceface;font-size:24px;font-weight:'+str(weight)+'}</style><p>Ação · João · Gestão — ABC123</p>'
     doc={'html':html,'styles':[]}
     if resources: doc['fonts']=resources
     d=json.dumps(doc,ensure_ascii=False,separators=(',',':')).encode()

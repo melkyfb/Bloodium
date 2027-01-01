@@ -31,7 +31,8 @@ fn woff2_length(raw:[u8],mut at:u64)->Option<u64> {
     .None
 }
 
-pub fn decode_woff2_static(raw:[u8])->Option<Vec<u8>> {
+pub fn decode_woff2_static(raw:[u8])->Option<Vec<u8>> {decode_woff2_sfnt(raw,false)}
+fn decode_woff2_sfnt(raw:[u8],variable:bool)->Option<Vec<u8>> {
     if raw.len<48u64 || raw.len>WOFF_LIMIT {return .None}
     if std.bytes.load_u32_be(raw,0u64)!=0x774f4632u32 || std.bytes.load_u32_be(raw,4u64)!=0x00010000u32 {return .None}
     if std.bytes.load_u32_be(raw,8u64).to_u64()!=raw.len {return .None}
@@ -64,7 +65,7 @@ pub fn decode_woff2_static(raw:[u8])->Option<Vec<u8>> {
         let glyf_or_loca=tag==0x676c7966u32 || tag==0x6c6f6361u32
         if glyf_or_loca {if version!=0u8 && version!=3u8 {return .None}} else {if version!=0u8 {return .None}}
         let transformed=glyf_or_loca && version==0u8
-        if tag==0x66766172u32 || tag==0x67766172u32 || tag==0x43464620u32 || tag==0x43464632u32 {return .None}
+        if (!variable && (tag==0x66766172u32 || tag==0x67766172u32)) || tag==0x43464620u32 || tag==0x43464632u32 {return .None}
         if tags.contains(tag) {return .None}
         let .Some(size)=woff2_length(raw,mut at) else {return .None}
         if size==0u64 || size>WOFF_LIMIT || woff_pad(size)>WOFF_LIMIT-total {return .None}

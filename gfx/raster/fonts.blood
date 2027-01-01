@@ -34,7 +34,7 @@ impl text.font.OutlineSink for Outline {
     fn close(mut sink:Outline) {add_segment(mut sink,sink.start)}
 }
 struct Mask {ok:bool,coverage:Vec<u8>}
-pub struct FontAtlas {pub key:u64,pub advances:Vec<u16>,masks:Vec<Mask>,mask_w:u64,mask_h:u64}
+pub struct FontAtlas {pub key:u64,pub family_key:u64,pub weight:u16,pub advances:Vec<u16>,masks:Vec<Mask>,mask_w:u64,mask_h:u64}
 fn no_mask()->Mask {Mask{ok:false,coverage:[]}}
 
 fn outline_mask(edges:Vec<Segment>,advance:f64,ascent:f64,descent:f64)->Mask {
@@ -98,7 +98,7 @@ fn font_atlas_profile(raw:[u8],key:u64,mw:u64,mh:u64)->Option<FontAtlas> {
         advances.push(advance_em)
     }
     if rendered==0u64 {return .None}
-    .Some(FontAtlas{key:key,advances:advances,masks:masks,mask_w:mw,mask_h:mh})
+    .Some(FontAtlas{key:key,family_key:key,weight:400u16,advances:advances,masks:masks,mask_w:mw,mask_h:mh})
 }
 
 pub fn draw_atlas_text(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,color:u32,scale:u64,bold:bool) {
@@ -191,7 +191,7 @@ fn decode_bundled_atlas(encoded:str,key:u64)->Option<FontAtlas> {
         advances.push(adv)
         masks.push(if flag==1u8 {Mask{ok:true,coverage:bytes[offset+3u64..offset+3u64+BUNDLED_W*BUNDLED_H].to_vec()}} else {no_mask()})
     }
-    .Some(FontAtlas{key:key,advances:advances,masks:masks,mask_w:BUNDLED_W,mask_h:BUNDLED_H})
+    .Some(FontAtlas{key:key,family_key:key,weight:400u16,advances:advances,masks:masks,mask_w:BUNDLED_W,mask_h:BUNDLED_H})
 }
 
 /// Only these compile-time assets can own the internal fallback keys.

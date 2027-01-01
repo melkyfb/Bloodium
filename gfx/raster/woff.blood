@@ -142,21 +142,53 @@ test "WOFF compressed tables reconstruct a real synthetic TrueType glyph" {
     assert decode_woff1(metadata).is_none()
 }
 
-/// MIME must agree with the selected container; variable WOFF2 and CFF
-/// remain explicit fallbacks. All parsing occurs in the bounded renderer.
-pub fn decode_external_font(raw:[u8],mime:str,key:u64)->Option<FontAtlas> {
+/// MIME must agree with the selected container. Bounded one-axis transformed
+/// WOFF2 instancing is supported; CFF and unsupported variations fall back.
+pub fn decode_external_font(raw:[u8],mime:str,key:u64)->Option<FontAtlas> {decode_external_font_weight(raw,mime,key,400u64)}
+pub fn decode_external_font_weight(raw:[u8],mime:str,key:u64,weight:u64)->Option<FontAtlas> {
     if raw.len<4u64 || raw.len>WOFF_LIMIT {return .None}
     if mime=="font/woff" || mime=="application/font-woff" {
         let .Some(sfnt)=decode_woff1(raw) else {return .None}
         return font_atlas(sfnt,key)
     }
     if mime=="font/woff2" {
-        let .Some(sfnt)=decode_woff2_static(raw) else {return .None}
-        return font_atlas(sfnt,key)
+        if decode_woff2_static(raw) is .Some(sfnt) {return font_atlas(sfnt,key)}
+        let .Some(instance)=decode_woff2_weight(raw,weight) else {return .None}
+        return font_atlas(instance,key)
     }
     if mime!="font/ttf" && mime!="font/sfnt" && mime!="application/x-font-ttf" {return .None}
     if std.bytes.load_u32_be(raw,0u64)!=0x00010000u32 {return .None}
     font_atlas(raw,key)
+}
+
+/// Decode at most two bounded instances of a variable resource. Static
+/// resources retain their previous single atlas and key. The caller checks
+/// derived keys against every author/bundled key before selecting them.
+pub fn decode_font_variants(raw:[u8],mime:str,key:u64)->Vec<FontAtlas> {
+    let out:Vec<FontAtlas>=[]
+    if mime=="font/woff2" && raw.len<=WOFF_LIMIT {
+        if decode_woff2_static(raw) is .Some(sfnt) {
+            if font_atlas(sfnt,key) is .Some(atlas) {out.push(atlas)}
+            return out
+        }
+        let .Some(sfnt)=decode_woff2_sfnt(raw,true) else {return out}
+        if instantiate_sfnt(sfnt,400u64) is .Some(normal) {
+            if font_atlas(normal,key) is .Some(atlas) {out.push(atlas)}
+        }
+        if out.len()==0u64 {return out}
+        let bold_key=key^0x9e3779b97f4a7c15u64
+        if bold_key==0u64 || bold_key==BUNDLED_REGULAR_KEY || bold_key==BUNDLED_BOLD_KEY {return out}
+        if instantiate_sfnt(sfnt,700u64) is .Some(bold) {
+            if font_atlas(bold,bold_key) is .Some(atlas) {
+                atlas.family_key=key
+                atlas.weight=700u16
+                out.push(atlas)
+            }
+        }
+        return out
+    }
+    if decode_external_font(raw,mime,key) is .Some(atlas) {out.push(atlas)}
+    out
 }
 
 
