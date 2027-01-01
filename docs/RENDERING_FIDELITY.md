@@ -266,3 +266,31 @@ specifications:
   propagation and independent static-instance pixel comparison. The
   renderer still rejects variable WOFF2; no screenshot claim of Manrope
   instancing is made.
+
+### One-axis gvar and HVAR table application
+
+- Validate gvar header and shared tuple records, short/long monotonic
+  glyph offsets, bounded embedded/shared peak and intermediate regions,
+  shared/private packed point lists, exact tuple-data consumption and
+  fractional region scalars. Accumulate tuple contributions including
+  phantom points; only simple contours receive IUP inference.
+- Read one-axis HVAR variation-region and item-data tables including
+  packed format-0 glyph index maps, implicit indices and signed byte/word
+  region deltas. Unsupported formats or out-of-range structures fail closed.
+- 211 permanent Blood tests pass. Optional independent FontTools test
+  generator `tests/variable_font_reference.py` produced 16 additional
+  tests using the actual Manrope Latin and Instrument Sans Latin WOFF2
+  resources captured by the broker from melky.tech/en. All 227 passed:
+  12 outline comparisons (A/a/g at 400/700 in both faces) and four HVAR
+  tests (five glyph advances in each, 20 metrics). Maximum permitted
+  deviation is 1.01 design units compared to the independently instantiated
+  static face. No font fragments are committed; FontTools is test-only.
+- Reproduce from a trusted broker JSON containing those font resources,
+  using an isolated test environment with fonttools[woff]:
+  `python tests/variable_font_reference.py /path/to/broker.json gfx/raster/gvar_real_reference_tmp.blood`,
+  `blood test --offline`, then remove that generated test file.
+- These table application routines are not yet connected to author-font
+  rasterization. Full variable-font instances still need reconstruction
+  of adjusted glyph tables, composite offsets, horizontal metrics and
+  bounding boxes; font-weight selection and actual pixel comparisons remain
+  gating criteria. No claim of variable-font display support yet.
