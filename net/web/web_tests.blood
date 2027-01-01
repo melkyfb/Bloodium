@@ -62,7 +62,7 @@ test "bounded browser acquisition rejects oversize body and never exceeds global
     let headers=http.ClientHeaders.new()
     headers.append("content-type","text/html; charset=UTF-8")?
     let cfg=http.ClientStubConfig.empty()
-        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/content"},200u16,headers,std.bytes.of_str("123456789")))
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/content"},200u16,headers.clone(),std.bytes.of_str("123456789")))
     provide {http.Client.Stub(cfg)} {
         let page=fetch_https_bounded("https://example.com/content",9u64)?
         assert page.html=="123456789"
@@ -107,7 +107,7 @@ test "external styles use same-origin HTTPS MIME and bounded discovered links" {
     }
 }
 
-test "external images are bounded same-origin raster resources only" {
+test "external image envelopes reject invalid SVG payloads and cross-origin resources" {
     let png=http.ClientHeaders.new()
     png.append("content-type","image/png")?
     let svg=http.ClientHeaders.new()
@@ -187,5 +187,20 @@ test "font budget prioritizes visible body and heading over declaration order" {
         let assets=fetch_fonts("https://example.com/",html,[],0u64)
         assert assets.len()==2u64 && assets[0u64].family=="reading" && assets[1u64].family=="heading"
         assert bloodium.ipc.fonts_valid(assets)
+    }
+}
+
+test "static SVG image acquisition preserves origin and rejects DTD envelopes" {
+    let headers=http.ClientHeaders.new()
+    headers.append("content-type","image/svg+xml")?
+    let valid=std.bytes.of_str("<svg width='20' height='20'><rect width='20' height='20' fill='red'/></svg>")
+    let cfg=http.ClientStubConfig.empty()
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/good.svg"},200u16,headers.clone(),valid.clone()))
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/dtd.svg"},200u16,headers.clone(),std.bytes.of_str("<!DOCTYPE svg><svg/>")))
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://other.example/external.svg"},200u16,headers.clone(),valid.clone()))
+    provide {http.Client.Stub(cfg),std.sys.Clock.Fixed} {
+        let assets=fetch_images("https://example.com/","<img src=/good.svg><img src=/dtd.svg><img src=https://other.example/external.svg>",0u64)
+        assert assets.len()==1u64 && assets[0].src=="/good.svg"
+        assert bloodium.ipc.images_valid(assets)
     }
 }

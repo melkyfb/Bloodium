@@ -121,8 +121,39 @@ fn expand_border_side(mut out: Vec<Declaration>, side: str, value: str, importan
     }
 }
 
+// Canonical logical longhands for the existing horizontal LTR
+// formatting profile. Resolve before shorthand/var expansion so mixed
+// physical/logical declarations use the same cascade ordering.
+fn horizontal_logical_property(name:str)->str {
+    match name {
+        "inline-size"=>"width",
+        "min-inline-size"=>"min-width",
+        "max-inline-size"=>"max-width",
+        "block-size"=>"height",
+        "min-block-size"=>"min-height",
+        "max-block-size"=>"max-height",
+        "inset-inline-start"=>"left",
+        "inset-inline-end"=>"right",
+        "inset-block-start"=>"top",
+        "inset-block-end"=>"bottom",
+        _=>{
+            for (logical,physical) in [("inline-start","left"),("inline-end","right"),("block-start","top"),("block-end","bottom")] {
+                for prefix in ["margin-","padding-","border-"] {
+                    let base="${prefix}${logical}"
+                    if name==base {return "${prefix}${physical}"}
+                    if prefix=="border-" && name.starts_with("${base}-") {
+                        let suffix=name[base.len()..name.len()]
+                        return "${prefix}${physical}${suffix}"
+                    }
+                }
+            }
+            name.clone()
+        },
+    }
+}
+
 fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, important: bool) {
-    let name=if name_raw.trim().starts_with("--") {name_raw.trim().clone()} else {std.text.ascii_lower_str(name_raw.trim())}
+    let name=if name_raw.trim().starts_with("--") {name_raw.trim().clone()} else {horizontal_logical_property(std.text.ascii_lower_str(name_raw.trim()))}
     let value = value_raw.trim().clone()
     if value.len() == 0 { return }
     if name.starts_with("--") || value.contains("var(") {
@@ -137,6 +168,16 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
         return
     }
     if name=="inset" {expand_four(mut out,"","",value,important);return}
+    if name=="inset-inline" || name=="inset-block" {
+        let parts=split_tokens(value)
+        if parts.len()==1u64 || parts.len()==2u64 {
+            let first=if name=="inset-inline" {"left"} else {"top"}
+            let second=if name=="inset-inline" {"right"} else {"bottom"}
+            out.push(Declaration{name:first,value:parts[0u64].clone(),important:important})
+            out.push(Declaration{name:second,value:parts[parts.len()-1u64].clone(),important:important})
+        }
+        return
+    }
     if name=="padding-inline" || name=="padding-block" || name=="margin-inline" || name=="margin-block" {
         let parts=split_tokens(value)
         if parts.len()==1u64 || parts.len()==2u64 {
@@ -229,6 +270,7 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
                     out.push(Declaration { name: "line-height", value: lh, important: important })
                 } else {
                     out.push(Declaration { name: "font-size", value: low, important: important })
+                    out.push(Declaration { name: "line-height", value: "normal", important: important })
                 }
             }
         }
@@ -651,6 +693,39 @@ fn parse_size_dim(raw:str,fs:f64,root_fs:f64,vw:f64,vh:f64)->Option<Dim> {
     parse_dim(raw,fs,root_fs,vw,vh)
 }
 
+// Recognize only provably empty clip rectangles. Other shapes remain
+// unimplemented; the common visually-hidden inset(50%) profile is safe
+// to suppress before painting or hit testing.
+fn empty_inset_clip(value:str)->bool {
+    if !value.starts_with("inset(") || !value.ends_with(")") {return false}
+    let parts=split_tokens(value[6u64..value.len()-1u64])
+    if parts.len()==0u64 || parts.len()>4u64 {return false}
+    let vals:Vec<f64>=[]
+    for part in parts {
+        let .Some(Dim.Percent{v})=parse_dim(part,16.0,16.0,0.0,0.0) else {return false}
+        if std.f64.is_nan(v) || std.f64.is_infinite(v) {return false}
+        vals.push(v)
+    }
+    let top=vals[0]
+    let right=if vals.len()>=2u64 {vals[1]} else {top}
+    let bottom=if vals.len()>=3u64 {vals[2]} else {top}
+    let left=if vals.len()>=4u64 {vals[3]} else {right}
+    top+bottom>=100.0 || left+right>=100.0
+}
+
+fn empty_legacy_clip(value:str,fs:f64,root:f64,vw:f64,vh:f64)->bool {
+    if !value.starts_with("rect(") || !value.ends_with(")") {return false}
+    let parts=split_tokens(value[5u64..value.len()-1u64].clone().replace(","," "))
+    if parts.len()!=4u64 {return false}
+    let vals:Vec<f64>=[]
+    for part in parts {
+        let .Some(Dim.Px{v})=parse_dim(part,fs,root,vw,vh) else {return false}
+        if std.f64.is_nan(v) || std.f64.is_infinite(v) {return false}
+        vals.push(v)
+    }
+    vals[2]<=vals[0] || vals[1]<=vals[3]
+}
+
 fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f64, vw: f64, vh: f64) {
     let fs = s.font_size
     let parent_fs=parent.font_size
@@ -669,10 +744,10 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             "letter-spacing"=>{s.letter_spacing=src.letter_spacing},
             "font-weight"=>{s.font_weight=src.font_weight},
             "font-style"=>{s.italic=src.italic},
-            "line-height"=>{s.line_height=src.line_height;s.line_height_fixed=src.line_height_fixed},
+            "line-height"=>{s.line_height=src.line_height;s.line_height_normal=src.line_height_normal;s.line_height_fixed=src.line_height_fixed},
             "font"=>{
                 s.font_family=src.font_family;s.font_mono_fallback=src.font_mono_fallback
-                s.font_size=src.font_size;s.font_weight=src.font_weight;s.italic=src.italic;s.line_height=src.line_height;s.line_height_fixed=src.line_height_fixed
+                s.font_size=src.font_size;s.font_weight=src.font_weight;s.italic=src.italic;s.line_height=src.line_height;s.line_height_normal=src.line_height_normal;s.line_height_fixed=src.line_height_fixed
             },
             "text-align"=>{s.text_align=src.text_align},
             "white-space"=>{s.white_space=src.white_space},
@@ -680,14 +755,32 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             "visibility"=>{s.visibility=src.visibility},
             "flex" => {let f=if v=="inherit" {parent} else {Style.initial()};s.flex_grow=f.flex_grow;s.flex_shrink=f.flex_shrink;s.flex_basis=f.flex_basis},
             "flex-basis"=>{s.flex_basis=if v=="inherit" {parent.flex_basis} else {Dim.Auto}},
+            "float"=>{s.float_side=if v=="inherit" {parent.float_side} else {FloatSide.None}},
+            "clip"=>{s.clip_empty=v=="inherit" && parent.clip_empty},
+            "clip-path"=>{s.clip_path_empty=v=="inherit" && parent.clip_path_empty},
+            "clear"=>{s.clear_side=if v=="inherit" {parent.clear_side} else {ClearSide.None}},
             _=>(),
         }
         return
     }
     match name {
+        "float" => {
+            if v=="left" {s.float_side=FloatSide.Left}
+            else if v=="right" {s.float_side=FloatSide.Right}
+            else if v=="none" {s.float_side=FloatSide.None}
+        },
+        "clear" => {
+            if v=="left" {s.clear_side=ClearSide.Left}
+            else if v=="right" {s.clear_side=ClearSide.Right}
+            else if v=="both" {s.clear_side=ClearSide.Both}
+            else if v=="none" {s.clear_side=ClearSide.None}
+        },
+        "clip"=>{s.clip_empty=empty_legacy_clip(std.text.ascii_lower_str(v),fs,root_fs,vw,vh)},
+        "clip-path"=>{s.clip_path_empty=empty_inset_clip(std.text.ascii_lower_str(v))},
         "display" => {
             let low = std.text.ascii_lower_str(v.clone())
-            if low == "block" { s.display = Display.Block }
+            if low=="block" || low=="flow-root" || low=="inline" || low=="inline-block" || low=="list-item" || low=="none" || low=="flex" || low=="grid" || low=="inline-grid" || low=="table" || low=="inline-flex" || low=="table-row" || low=="table-cell" || low=="table-row-group" || low=="table-header-group" || low=="table-footer-group" {s.flow_root=low=="flow-root"}
+            if low == "block" || low=="flow-root" { s.display = Display.Block }
             else if low == "inline" { s.display = Display.Inline }
             else if low == "inline-block" { s.display = Display.InlineBlock }
             else if low == "list-item" { s.display = Display.ListItem }
@@ -996,11 +1089,11 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         },
         "line-height" => {
             let low=std.text.ascii_lower_str(v)
-            if low=="normal" {s.line_height=Style.initial().line_height;s.line_height_fixed=-1.0}
+            if low=="normal" {s.line_height=Style.initial().line_height;s.line_height_normal=true;s.line_height_fixed=-1.0}
             else {
                 let f:Option<f64>=try std.num.parse_f64(low)
                 if f is .Some(n) && n>=0.0 && !std.f64.is_infinite(n) && !std.f64.is_nan(n) {
-                    s.line_height=std.num.min(n,64.0);s.line_height_fixed=-1.0
+                    s.line_height=std.num.min(n,64.0);s.line_height_normal=false;s.line_height_fixed=-1.0
                 } else {
                     let d=parse_dim(low,fs,root_fs,vw,vh)
                     let px=match d {
@@ -1011,6 +1104,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
                     if px>=0.0 && !std.f64.is_infinite(px) && !std.f64.is_nan(px) {
                         s.line_height_fixed=std.num.min(px,16384.0)
                         s.line_height=s.line_height_fixed/fs
+                        s.line_height_normal=false
                     }
                 }
             }
@@ -1404,4 +1498,16 @@ test "font relative box lengths and absolute line heights resolve against the fi
     assert p.margin_top==Dim.Px{v:40.0} && p.padding_left==Dim.Px{v:20.0}
     assert p.font_size==40.0 && p.line_height==0.75
     assert i.font_size==40.0 && i.line_height==0.75
+}
+
+test "horizontal writing mode logical longhands share physical cascade slots" {
+    let doc=engine.html.parse("<style>:root{--pad:6px}div{inline-size:200px;width:180px;min-inline-size:100px;max-inline-size:160px;block-size:50px;margin-inline-start:10px;padding-block-end:var(--pad);position:absolute;inset-inline-end:8px}</style><div>Box</div>")
+    let cs=compute_document_styles(doc,640.0,480.0)
+    let st=cs.get(engine.dom.find_first(doc,doc.root,"div"))
+    assert st.width==Dim.Px{v:180.0}
+    assert st.min_width==Dim.Px{v:100.0} && st.max_width==Dim.Px{v:160.0}
+    assert st.height==Dim.Px{v:50.0}
+    assert st.margin_left==Dim.Px{v:10.0}
+    assert st.padding_bottom==Dim.Px{v:6.0}
+    assert st.inset_right==Dim.Px{v:8.0}
 }

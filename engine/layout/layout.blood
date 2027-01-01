@@ -34,6 +34,8 @@ pub struct LayoutBox {
     pub margin_right: f64
     pub margin_bottom: f64
     pub margin_left: f64
+    pub inline_fragment:bool
+    pub float_extent:f64
     pub text: Vec<TextRun>
     pub children: Vec<LayoutBox>
 }
@@ -99,6 +101,8 @@ fn empty_box(node: engine.dom.NodeId, style: engine.css.Style) -> LayoutBox {
         margin_right: 0.0
         margin_bottom: 0.0
         margin_left: 0.0
+        inline_fragment:false
+        float_extent:0.0
         text: []
         children: []
     }
@@ -156,6 +160,52 @@ fn unsized_image_alternative(doc:engine.dom.Document,node:engine.dom.NodeId,styl
     alt.trim().clone()
 }
 
+// A restricted float formatting profile: a group of only floated
+// direct children, no intervening inline text or non-floated flow boxes.
+// General exclusion geometry around prose and mixed flow stays unsupported.
+fn float_group(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:engine.dom.NodeId)->Option<Vec<engine.dom.NodeId>> {
+    let (before,after)=engine.css.generated_text(cs,node)
+    if before.trim().len()>0u64 || after.trim().len()>0u64 {return .None}
+    let items:Vec<engine.dom.NodeId>=[]
+    for c in engine.dom.children_of(doc,node) {
+        if engine.dom.kind(doc,c) is engine.dom.NodeKind.Text {
+            if engine.dom.text_data(doc,c).trim().len()>0u64 {return .None}
+            continue
+        }
+        if !(engine.dom.kind(doc,c) is engine.dom.NodeKind.Element) {continue}
+        let st=cs.get(c)
+        if st.display is engine.css.Display.None || out_of_flow(st) {continue}
+        if st.float_side is engine.css.FloatSide.None || items.len()>=128u64 {return .None}
+        items.push(c)
+    }
+    if items.len()==0u64 {return .None}
+    .Some(items)
+}
+
+fn float_clear(cs:engine.css.ClearSide,left:bool,right:bool)->bool {
+    (left && (cs is engine.css.ClearSide.Left || cs is engine.css.ClearSide.Both)) ||
+    (right && (cs is engine.css.ClearSide.Right || cs is engine.css.ClearSide.Both))
+}
+
+fn float_group_intrinsic(doc:engine.dom.Document,cs:engine.css.ComputedStyles,items:Vec<engine.dom.NodeId>)->f64 {
+    let width:f64=0.0
+    let row:f64=0.0
+    let left=false
+    let right=false
+    for c in items {
+        let st=cs.get(c)
+        if float_clear(st.clear_side,left,right) {
+            width=std.num.max(width,row)
+            row=0.0
+            left=false
+            right=false
+        }
+        row+=std.num.max(0.0,box_outer_intrinsic(doc,cs,c,st))
+        if st.float_side is engine.css.FloatSide.Left {left=true} else {right=true}
+    }
+    std.num.max(row,width)
+}
+
 fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: engine.dom.NodeId, style: engine.css.Style) -> f64 {
     let k = engine.dom.kind(doc, node)
     if k is engine.dom.NodeKind.Text {
@@ -181,6 +231,9 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
             n+=1u64
         }
         return width
+    }
+    if !(style.display is engine.css.Display.Grid) && !(style.display is engine.css.Display.Table) {
+        if float_group(doc,cs,node) is .Some(items) {return float_group_intrinsic(doc,cs,items)}
     }
     let (before,after)=engine.css.generated_text(cs,node)
     let width: f64 = 0.0
@@ -221,7 +274,32 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
     width
 }
 
+// Single unbroken textual inline leaves can retain their decorated
+// border box and DOM hit target without adding vertical padding to
+// the containing line height. Multi-word and mixed inline fragments
+// still use the existing flattening profile.
+fn decorated_inline_leaf(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:engine.dom.NodeId,style:engine.css.Style)->Option<str> {
+    if !(style.display is engine.css.Display.Inline) || out_of_flow(style) ||
+        !(style.width is engine.css.Dim.Auto) || !(style.height is engine.css.Dim.Auto) ||
+        !(style.min_width is engine.css.Dim.Auto) || !(style.max_width is engine.css.Dim.Auto) ||
+        !(style.min_height is engine.css.Dim.Auto) || !(style.max_height is engine.css.Dim.Auto) ||
+        style.quarter_turn!=0u8 || style.aspect_ratio>0.0 {return .None}
+    let e=edges_of(style,0.0)
+    if e.ml<0.0 || e.mr<0.0 || e.ml+e.mr+e.pl+e.pr+e.bl+e.br<=0.0 {return .None}
+    let (before,after)=engine.css.generated_text(cs,node)
+    if before.len()>0u64 || after.len()>0u64 {return .None}
+    let children=engine.dom.children_of(doc,node)
+    if children.len()!=1u64 || !(engine.dom.kind(doc,children[0]) is engine.dom.NodeKind.Text) {return .None}
+    let text=engine.dom.text_data(doc,children[0])
+    if text.len()==0u64 || text.len()>128u64 || count_nonspace(text)!=text.len() {return .None}
+    .Some(text)
+}
+
 fn inline_intrinsic(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: engine.dom.NodeId, style: engine.css.Style) -> f64 {
+    if decorated_inline_leaf(doc,cs,node,style) is .Some(text) {
+        let e=edges_of(style,0.0)
+        return engine.css.text_advance(cs,style,text)+e.ml+e.mr+e.pl+e.pr+e.bl+e.br
+    }
     let (before,after)=engine.css.generated_text(cs,node)
     let total: f64 = collapsed_width(cs,style,before)+collapsed_width(cs,style,after)
     for c in engine.dom.children_of(doc, node) {
@@ -383,6 +461,13 @@ fn collect_inline(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node:
     }
     let self_style = cs.get(node)
     if self_style.display is engine.css.Display.None { return }
+    if decorated_inline_leaf(doc,cs,node,self_style) is .Some(text) {
+        let width=engine.css.text_advance(cs,self_style,text)
+        let leaf=layout_block(doc,cs,node,0.0,0.0,cb_w,0.0,.Some(width))
+        leaf.inline_fragment=true
+        tokens.push(InlineToken{kind:TokenKind.Box,text:"",style:self_style,box:leaf})
+        return
+    }
     let (before,after)=engine.css.generated_text(cs,node)
     if before.len()>0u64 {push_text_tokens(mut tokens,before,self_style)}
     for c in engine.dom.children_of(doc, node) {
@@ -632,7 +717,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
         }
         if tok.kind is TokenKind.Box {
             let bw = tok.box.w + tok.box.margin_left + tok.box.margin_right
-            let bh = tok.box.h + tok.box.margin_top + tok.box.margin_bottom
+            let bh = if tok.box.inline_fragment {tok.box.content_h} else {tok.box.h + tok.box.margin_top + tok.box.margin_bottom}
             let pending_w=if has_pending_space && cur_x>0.0 {engine.css.glyph_width(cs,pending_style,32u32)} else {0.0}
             if wrap_allowed && cur_x > 0.0 && cur_x + pending_w + bw > avail_w+fit_epsilon {
                 let h = if line_max_h > 0.0 { line_max_h } else { line_height(line_text_style) }
@@ -773,7 +858,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
                 let old_x = b.x
                 let old_y = b.y
                 let new_x = content_x + shift + item.x + b.margin_left
-                let new_y = y + std.num.max<f64>(0.0, (line.height - b.h - b.margin_top - b.margin_bottom) / 2.0) + b.margin_top
+                let new_y = if b.inline_fragment {y+(line.height-b.content_h)/2.0-(b.content_y-b.y)} else {y + std.num.max<f64>(0.0, (line.height - b.h - b.margin_top - b.margin_bottom) / 2.0) + b.margin_top}
                 translate_box(mut b, new_x - old_x, new_y - old_y)
                 box.children.push(b)
             }
@@ -976,6 +1061,41 @@ fn layout_table_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css
     y
 }
 
+fn layout_float_group(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles,items:Vec<engine.dom.NodeId>)->f64 {
+    let y=box.content_y
+    let bottom=y
+    let left=box.content_x
+    let right=box.content_x+box.content_w
+    let has_left=false
+    let has_right=false
+    for c in items {
+        let st=cs.get(c)
+        let e=edges_of(st,box.content_w)
+        let preferred:Option<f64>=if st.width is engine.css.Dim.Auto {.Some(shrink_content_width(doc,cs,c,st,box.content_w))} else {.None}
+        let child=layout_block(doc,cs,c,0.0,0.0,box.content_w,0.0,preferred)
+        // CSS auto margins on floats resolve to zero.
+        if e.ml_auto {child.margin_left=0.0}
+        if e.mr_auto {child.margin_right=0.0}
+        let outer=std.num.max(0.0,child.w+child.margin_left+child.margin_right)
+        if float_clear(st.clear_side,has_left,has_right) || ((has_left || has_right) && outer>right-left+0.0000001) {
+            y=bottom
+            left=box.content_x
+            right=box.content_x+box.content_w
+            has_left=false
+            has_right=false
+        }
+        let x=if st.float_side is engine.css.FloatSide.Right {right-child.margin_right-child.w} else {left+child.margin_left}
+        let dx=x-child.x
+        let dy=y+child.margin_top-child.y
+        translate_box(mut child,dx,dy)
+        bottom=std.num.max(bottom,child.y+child.h+child.margin_bottom)
+        if st.float_side is engine.css.FloatSide.Right {right-=outer;has_right=true}
+        else {left+=outer;has_left=true}
+        box.children.push(child)
+    }
+    bottom
+}
+
 fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: engine.dom.NodeId, cb_x: f64, cb_y: f64, cb_w: f64, cb_h: f64, width_override: Option<f64>) -> LayoutBox {
     let style = cs.get(node)
     let box = empty_box(node, style)
@@ -1052,7 +1172,11 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
     let preferred_h=std.num.clamp(explicit_h??min_h,min_h,max_h)
 
     let flow_bottom = box.content_y
+    let float_bottom=box.content_y
     let tag = engine.dom.tag_name(doc, node)
+    let contains_floats=tag=="html" || style.flow_root || !(style.float_side is engine.css.FloatSide.None) ||
+        style.overflow_hidden || style.display is engine.css.Display.InlineBlock || style.display is engine.css.Display.Flex ||
+        style.display is engine.css.Display.InlineFlex || style.display is engine.css.Display.Grid || style.display is engine.css.Display.Table || out_of_flow(style)
     if tag=="svg" {
         if explicit_h.is_none() {
             let natural=if engine.css.svg_viewbox(doc,node) is .Some(v) {content_w*v.h/v.w} else {150.0}
@@ -1085,6 +1209,9 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
         flow_bottom=layout_grid_children(mut box,doc,cs,preferred)
     } else if style.display is engine.css.Display.Table && tag=="table" && table_rows(doc,cs,node) is .Some(rows) {
         flow_bottom=layout_table_children(mut box,doc,cs,rows)
+    } else if float_group(doc,cs,node) is .Some(items) {
+        float_bottom=layout_float_group(mut box,doc,cs,items)
+        if contains_floats {flow_bottom=float_bottom}
     } else {
         let kids = engine.dom.children_of(doc, node)
         let cur_y = box.content_y
@@ -1119,6 +1246,7 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
                 }
                 let child = layout_block(doc, cs, c, box.content_x, next_y, box.content_w, 0.0, Option.None)
                 cur_y = child.y + child.h + child.margin_bottom
+                if child.float_extent>0.0 {float_bottom=std.num.max(float_bottom,child.y+child.float_extent)}
                 previous_block=true
                 previous_margin=child.margin_bottom
                 box.children.push(child)
@@ -1132,6 +1260,8 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
         flow_bottom = cur_y
     }
 
+    if contains_floats {flow_bottom=std.num.max(flow_bottom,float_bottom)}
+    else if float_bottom>box.content_y {box.float_extent=std.num.max(0.0,float_bottom-box.y)}
     let auto_h = std.num.max<f64>(0.0, flow_bottom - box.content_y)
     if explicit_h.is_none() && style.aspect_ratio>0.0 {
         let preferred=if style.box_sizing_border {(content_w+hb)/style.aspect_ratio-vb} else {content_w/style.aspect_ratio}
@@ -1731,6 +1861,45 @@ fn resolve_metric_sizes(cs:engine.css.ComputedStyles)->engine.css.ComputedStyles
     out
 }
 
+fn relative_offset(first:engine.css.Dim,second:engine.css.Dim,base:f64,definite:bool)->f64 {
+    let d=if first is engine.css.Dim.Auto {second} else {first}
+    let v=match d {
+        engine.css.Dim.Px{v}=>v,
+        engine.css.Dim.Percent{v}=>if definite {base*v/100.0} else {0.0},
+        _=>0.0,
+    }
+    if std.f64.is_nan(v) || std.f64.is_infinite(v) {return 0.0}
+    std.num.clamp(if first is engine.css.Dim.Auto {-v} else {v},-1000000.0,1000000.0)
+}
+
+// Apply relative offsets after sizing/normal-flow placement. One
+// top-down traversal carries the ancestor visual shift to descendants,
+// rather than moving the flow cursor or repeatedly cloning subtrees.
+fn relative_visual_offsets(mut box:LayoutBox,cb_w:f64,cb_h:f64,definite_h:bool,parent_dx:f64,parent_dy:f64,depth:u64) {
+    if depth>256u64 {return}
+    let dx=parent_dx
+    let dy=parent_dy
+    let st=box.style
+    if st.position is engine.css.Position.Relative {
+        dx+=relative_offset(st.inset_left,st.inset_right,cb_w,true)
+        dy+=relative_offset(st.inset_top,st.inset_bottom,cb_h,definite_h)
+    }
+    box.x+=dx
+    box.y+=dy
+    box.content_x+=dx
+    box.content_y+=dy
+    for i in 0u64..box.text.len() {
+        box.text[i].x+=dx
+        box.text[i].y+=dy
+    }
+    let w=box.content_w
+    let h=box.content_h
+    let definite=!(st.height is engine.css.Dim.Auto)
+    for i in 0u64..box.children.len() {
+        relative_visual_offsets(mut box.children[i],w,h,definite,dx,dy,depth+1u64)
+    }
+}
+
 pub fn layout_document(doc: engine.dom.Document, cs: engine.css.ComputedStyles, vw: f64, vh: f64) -> LayoutResult {
     let html = engine.dom.document_element(doc)
     if html.is_none() {
@@ -1739,9 +1908,14 @@ pub fn layout_document(doc: engine.dom.Document, cs: engine.css.ComputedStyles, 
     }
     let resolved=resolve_metric_sizes(cs)
     let root = layout_block(doc, resolved, html, 0.0, 0.0, vw, vh, Option.None)
+    relative_visual_offsets(mut root,vw,vh,true,0.0,0.0,0u64)
     let fixed:Vec<LayoutBox>=[]
     collect_fixed_boxes(doc,resolved,html,vw,vh,0u64,mut fixed)
-    for child in fixed {root.children.push(child.clone())}
+    for child in fixed {
+        let copy=child.clone()
+        relative_visual_offsets(mut copy,vw,vh,true,0.0,0.0,0u64)
+        root.children.push(copy)
+    }
     let count = LayoutResult { root: root, width: vw, height: vh, box_count: 0u64, text_count: 0u64 }
     count_boxes(count.root, mut count)
     count
@@ -2311,4 +2485,79 @@ test "missing unsized image renders its bounded alternative text" {
     assert img.text[0].text=="Homepage"
     assert img.w>0.0 && img.h>0.0
     assert img.text[0].w<=img.w+0.000001
+}
+
+test "float-only groups align physical edges and clear to the next row" {
+    let doc=engine.html.parse("<style>body{margin:0}header{display:flow-root;width:300px}#a{float:left;width:80px;height:20px;margin-right:5px}#b{float:right;width:60px;height:30px;margin-right:7px}#c{float:left;clear:both;width:40px;height:10px}</style><header><div id=a>A</div><div id=b>B</div><div id=c>C</div></header>")
+    let cs=engine.css.compute_document_styles(doc,640.0,480.0)
+    let res=layout_document(doc,cs,640.0,480.0)
+    let h=find_box(res.root,engine.dom.find_first(doc,doc.root,"header"))??res.root
+    assert h.children.len()==3u64
+    assert h.children[0].x==0.0 && h.children[0].y==0.0
+    assert h.children[1].x==233.0 && h.children[1].y==0.0
+    assert h.children[2].x==0.0 && h.children[2].y==30.0
+    assert h.h==40.0
+}
+
+test "float-only group wraps when the remaining row width is exhausted" {
+    let doc=engine.html.parse("<style>body{margin:0}header{display:flow-root;width:100px}div{float:left;width:45px;height:20px}</style><header><div>A</div><div>B</div><div>C</div></header>")
+    let cs=engine.css.compute_document_styles(doc,640.0,480.0)
+    let res=layout_document(doc,cs,640.0,480.0)
+    let h=find_box(res.root,engine.dom.find_first(doc,doc.root,"header"))??res.root
+    assert h.children[0].x==0.0 && h.children[0].y==0.0
+    assert h.children[1].x==45.0 && h.children[1].y==0.0
+    assert h.children[2].x==0.0 && h.children[2].y==20.0
+    assert h.h==40.0
+}
+
+test "decorated single-word inline leaves consume horizontal edges without expanding line height" {
+    let doc=engine.html.parse("<style>body{margin:0}nav{font-size:16px;line-height:20px}a{margin-left:4px;padding:4px 6px;border:1px solid red}</style><nav><a href='/a'>A</a><a href='/b'>B</a></nav><div>After</div>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let res=layout_document(doc,cs,400.0,300.0)
+    let nav=find_box(res.root,engine.dom.find_first(doc,doc.root,"nav"))??res.root
+    assert nav.children.len()==2u64
+    let a=nav.children[0]
+    let b=nav.children[1]
+    let aw=engine.css.text_advance(cs,a.style,"A")
+    assert a.x==4.0 && a.content_x==11.0
+    assert a.w==aw+14.0
+    assert b.x==aw+22.0
+    assert nav.h==20.0
+    assert a.h==30.0
+    assert a.y== -5.0 && a.content_y==0.0
+}
+
+test "normal float group exposes overflow to its enclosing formatting context" {
+    let doc=engine.html.parse("<style>body{margin:0}header{display:flow-root;width:300px}nav{float:right;width:150px}ul{margin:10px 0;padding:0}li{float:left;width:40px;height:20px;margin:0}</style><header><nav><ul><li>A</li><li>B</li></ul></nav></header>")
+    let cs=engine.css.compute_document_styles(doc,600.0,400.0)
+    let res=layout_document(doc,cs,600.0,400.0)
+    let list=find_box(res.root,engine.dom.find_first(doc,doc.root,"ul"))??res.root
+    let nav=find_box(res.root,engine.dom.find_first(doc,doc.root,"nav"))??res.root
+    let header=find_box(res.root,engine.dom.find_first(doc,doc.root,"header"))??res.root
+    assert list.h==0.0
+    assert nav.h==30.0
+    assert header.h==30.0
+    assert list.children[0].y==10.0
+}
+
+test "relative logical inset centers full viewport child without shifting flow siblings" {
+    let doc=engine.html.parse("<style>body{margin:0}main{width:600px;margin:0 auto}.wide{inline-size:100vw;inset-inline:50%;margin-inline:-50vw;position:relative;height:30px}p{margin:0;height:20px}</style><main><div class=wide><span>Wide</span></div><p>After</p></main>")
+    let cs=engine.css.compute_document_styles(doc,1000.0,500.0)
+    let res=layout_document(doc,cs,1000.0,500.0)
+    let wide=find_box(res.root,engine.dom.find_first(doc,doc.root,"div"))??res.root
+    let p=find_box(res.root,engine.dom.find_first(doc,doc.root,"p"))??res.root
+    assert wide.x==0.0 && wide.w==1000.0
+    assert wide.text[0].x==0.0
+    assert p.x==200.0 && p.y==30.0
+}
+
+test "relative offsets move descendants visually while preserving following block flow" {
+    let doc=engine.html.parse("<style>body{margin:0}section{width:200px;height:100px}div{position:relative;left:10%;right:60px;top:10%;height:20px}p{height:10px;margin:0}</style><section><div>A</div><p>B</p></section>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let res=layout_document(doc,cs,400.0,300.0)
+    let a=find_box(res.root,engine.dom.find_first(doc,doc.root,"div"))??res.root
+    let b=find_box(res.root,engine.dom.find_first(doc,doc.root,"p"))??res.root
+    assert a.x==20.0 && a.y==10.0
+    assert a.text[0].x==20.0
+    assert b.x==0.0 && b.y==20.0
 }

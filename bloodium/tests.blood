@@ -55,3 +55,38 @@ test "rotated leaf links hit only their transformed visual rectangle" {
     assert session_click(mut s,40u64,12u64) is LinkIntent.Demo
     assert session_click(mut s,22u64,22u64) is LinkIntent.Noop
 }
+
+test "decorated inline link padding has its own remote hit target" {
+    let session=open_session("<style>body{margin:0}nav{line-height:20px}a{padding:4px 12px;margin-left:4px}</style><nav><a href='/next'>Go</a></nav>",200u64,100u64,false)
+    let result=session_click_mode(mut session,5u64,10u64,true)
+    assert result is LinkIntent.Href{href:"/next"}
+}
+
+test "normal line height follows actual author face without overriding explicit values" {
+    let raw=std.enc.hex_decode_vec("000100000007004000020030636d6170000c00740000007c0000002c676c796603be067c000000a80000002268656164616b43a1000000cc0000003668686561057a01930000010400000024686d747804b0006400000128000000086c6f63610011000000000130000000066d61787000040006000001380000002000000001000300010000000c00040020000000040004000100000041ffff00000041ffffffc000010000000000010064000001f402bc0003000001010101006401900000fe700000000002bc000000000001000000010000000000005f0f3cf5000003e80000000000000000000000000000000000000000025802bc000000080002000000000000000100000320ff3800000258000000000258000100000000000000000000000000000002025800000258006400000000001100000001000000020004000100000000000200000000000000000000000000000000")?
+    let key=engine.css.font_family_key("fixture")
+    let .Some(font)=gfx.raster.font_atlas(raw,key) else {assert false;return}
+    let s=open_session_resources("<style>body{font-family:fixture;font-size:20px} div{line-height:1.25} span{line-height:normal;font-size:30px}</style><p>A</p><div>A<span>A</span></div>",200u64,200u64,false,[],[],[font])
+    let p=engine.dom.find_first(s.doc,s.doc.root,"p")
+    let d=engine.dom.find_first(s.doc,s.doc.root,"div")
+    let span=engine.dom.find_first(s.doc,s.doc.root,"span")
+    assert engine.css.line_height_px(s.styles.get(p))==20.0
+    assert engine.css.line_height_px(s.styles.get(d))==25.0
+    assert engine.css.line_height_px(s.styles.get(span))==30.0
+}
+
+test "empty clip paths suppress subtree pixels and link hits without removing DOM" {
+    let s=open_session("<style>body{margin:0;background:#ffffff}.hidden{position:absolute;top:0;left:0;width:40px;height:20px;background:red;clip-path:inset(50%)}.visible{position:absolute;top:30px;left:0;width:40px;height:20px;background:blue}</style><a class=hidden href='about:demo'><span>Hidden</span></a><a class=visible href='about:demo'>Visible</a>",100u64,100u64,false)
+    let img=session_raster(s)
+    assert img.px[(10u64*100u64+10u64)*4u64]==255u8 && img.px[(10u64*100u64+10u64)*4u64+1u64]==255u8
+    assert session_click(mut s,10u64,10u64) is LinkIntent.Noop
+    assert session_click(mut s,10u64,40u64) is LinkIntent.Demo
+    assert engine.dom.text_content(s.doc,s.doc.root).contains("Hidden")
+}
+
+test "zero-area legacy absolute clip is not applied to normal flow blocks" {
+    let s=open_session("<style>body{margin:0;background:white}.a{position:absolute;top:0;left:0;width:20px;height:20px;background:red;clip:rect(0,0,0,0)}.b{margin-top:30px;width:20px;height:20px;background:blue;clip:rect(0 0 0 0)}</style><div class=a></div><div class=b></div>",100u64,100u64,false)
+    let img=session_raster(s)
+    assert img.px[(10u64*100u64+10u64)*4u64+1u64]==255u8
+    assert img.px[(40u64*100u64+10u64)*4u64]==0u8 && img.px[(40u64*100u64+10u64)*4u64+2u64]==255u8
+}

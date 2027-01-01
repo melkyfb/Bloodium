@@ -7,5 +7,6 @@ Package {
         Dep { name: "engine.layout" },
         Dep { name: "gfx.raster" },
         Dep { name: "engine.html" },
+        Dep { name: "xml", source: .Blood },
     ]
 }

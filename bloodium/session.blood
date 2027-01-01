@@ -69,7 +69,7 @@ pub fn session_offset(s: DocumentSession) -> u64 { s.scroll }
 /// Reverse paint order; only the represented visible box subtree is hit-tested.
 /// Inline spans that have no independent layout boxes do not get their own target yet.
 fn hit(b: engine.layout.LayoutBox, x: f64, document_y: f64, document_scroll:f64, depth: u64) -> engine.dom.NodeId {
-    if depth > 256u64 || b.style.display is engine.css.Display.None { return engine.dom.NodeId.none() }
+    if depth > 256u64 || b.style.display is engine.css.Display.None || engine.css.completely_clipped(b.style) { return engine.dom.NodeId.none() }
     let fixed=b.style.position is engine.css.Position.Fixed
     let y=if fixed {document_y-document_scroll} else {document_y}
     let scroll=if fixed {0.0} else {document_scroll}
@@ -227,6 +227,19 @@ fn apply_font_metrics(mut cs:engine.css.ComputedStyles,fonts:Vec<gfx.raster.Font
                 if !found {
                     style.font_family=if bold && style.font_weight>=600u16 {gfx.raster.BUNDLED_BOLD_KEY} else {gfx.raster.BUNDLED_REGULAR_KEY}
                     cs.entries[i].style=style
+                }
+            }
+        }
+    }
+    // Resolve normal after family/weight selection. Explicit numeric,
+    // percentage and absolute line heights retain their CSS semantics.
+    for i in 0u64..cs.entries.len() {
+        if cs.entries[i].style.line_height_normal {
+            let key=cs.entries[i].style.font_family
+            for f in fonts {
+                if f.key==key && f.normal_em>=0.5 && f.normal_em<=4.0 {
+                    cs.entries[i].style.line_height=f.normal_em
+                    break
                 }
             }
         }

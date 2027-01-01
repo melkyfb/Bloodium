@@ -261,3 +261,8 @@ that threshold require a matching raw TrueType MIME and SFNT signature.
 BLS2, worker and broker use the same bounded bundle policy. Resource
 deadlines, CPU/address-space caps and same-origin redirect rules remain
 unchanged.
+
+Initial SVG image envelope: same-origin `image/svg+xml` is limited to
+64 KiB within previous image quotas. XML declarations/DTD/PI envelopes
+are denied; the isolated renderer validates the complete allowlisted
+static document and rasterizes it without further network or file access.

@@ -319,3 +319,23 @@ variable_doc['html']=variable_doc['html'].replace('AAAA','δδδδ')
 greek=font_frame(ttf_extra_greek(),'font/ttf')
 assert greek==latin
 print('ok - selected Greek glyph uses matching original pixels')
+
+# SVG image data remains isolated from the HTML and JavaScript context.
+# Render original pixels, then reject a script-bearing SVG to the alt path.
+def svg_frame(payload):
+    svg_asset={'src':'/shape.svg','url':'https://example.com/shape.svg','mime':'image/svg+xml','data':base64.b64encode(payload).decode()}
+    doc={'html':'<style>body{margin:0;background:#112233}</style><img src="/shape.svg" width="80" height="60">','styles':[],'images':[svg_asset]}
+    p=start()
+    try:
+        send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+        _,_,pixels=reply(p,1,21)
+        p.stdin.close();assert p.wait(timeout=5)==0
+        return pixels
+    finally:stop(p)
+svg=b'<svg width="20" height="20"><rect width="10" height="20" fill="#ff0000"/></svg>'
+pixels=svg_frame(svg)
+assert rgb(pixels,10,20)=='ff0000' and rgb(pixels,70,20)=='112233'
+hostile=b'<svg width="20" height="20"><rect width="20" height="20" fill="red"/><script>bad()</script></svg>'
+pixels=svg_frame(hostile)
+assert rgb(pixels,10,20)=='112233'
+print('ok - inert SVG raster renders separately; active SVG is not painted')

@@ -72,7 +72,8 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
     let images:Vec<engine.paint.ExternalImage>=[]
     for item in load.images {
         if (try std.enc.base64_decode_vec(std.bytes.of_str(item.data),.Standard)) is .Ok(raw) {
-            if gfx.raster.decode_external_image(raw,item.mime) is .Some(decoded) {
+            let image=if item.mime=="image/svg+xml" {engine.paint.decode_static_svg(raw)} else {gfx.raster.decode_external_image(raw,item.mime)}
+            if image is .Some(decoded) {
                 images.push(engine.paint.ExternalImage{src:item.src.clone(),image:decoded})
             }
         }

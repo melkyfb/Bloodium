@@ -356,3 +356,42 @@ Post-alpha.6: bounded larger raw TrueType acquisition, two-font aggregate
 2.5 MiB, unchanged WOFF/WOFF2 caps and up to 32 source-selected simple-script
 glyphs. 253 tests passed; IANA Noto and IBM Plex Mono fetched/rendered,
 Russian and Greek label glyphs now visible; complex scripts remain pending.
+
+Next development branch: same-origin inert external SVG image subset,
+strict bounded XML token parser, separate transparent raster and active
+construct rejection. 256 tests passed; existing six site captures are
+unchanged. The legacy IANA SVG DTD is deliberately rejected.
+
+Next development branch: bounded float-only sibling groups with
+left/right placement, clear, row wrapping, intrinsic width and height.
+258 tests passed; IANA header is closer to Firefox without changing
+the four previous portfolio/LendLoop screenshots. Mixed text floats
+remain pending.
+
+Next development branch: bounded decorated single-word inline fragments,
+horizontal margins/padding/borders and link hit boxes without inflated
+line heights. 260 tests passed; IANA header link positions align with
+the static Firefox reference, no prior portfolio/LendLoop regression.
+
+Next development branch: float-only overflow containment at formatting
+contexts and author-font normal line height from real metrics. 262
+tests passed; IANA header and table start within 1 and 2 pixels of
+Firefox respectively; previous four portfolio/LendLoop frames unchanged.
+
+Next development branch: horizontal logical CSS sizing, normal-flow
+relative offsets, empty clipping with hit-test suppression and
+query-aware reference asset localization. 267 tests passed; fresh W3C
+standards and example.com captures rendered, with all six prior site
+viewports unchanged. CJK/punctuation fallback, SVG details and fuller
+clipping remain open.
+
+Next development branch: bounded scanline SVG compound path fills and
+smooth cubic/quadratic commands. 269 tests passed; the W3C search and
+account icons now render while all six prior site viewports are
+byte-identical. SVG transforms, full clipping and anti-aliasing remain
+open.
+
+Next development branch: embedded fallback glyphs for Unicode
+punctuation and symbols. 270 tests passed; W3C dashes render with the
+correct glyphs and original Latin-1 atlas bytes remain identical.
+CJK, bidi and general font fallback remain pending.

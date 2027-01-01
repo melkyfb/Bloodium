@@ -139,3 +139,37 @@ The raw TrueType input cap is 2 MiB, with 2.5 MiB aggregate and two
 resources; compressed WOFF profiles retain 512 KiB reconstructed caps.
 Up to 32 source-selected simple-script scalars supplement the existing
 fixed glyph set. No change to process authority or sandbox limits.
+
+An initial inert external SVG profile uses the pinned Blood XML scanner
+to build a separate allowlisted tree and rasterize it under fixed shape
+and image budgets. It does not import DOM or execute scripts, resolve
+references, expand entities or process DTDs.
+
+A bounded float-only row formatting profile supports physical
+left/right, clear and wrapping for groups of floated siblings; full
+float exclusion around prose remains outside this profile.
+
+Decorated single-word inline leaves retain width, paint and a real DOM
+hit target while vertical decoration does not expand the parent line.
+General fragmented inline formatting remains outside the profile.
+
+The float-only profile distinguishes normal block height from enclosing
+formatting-context overflow containment. Normal line height resolves
+from the selected author face ascent/descent/line-gap while explicitly
+specified values and bundled fallback metrics remain unchanged.
+
+Horizontal LTR logical properties resolve before the cascade. Relative
+positioning offsets the visual subtree without relocating normal-flow
+siblings. Provably empty clips suppress painting and hit targets while
+leaving DOM/layout intact. RTL/vertical writing modes and full clipping
+geometry are not implemented.
+
+The inert SVG path renderer supports reflected smooth cubic/quadratic
+controls and bounded scanline nonzero winding for compound fills. The
+existing point, shape, work and static raster limits remain in force;
+no external references or active SVG constructs are enabled.
+
+The portable sans fallback atlases now include 26 supported Unicode
+punctuation/symbol glyphs each, generated from the original pinned OFL
+inputs. Their bounded extension preserves the base Latin-1 records
+and introduces no runtime font-file access.

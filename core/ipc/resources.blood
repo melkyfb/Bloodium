@@ -49,15 +49,27 @@ pub fn styles_valid(styles:Vec<StylesheetResource>)->bool {
     true
 }
 
+pub fn image_bytes_valid(bytes:[u8],mime:str)->bool {
+    if bytes.len==0u64 || bytes.len>MAX_IMAGE_BYTES {return false}
+    if mime=="image/png" || mime=="image/jpeg" || mime=="image/webp" {return true}
+    if mime!="image/svg+xml" || bytes.len>65536u64 {return false}
+    let text=try {std.text.from_utf8_slice(bytes)?} catch {std.Malformed{..}=>return false}
+    let trimmed=text.trim()
+    // Envelope prefilter only: the sandboxed SVG XML parser validates
+    // the entire resource and refuses active elements/attributes.
+    if !trimmed.starts_with("<svg") || trimmed.len()<5u64 || trimmed.contains("<!") || trimmed.contains("<?") {return false}
+    let b=trimmed.byte(4u64)
+    b==' ' || b=='\t' || b=='\r' || b=='\n' || b=='>' || b=='/'
+}
+
 pub fn images_valid(images:Vec<ImageResource>)->bool {
     if images.len()>MAX_IMAGES {return false}
     let total=0u64
     let seen:Vec<str>=[]
     for item in images {
         if item.src.len()==0u64 || item.src.len()>2048u64 || item.url.len()==0u64 || item.url.len()>2048u64 || seen.contains(item.src) || item.data.len()==0u64 || item.data.len()>((MAX_IMAGE_BYTES+2u64)/3u64)*4u64 {return false}
-        if item.mime!="image/png" && item.mime!="image/jpeg" && item.mime!="image/webp" {return false}
         let bytes=try {std.enc.base64_decode_vec(std.bytes.of_str(item.data),.Standard)?} catch {std.Malformed{..}=>return false}
-        if bytes.len()==0u64 || bytes.len()>MAX_IMAGE_BYTES || std.enc.base64_str(bytes,.Standard)!=item.data {return false}
+        if !image_bytes_valid(bytes,item.mime) || std.enc.base64_str(bytes,.Standard)!=item.data {return false}
         total+=bytes.len()
         if total>MAX_IMAGES_TOTAL {return false}
         seen.push(item.src.clone())

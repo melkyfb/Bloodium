@@ -672,3 +672,168 @@ Hebrew, Indic and East Asian scripts still fall back. All four earlier
 portfolio/LendLoop desktop/mobile PNGs remain byte-identical.
 253 Blood tests, check, native worker/broker/renderer builds and
 session/viewport/link/public-web integrations passed locally.
+
+### Initial static external SVG image profile (next development branch)
+
+The network/IPC envelope now recognizes direct same-origin
+`image/svg+xml` resources up to 64 KiB, within the existing image count,
+aggregate bytes and deadline limits. Only a simple SVG-root envelope is
+accepted; DTD, declarations and processing instructions are rejected.
+The sandboxed renderer uses the pinned pure-Blood XML scanner with
+duplicate-attribute rejection, token/attribute limits and a separate
+allowlisted document. It permits only root SVG, groups, rectangles,
+circles, ellipses, lines, polygons, polylines, paths and simple text with
+restricted presentation and geometry attributes. Scripts, event
+attributes, style sheets, foreign objects, use/image references, URL
+paint servers, nested roots, nonmatching tags and entity references are
+rejected. No DOM is imported into the containing document, and no URL
+resolution, JavaScript or additional I/O occurs.
+
+Rasters are transparent, at most 512 by 512 pixels; markup is bounded to
+128 elements, depth 16, 16 attributes per element and 512 token steps.
+Existing SVG painter shape/point and work limits apply. Full SVG,
+gradients, filters, transforms, DTD-bearing legacy assets and vector
+re-rasterization upon zoom remain unsupported. The IANA logo has a
+legacy external DTD and remains a text alternative intentionally.
+
+256 Blood tests, check, renderer/worker/broker builds, native session,
+viewport/link and public-web policy checks passed. The original fixture
+renders red/green shapes with transparent regions; an active script SVG
+produces no image pixels. All six previous public-page viewport PNGs
+remain byte-identical. This is a laboratory subset, not SVG conformance.
+
+### Initial float-only formatting profile
+
+For bounded groups of up to 128 direct floated children (with only
+collapsible whitespace between them), the layout engine now places left
+and right floats on their physical edges, shares row width, and starts a
+new row when width is exhausted or the applicable clear side is present.
+Float-only groups contribute their row intrinsic width and enclosing
+height. The CSS cascade parses float, clear and flow-root; flex/grid
+remain separate formatting contexts. Auto margins on floats resolve to
+zero. General text exclusion, mixed float/block flow, inter-row
+irregular exclusion contours and true BFC margin rules remain outside
+the profile. Groups not fitting the supported structure retain
+ordinary flow rather than pretending to implement full CSS floats.
+
+The IANA header shrank from 123 to 103 pixels in the 1600x900 capture
+(Firefox reference about 89 pixels). Header links share one horizontal
+row with the Homepage alternative, and the main heading moved closer to
+the reference. Inline link decoration spacing and vertical margins
+still differ. 258 Blood tests, check, renderer build and native
+session/viewport/link integrations passed. The four portfolio/LendLoop
+desktop/mobile PNGs are byte-identical.
+
+### Decorated single-word inline fragments
+
+A bounded inline leaf containing one unbroken text word now retains a
+real border box when horizontal decoration is present. Margin, padding
+and borders contribute to intrinsic and line width; vertical decoration
+paints outside the text line without expanding its line height. The box
+keeps the originating DOM node, so padding on the link is clickable.
+Multi-word and nested inline fragments, split inline backgrounds and
+general baseline alignment are still pending.
+
+The same IANA bundle now places the four header labels at the Firefox
+reference horizontal positions. 260 Blood tests, check, native renderer
+build and session/viewport/link integrations passed. All four earlier
+portfolio/LendLoop PNGs remain byte-identical.
+
+### Float formatting context containment and normal text line height
+
+Float-only groups in normal block flow now expose a bounded float overflow
+extent instead of adding their floated rows to normal block height.
+An enclosing flow-root, float, root, positioned box, inline block or other
+supported independent formatting context contains the extent. Ordinary
+block margins remain in normal flow; mixed inline/float exclusion
+and complete CSS BFC behavior are not implemented.
+
+The author atlas now retains a separate natural line-height ratio from
+font ascent, descent and nonnegative line gap, clamped to a safe range.
+CSS tracks whether line-height is normal or explicitly specified, and
+the session resolves normal using the selected source/weight face after
+font mapping. Explicit unitless, percentage and absolute line heights
+remain unchanged; the bundled fallback keeps its previous 1.25 ratio.
+A font shorthand without a slash resets line-height to normal.
+
+The 1600x900 IANA capture has the header background boundary at y=87
+(Firefox y=88) and the table top border at y=477 (Firefox y=479),
+measured directly from the captured pixels. The four nav labels line up
+horizontally. Complex-script glyphs, exact font weight, table cell
+metrics and broader standards remain open. 262 Blood tests, check,
+native renderer and session/viewport/link integrations passed; all four
+previous portfolio/LendLoop viewports remain byte-identical.
+
+### Horizontal logical sizing, relative offsets and empty clipping
+
+Logical properties now resolve to their horizontal left-to-right physical
+equivalents before cascade and custom-property substitution. Relative
+positioning shifts the box and its descendant text without changing the
+normal-flow allocation for following siblings. Percentage offsets use
+the containing width or a definite containing height; vertical writing
+modes and RTL logical mapping are not yet implemented.
+
+Provably empty percentage inset clips and empty legacy positioned
+rectangular clips suppress subtree painting and hit-testing while
+preserving DOM and layout. General nonempty clip geometry remains outside
+this profile.
+
+A fresh HTTPS capture of https://www.w3.org/standards/ loaded 27,724 bytes
+of HTML, its 116,440-byte stylesheet, two SVGs and one author font.
+The reference harness localizes exact bundled same-origin asset URLs,
+including query strings, to a loopback snapshot; its regression test
+checks the localization and rejects ambiguous or cross-origin aliases.
+The desktop screenshot now aligns the main content at x=240, the hero
+title near y=221 and the next section near y=583 in both renderers.
+Hidden accessibility text no longer appears visually or intercepts
+clicks. Font fallback (especially CJK and punctuation), SVG icons,
+navigation spacing and rounded borders still differ. The fresh
+example.com capture also rendered; a GNU site attempt did not complete.
+
+267 Blood tests, check, native renderer build, session/viewport/link
+integrations and the reference-localization regression passed. All six
+earlier IANA, portfolio and LendLoop desktop/mobile screenshots are
+byte-identical. Lint continues to report warnings; this is not a
+general conformance or daily-use security claim.
+
+### Bounded SVG scanline winding and smooth curves
+
+SVG paths now support absolute/relative smooth cubic and quadratic
+commands (S/s and T/t), with reflection only within the corresponding
+previous curve family. Other segments reset that control state.
+
+Compound path fills accumulate nonzero-winding edge crossings per
+scanline instead of repeating every edge test for every pixel. The
+existing two-million-unit work ceiling and the 256 flattened-point/path,
+128 shape/document and static-image size limits remain; the charged row
+cost includes edge traversal and both row initialization and painting.
+Clipping, sample-center coverage, opposing contour holes and transparent
+backgrounds are preserved. The XML allowlist and rejection of active
+constructs are unchanged.
+
+The W3C Standards snapshot now shows both search and account SVG icons;
+243 desktop pixels changed, confined to their header regions, with no
+other desktop changes. The mobile capture changed 228 pixels. Six
+earlier IANA, portfolio and LendLoop desktop/mobile PNGs remain
+byte-identical. 269 Blood tests, check, native renderer build and
+session/viewport/link integrations passed. Lint still reports existing
+warnings. General SVG transforms, CSS integration, clipping paths and
+anti-aliasing remain incomplete.
+
+### Portable fallback font punctuation
+
+Regenerated both bundled Liberation Sans-derived raster assets from the
+same verified OFL inputs using the Blood generator. Each contains 26
+additional punctuation/symbol glyphs (including en/em dash, typographic
+quotes, ellipsis and euro) with actual proportional advances. The
+original 344,736 decompressed Latin-1 mask/advance bytes in each asset
+are exactly unchanged. Additional records are bounded by a 29-code
+allowlist, validated for size, uniqueness and valid pixel masks.
+No external filesystem or font service is granted to the renderer.
+
+The W3C Standards text now displays its typographic dash characters
+instead of question marks. CJK, bidi, complex-script shaping and
+per-glyph multi-face fallback remain open. 270 Blood tests, check,
+renderer build and native session/viewport/link integrations passed;
+six earlier IANA, portfolio and LendLoop screenshots are byte-identical.
+Lint retains existing warnings.
