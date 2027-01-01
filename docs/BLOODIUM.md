@@ -296,3 +296,13 @@ margins, using shared row/column calculations for around/evenly spacing.
 Column-reverse retains the measured source-order tree and translates
 item subtrees rather than reversing paint order. See the
 [verification and scope in STATUS.md](STATUS.md#flexbox-main-axis-alignment-and-column-reversal).
+
+
+## Optional Bloodium Embedded Framework
+
+[ADR-004](EMBEDDED_FRAMEWORK.md) adds the separate trusted
+`bloodium.embed` package: an opaque linear handle for one bounded broker
+session, synchronous frame tokens, transactional replacement and typed
+input. Existing pure engine and direct broker APIs remain available.
+The Linux example is independent of HematoBrowser and never executes
+page scripts, fetches a URL, or commits navigation.

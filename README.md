@@ -37,3 +37,19 @@ On Linux, `bash scripts/release-linux.sh dist` produces the standalone engine an
 ## History
 
 This repository retains the original public HematoBrowser commit ancestry up to the extraction. No source was mechanically copied from Chromium. See [migration decision](docs/REPOSITORY_SPLIT.md) and [font attribution](docs/licenses/).
+
+
+## Bloodium Embedded Framework (BEF)
+
+The experimental `bloodium.embed` package supplies an explicit, linear
+session handle and typed local document events to independent Blood hosts.
+See [the bounded embedding API and security boundary](docs/EMBEDDED_FRAMEWORK.md).
+An independent Linux CLI example built with the release demonstrates the
+native lifecycle without browser chrome:
+
+```bash
+./bin/bloodium-embed-demo --trusted-local "$PWD/bin/bloodium-session-renderer" < examples/hello.html
+```
+
+Run only with the trusted installed renderer and trusted local static fixtures.
+No CEF ABI, Chromium dependency, production browsing or Windows GUI is claimed.
