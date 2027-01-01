@@ -222,3 +222,19 @@ tested. A single-owner pump executes bounded classic worker events; real
 content realms receive individual callbacks even when replies are collected in
 reverse order. No background threading, automatic timeouts, live IPC or
 automatic persistent content-session routing is claimed.
+
+## Resumable content transaction laboratory
+
+123 Blood unit tests and 141 accumulated integration groups (140 previously
+recorded plus one resumable transaction group), 264 aggregated checks.
+A trusted content task owns its VM, document ticket and one outstanding
+correlation/callback mapping. It yields while awaiting a reply and resumes
+the exact callback without a caller-supplied JavaScript ID, including nested
+requests. Cancellation, worker failure or stale navigation discard the
+candidate. A commit checks the trusted document identity, revision, serialized
+DOM and full storage snapshot before either state changes. Conflicting
+transactions fail closed instead of overwriting newer content or settings.
+The native seccomp lab drives two independent pending tasks and proves
+storage conflict rejection. Single-owner laboratory only: browser-wide
+revision ownership, idle/deadline timers, background execution, scheduling
+and live IPC remain pending.

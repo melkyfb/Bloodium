@@ -30,6 +30,8 @@ struct Report {
     pub worker_fresh: bool
     pub worker_rejected: bool
     pub worker_stale: bool
+    pub task_resume: bool
+    pub task_conflict: bool
     pub routing_interleaved: bool
     pub routing_cancelled: bool
     pub lifecycle_bounded: bool
@@ -299,6 +301,40 @@ fn routing_demo()->RoutingReport fails {extensions.registry.RegistryError} {
 }
 
 @derive(Copy)
+struct TaskReport {
+    resume:bool
+    conflict:bool
+}
+
+fn content_task_demo()->TaskReport fails {extensions.registry.RegistryError} {
+    let r=extensions.registry.new_registry(11u64,1u64)?
+    let manifest=r###"{"manifest_version":3,"name":"task demo","version":"1","permissions":["storage"],"background":{"service_worker":"worker.js"},"content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###
+    let script="chrome.runtime.sendMessage(1,function(m){document.getElementById('out').textContent=m;chrome.storage.local.set({key:m},function(){});});"
+    let a=extensions.registry.install(mut r,manifest,exchange_fixture(script,"chrome.runtime.onMessage.addListener(function(m,s,reply){reply(s.tab.id);});"))?
+    extensions.registry.grant_origin(mut r,a,"https://example.com")?
+    extensions.registry.grant_api(mut r,a,"storage")?
+    let p=extensions.registry.principal(r,a)?
+    let url="https://example.com/demo"
+    let t1=extensions.registry.plan_content(r,p,7u64,1u64,url)?
+    let t2=extensions.registry.plan_content(r,p,8u64,1u64,url)?
+    let live:Vec<extensions.registry.LiveDocument>=[extensions.registry.LiveDocument{tab:7u64,epoch:1u64,url:url.clone()},extensions.registry.LiveDocument{tab:8u64,epoch:1u64,url:url.clone()}]
+    let page1=engine.js.start_session(engine.html.parse("<p id='out'>first</p>"),[])
+    let page2=engine.js.start_session(engine.html.parse("<p id='out'>second</p>"),[])
+    let v1=1u64
+    let v2=1u64
+    let one=extensions.content_lab.start_content_task(r,t1,7u64,1u64,url,page1,v1,live)?
+    let two=extensions.content_lab.start_content_task(r,t2,8u64,1u64,url,page2,v2,live)?
+    let queued=extensions.content_lab.advance_content_task(mut r,mut one,live) is .Waiting && extensions.content_lab.advance_content_task(mut r,mut two,live) is .Waiting
+    let worker=extensions.content_lab.open_worker_lifecycle(r,p)?
+    let pumped=extensions.content_lab.dispatch_correlated_once(mut r,mut worker,live)? && extensions.content_lab.dispatch_correlated_once(mut r,mut worker,live)?
+    let ready=extensions.content_lab.advance_content_task(mut r,mut two,live) is .Ready && extensions.content_lab.advance_content_task(mut r,mut one,live) is .Ready
+    let second=extensions.content_lab.commit_content_task(mut r,mut two,mut page2,mut v2,8u64,1u64,url,live)
+    let resume=queued && pumped && ready && second && v2==2u64 && engine.html.serialize_document(engine.js.session_document(page2)).contains(">8</p>")
+    let conflict=!extensions.content_lab.commit_content_task(mut r,mut one,mut page1,mut v1,7u64,1u64,url,live) && v1==1u64 && engine.html.serialize_document(engine.js.session_document(page1)).contains("first") && extensions.registry.storage_get(r,p,"key")?==.Some("8")
+    TaskReport{resume:resume,conflict:conflict}
+}
+
+@derive(Copy)
 struct ExchangeReport {
     response:bool
     isolated:bool
@@ -376,7 +412,8 @@ fn demo() -> Report fails { extensions.registry.RegistryError } {
     let exchange=exchange_demo()?
     let lifecycle=lifecycle_demo()?
     let routing=routing_demo()?
-    Report {routing_interleaved:routing.interleaved,routing_cancelled:routing.cancelled,lifecycle_bounded:lifecycle.bounded,lifecycle_stale_response:lifecycle.stale_response,lifecycle_revoked:lifecycle.revoked,exchange_response:exchange.response,exchange_isolated:exchange.isolated,exchange_deferred:exchange.deferred,exchange_rollback:exchange.rollback,exchange_pending_preserved:exchange.pending,worker_response:worker.response,worker_isolated:worker.isolated,worker_fresh:worker.fresh,worker_rejected:worker.rejected,worker_stale:worker.stale,message_fifo:msg.fifo,message_isolated:msg.isolated,message_sender_verified:msg.sender,message_stale_denied:msg.stale,message_not_persisted:msg.ephemeral,message_quota:msg.quota,transaction_roundtrip:tx.roundtrip,transaction_isolated:tx.isolated,transaction_rollback:tx.rollback,native_api_isolated:api.isolated,api_callback_deferred:api.deferred,page_api_absent:api.page_absent,api_denied_after_revoke:api.denied,failed_api_rollback:api.rollback,separate_installations:a != b,default_denied:default_denied,isolated_storage:isolated,applied_content:applied,rendered_dom:html,stale_ticket_denied:stale_ticket_denied,revoked_storage_denied:revoked_storage_denied,runtime_enabled:false}
+    let task=content_task_demo()?
+    Report {task_resume:task.resume,task_conflict:task.conflict,routing_interleaved:routing.interleaved,routing_cancelled:routing.cancelled,lifecycle_bounded:lifecycle.bounded,lifecycle_stale_response:lifecycle.stale_response,lifecycle_revoked:lifecycle.revoked,exchange_response:exchange.response,exchange_isolated:exchange.isolated,exchange_deferred:exchange.deferred,exchange_rollback:exchange.rollback,exchange_pending_preserved:exchange.pending,worker_response:worker.response,worker_isolated:worker.isolated,worker_fresh:worker.fresh,worker_rejected:worker.rejected,worker_stale:worker.stale,message_fifo:msg.fifo,message_isolated:msg.isolated,message_sender_verified:msg.sender,message_stale_denied:msg.stale,message_not_persisted:msg.ephemeral,message_quota:msg.quota,transaction_roundtrip:tx.roundtrip,transaction_isolated:tx.isolated,transaction_rollback:tx.rollback,native_api_isolated:api.isolated,api_callback_deferred:api.deferred,page_api_absent:api.page_absent,api_denied_after_revoke:api.denied,failed_api_rollback:api.rollback,separate_installations:a != b,default_denied:default_denied,isolated_storage:isolated,applied_content:applied,rendered_dom:html,stale_ticket_denied:stale_ticket_denied,revoked_storage_denied:revoked_storage_denied,runtime_enabled:false}
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio } {

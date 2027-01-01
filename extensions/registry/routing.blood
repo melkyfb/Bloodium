@@ -141,3 +141,11 @@ pub fn cancel_request(mut r:Registry,ticket:ContentTicket,h:RequestHandle,tab:u6
     if !same_sender(r.entries[i].requests[n].message,tab,epoch,url) {fail RegistryError.Denied}
     remove_request(mut r,i,h)
 }
+
+/// Revalidate a broker-owned document against the entire current inventory.
+pub fn live_ticket_context(r:Registry,ticket:ContentTicket,tab:u64,epoch:u64,url:str,live:Vec<LiveDocument>)->ApiContext fails {RegistryError} {
+    validate_live(live)?
+    let context=ticket_api_context(r,ticket,tab,epoch,url)?
+    for d in live {if d.tab==tab && d.epoch==epoch && d.url==url {return context}}
+    fail RegistryError.Denied
+}

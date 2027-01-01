@@ -357,6 +357,27 @@ milestone provides correlation for overlapping requests, not parallel or
 interruptible execution, a production service-worker scheduler, live IPC or
 automatic renderer-session lifetime management.
 
+## Resumable content transactions
+
+The trusted embedder starts a private content VM from an authorized document,
+including its original storage snapshot and a caller-managed nonzero page
+revision. A content task owns the opaque request handle and corresponding
+VM callback ID; the embedder never supplies a response or callback ID to it.
+Each advance operation either queues one request, waits, resumes the exact
+correlated callback (possibly creating a subsequent request), or reports
+ready/failure. The same worker can service multiple documents before either
+commits. Cancellation removes the pending broker request and disposes of the
+private task, and a failed or stale event leaves the shared state untouched.
+
+The commit accepts the actual trusted tab/epoch/URL, page revision, original
+serialized DOM and canonical storage snapshot; mismatches reject the entire
+candidate. The single-owner broker must increment revision on every page
+mutation and serialize commit with other browser/registry mutation. This is
+optimistic conflict detection, not a distributed transaction or live browser
+integration. There is no automatic retry, persistence, thread, or timeout.
+The seccomp test proves that two simultaneous tasks can resume and that the
+second storage commit cannot overwrite the first, even with distinct pages.
+
 ## Reproduce
 
 ```sh
