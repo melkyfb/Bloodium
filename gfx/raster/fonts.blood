@@ -87,12 +87,22 @@ pub const MAX_AUTHOR_EXTRA_GLYPHS:u64=61u64
 
 fn simple_script_scalar(cp:u32)->bool {
     (cp>=0x100u32 && cp<=0x24fu32) || (cp>=0x370u32 && cp<=0x3ffu32) ||
-    (cp>=0x400u32 && cp<=0x52fu32) || (cp>=0x1f00u32 && cp<=0x1fffu32)
+    (cp>=0x400u32 && cp<=0x52fu32) || (cp>=0x1f00u32 && cp<=0x1fffu32) ||
+    // BMP Han, compatibility ideographs, precomposed kana/Hangul, and
+    // selected East Asian punctuation/fullwidth forms. Do not select
+    // combining dakuten/handakuten, Jamo or supplementary ideographs.
+    (cp>=0x3400u32 && cp<=0x4dbfu32) || (cp>=0x4e00u32 && cp<=0x9fffu32) ||
+    (cp>=0xf900u32 && cp<=0xfaffu32) || (cp>=0xac00u32 && cp<=0xd7a3u32) ||
+    (cp>=0x3041u32 && cp<=0x3096u32) || (cp>=0x309du32 && cp<=0x309fu32) ||
+    (cp>=0x30a1u32 && cp<=0x30fau32) || (cp>=0x30fcu32 && cp<=0x30ffu32) ||
+    (cp>=0x3000u32 && cp<=0x301fu32) || (cp>=0xff01u32 && cp<=0xff60u32) ||
+    (cp>=0xff66u32 && cp<=0xff9du32)
 }
 
-/// A fixed-size unique set drawn from bounded HTML source; only simple
-/// Latin extended, Greek and Cyrillic scalars. Complex-script shaping,
-/// bidi and arbitrary combining marks are deliberately not inferred.
+/// A fixed-size unique set drawn from bounded HTML source: selected
+/// Latin extended, Greek, Cyrillic and BMP East Asian scalars. The
+/// resource must supply their actual glyphs. Complex shaping, bidi,
+/// arbitrary combining marks and vertical layout remain unsupported.
 pub fn source_glyphs(html:str)->Vec<u32> {
     if html.len()>65536u64 {return []}
     let out:Vec<u32>=[]
@@ -399,8 +409,8 @@ test "HTML font masks preserve the face vertical em metric without changing adva
 test "source glyph selection is deduplicated restricted and capped" {
     let codes=source_glyphs("δδ Привет 中文 العربية")
     assert codes.contains(0x3b4u32) && codes.contains(0x41fu32)
-    assert codes.len()==7u64
-    assert !codes.contains(0x4e2du32) && !codes.contains(0x627u32)
+    assert codes.len()==9u64
+    assert codes.contains(0x4e2du32) && !codes.contains(0x627u32)
     assert source_glyphs("АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежз").len()==MAX_SOURCE_GLYPHS
     assert source_glyphs(std.text.repeat("δ",40000u64)).len()==0u64
 }
@@ -423,4 +433,11 @@ test "bundled sans atlas includes real punctuation glyphs and proportional advan
         let _=draw_sized_atlas(mut dash,atlas,0.0,0.0,"–",0xff000000u32,32.0,false)
         assert question.px!=dash.px
     }
+}
+
+
+test "source glyph selection accepts BMP East Asian text but not combining marks" {
+    let selected=source_glyphs("日本語 中文 한글 あア Ａ。゙́ا𠀀")
+    for cp in [0x65e5u32,0x672cu32,0x8a9eu32,0x4e2du32,0xd55cu32,0x3042u32,0x30a2u32,0xff21u32,0x3002u32] {assert selected.contains(cp)}
+    assert !selected.contains(0x3099u32) && !selected.contains(0x301u32) && !selected.contains(0x627u32) && !selected.contains(0x20000u32)
 }
