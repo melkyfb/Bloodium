@@ -129,8 +129,10 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
         return
     }
     if value == "inherit" || value == "initial" || value == "unset" {
-        // Inheritance is the default for inherited fields and child styles start from
-        // inherited values; `initial`/`unset` are approximated by ignoring the declaration.
+        // Preserve supported CSS-wide keywords through the cascade.
+        // The winning declaration must override the UA or earlier author value.
+        let property=if name=="text-decoration" {"text-decoration-line"} else {name}
+        out.push(Declaration{name:property,value:value,important:important})
         return
     }
     if name=="inset" {expand_four(mut out,"","",value,important);return}
@@ -591,9 +593,35 @@ fn parse_item_align(value:str)->Option<Align> {
     }
 }
 
-fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: f64, vw: f64, vh: f64) {
+fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f64, vw: f64, vh: f64) {
     let fs = s.font_size
+    let parent_fs=parent.font_size
     let v = value.trim()
+    if v=="inherit" || v=="initial" || v=="unset" {
+        // Supported inherited typography fields and text-decoration-line.
+        // Decoration propagation remains simplified in this layout profile.
+        let inherited=name!="text-decoration-line" && name!="background-color"
+        let src=if v=="inherit" || (v=="unset" && inherited) {parent} else {Style.initial()}
+        match name {
+            "color"=>{s.color=src.color},
+            "background-color"=>{s.background_color=src.background_color},
+            "text-decoration-line"=>{s.underline=src.underline;s.line_through=src.line_through},
+            "font-family"=>{s.font_family=src.font_family;s.font_mono_fallback=src.font_mono_fallback},
+            "font-size"=>{s.font_size=src.font_size},
+            "font-weight"=>{s.font_weight=src.font_weight},
+            "font-style"=>{s.italic=src.italic},
+            "line-height"=>{s.line_height=src.line_height},
+            "font"=>{
+                s.font_family=src.font_family;s.font_mono_fallback=src.font_mono_fallback
+                s.font_size=src.font_size;s.font_weight=src.font_weight;s.italic=src.italic;s.line_height=src.line_height
+            },
+            "text-align"=>{s.text_align=src.text_align},
+            "white-space"=>{s.white_space=src.white_space},
+            "visibility"=>{s.visibility=src.visibility},
+            _=>(),
+        }
+        return
+    }
     match name {
         "display" => {
             let low = std.text.ascii_lower_str(v.clone())
@@ -944,9 +972,9 @@ fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_sty
                 if resolve_vars(c.value,vars,[],0u64) is .Some(value) {
                     let expanded:Vec<Declaration>=[]
                     expand_declaration(mut expanded,c.name,value,c.important)
-                    for d in expanded {apply_property(mut st,d.name,d.value,parent_style.font_size,root_fs,vw,vh)}
+                    for d in expanded {apply_property(mut st,d.name,d.value,parent_style,root_fs,vw,vh)}
                 }
-            } else {apply_property(mut st,c.name,c.value,parent_style.font_size,root_fs,vw,vh)}
+            } else {apply_property(mut st,c.name,c.value,parent_style,root_fs,vw,vh)}
         }
     }
     if engine.dom.tag_name(doc,id)=="svg" {
@@ -1091,4 +1119,22 @@ test "HTML dialog is hidden until open attribute is present" {
     let cs=compute_document_styles(doc,400.0,300.0)
     assert cs.get(query_selector(doc,doc.root,"#closed")).display is Display.None
     assert cs.get(query_selector(doc,doc.root,"#opened")).display is Display.Block
+}
+
+test "explicit inherited colors and decorations override lower priority UA links" {
+    let doc=engine.html.parse("<style>body{color:#123456}a{color:inherit;text-decoration:inherit}#reset{color:initial;text-decoration:initial}</style><a id=normal>linked</a><div style='color:#abcdef;text-decoration:underline'><a id=parent>parent</a><a id=reset>reset</a></div>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let normal=cs.get(query_selector(doc,doc.root,"#normal"))
+    let parent=cs.get(query_selector(doc,doc.root,"#parent"))
+    let reset=cs.get(query_selector(doc,doc.root,"#reset"))
+    assert normal.color==0xff123456u32 && !normal.underline
+    assert parent.color==0xffabcdefu32 && parent.underline
+    assert reset.color==COLOR_BLACK && !reset.underline
+}
+
+test "font inherit resets lower priority font size weight and family" {
+    let doc=engine.html.parse("<style>body{font-size:22px;font-weight:500;font-family:Demo}button{font-size:10px;font-family:monospace;font-weight:bold}button{font:inherit}</style><button>hello</button>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let b=cs.get(query_selector(doc,doc.root,"button"))
+    assert b.font_size==22.0 && b.font_weight==500u16 && b.font_family==font_family_key("Demo")
 }

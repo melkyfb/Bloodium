@@ -119,3 +119,10 @@ test results, not compatibility percentages. Extension work remains deferred.
   Full track sizing, multi-row height distribution and self alignment remain
   pending. Two red/green geometry regressions; 181 Blood tests, session/link
   integration, and actual portfolio artwork alignment verified.
+- Explicit `inherit`, `initial` and `unset` are now retained in the
+  cascade for the supported typography, color, decoration and visibility
+  fields, rather than being dropped before UA rules are applied. This
+  fixes default blue underlined project links and incorrect inherited
+  button fonts on the actual portfolio. Decoration propagation remains
+  a simplified profile; other CSS-wide properties remain incomplete.
+  183 Blood tests and session/link integration passed.
