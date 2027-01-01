@@ -356,3 +356,8 @@ Post-alpha.6: bounded larger raw TrueType acquisition, two-font aggregate
 2.5 MiB, unchanged WOFF/WOFF2 caps and up to 32 source-selected simple-script
 glyphs. 253 tests passed; IANA Noto and IBM Plex Mono fetched/rendered,
 Russian and Greek label glyphs now visible; complex scripts remain pending.
+
+Next development branch: same-origin inert external SVG image subset,
+strict bounded XML token parser, separate transparent raster and active
+construct rejection. 256 tests passed; existing six site captures are
+unchanged. The legacy IANA SVG DTD is deliberately rejected.

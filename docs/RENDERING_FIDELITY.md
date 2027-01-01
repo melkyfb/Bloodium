@@ -672,3 +672,32 @@ Hebrew, Indic and East Asian scripts still fall back. All four earlier
 portfolio/LendLoop desktop/mobile PNGs remain byte-identical.
 253 Blood tests, check, native worker/broker/renderer builds and
 session/viewport/link/public-web integrations passed locally.
+
+### Initial static external SVG image profile (next development branch)
+
+The network/IPC envelope now recognizes direct same-origin
+`image/svg+xml` resources up to 64 KiB, within the existing image count,
+aggregate bytes and deadline limits. Only a simple SVG-root envelope is
+accepted; DTD, declarations and processing instructions are rejected.
+The sandboxed renderer uses the pinned pure-Blood XML scanner with
+duplicate-attribute rejection, token/attribute limits and a separate
+allowlisted document. It permits only root SVG, groups, rectangles,
+circles, ellipses, lines, polygons, polylines, paths and simple text with
+restricted presentation and geometry attributes. Scripts, event
+attributes, style sheets, foreign objects, use/image references, URL
+paint servers, nested roots, nonmatching tags and entity references are
+rejected. No DOM is imported into the containing document, and no URL
+resolution, JavaScript or additional I/O occurs.
+
+Rasters are transparent, at most 512 by 512 pixels; markup is bounded to
+128 elements, depth 16, 16 attributes per element and 512 token steps.
+Existing SVG painter shape/point and work limits apply. Full SVG,
+gradients, filters, transforms, DTD-bearing legacy assets and vector
+re-rasterization upon zoom remain unsupported. The IANA logo has a
+legacy external DTD and remains a text alternative intentionally.
+
+256 Blood tests, check, renderer/worker/broker builds, native session,
+viewport/link and public-web policy checks passed. The original fixture
+renders red/green shapes with transparent regions; an active script SVG
+produces no image pixels. All six previous public-page viewport PNGs
+remain byte-identical. This is a laboratory subset, not SVG conformance.

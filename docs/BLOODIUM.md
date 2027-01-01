@@ -139,3 +139,8 @@ The raw TrueType input cap is 2 MiB, with 2.5 MiB aggregate and two
 resources; compressed WOFF profiles retain 512 KiB reconstructed caps.
 Up to 32 source-selected simple-script scalars supplement the existing
 fixed glyph set. No change to process authority or sandbox limits.
+
+An initial inert external SVG profile uses the pinned Blood XML scanner
+to build a separate allowlisted tree and rasterize it under fixed shape
+and image budgets. It does not import DOM or execute scripts, resolve
+references, expand entities or process DTDs.
