@@ -35,6 +35,18 @@ The first [one-shot broker/renderer protocol](IPC_V1.md) has now been implemente
 
 See [the four-part delivery](BROWSER_VERTICAL_SLICE.md) for current verified milestones. Next prioritize actual page fidelity (font metrics/shaping, higher-resolution font rasterization, complete variable-font selection, SVG, CSS line wrapping and responsive layout), then deeper tab/document isolation, asynchronous renderer scheduling and native platform adapters, before additional extension work.
 
+## Native agent interface (accepted direction, not implemented)
+
+[ADR-002: Hemato Agent Bridge](AGENT_BRIDGE.md) defines a first-party MCP
+server in Blood with scoped, revocable agent grants, headless or visible
+presentation of a shared live session, and exclusive human handoff for
+login or other user-required interaction. An agent may propose a mode;
+the user's restrictions and browser broker always have authority.
+MCP belongs to the browser's trusted host/broker boundary, not the
+portable engine or page renderer. The initial implementation is a
+fixture-only read-only lab; production browsing and credential-handling
+gates remain unchanged. Extension support is independent.
+
 ## References and provenance
 
 - [Chromium source tree](https://github.com/chromium/chromium)
