@@ -78,3 +78,18 @@ realm demonstrates isolated globals and atomic DOM snapshot commit/rollback.
 No real extension is installed; no Chrome API, background worker runtime,
 persistent content realm or Chrome Web Store support yet. See [MV3 compatibility
 roadmap](EXTENSIONS_MV3.md). Browser design unchanged.
+
+
+## Extension registry and storage backend laboratory
+
+85 Blood unit tests and 123 integration groups (120 previously recorded plus
+3 broker-registry lab groups), 208 aggregated checks. The trusted in-memory
+registry accepts bounded synthetic text bundles only, validates resource
+paths and references, allocates distinct local installation identities,
+grants/revokes per-installation storage/origins with revision-bound principals,
+and binds content tickets to the current tab/epoch/URL. Per-installation
+transactional JSON storage has a 64 KiB/128-key lab quota, not Chrome's quota.
+The real seccomp lab tests two same-name installs, distinct values under an
+identical key, content ticket execution and revocation. No persisted profile,
+actual installation, Chrome JS API bindings or background worker runtime yet.
+See [extension roadmap](EXTENSIONS_MV3.md).

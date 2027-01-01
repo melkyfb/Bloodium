@@ -7,11 +7,11 @@ Implement the extension platform in Blood, within the HematoBrowser monorepo;
 do not embed Chromium, use Chrome as a hidden runtime, or claim Chrome Web
 Store compatibility before verification. Browser design work is deferred.
 
-The first milestone is a strict Manifest V3 inspector and a **synthetic**,
-sandboxed one-shot content-script realm experiment. Neither tool installs,
-unpacks, launches an existing extension, reads a browser profile, grants real
+The initial milestones are a strict Manifest V3 inspector, an in-memory broker registry and a **synthetic**,
+sandboxed one-shot content-script realm experiment. None of these tools performs a real installation,
+unpacks archives, launches an existing extension, reads a browser profile, grants real
 permissions, or changes the GUI. The runtime does not currently expose
-`chrome.*` APIs. The inspector's runtime_enabled field is always false.
+`chrome.*` APIs. An internal storage backend model is available, not a JS binding or persistent profile store. The inspector's runtime_enabled field is always false.
 The grant-origin argument is only a simulated exact-origin approval for tests,
 not stored consent. Do not run third-party extension content with these tools.
 
@@ -49,15 +49,55 @@ not stored consent. Do not run third-party extension content with these tools.
   The actual test asserts isolated page/extension globals, DOM visibility,
   denied grant and rollback when the script fails.
 
+## Registry and storage milestone
+
+`extensions/registry` models the trusted broker's installation state. It accepts
+only explicitly supplied immutable text bundles (no file or directory access);
+checks manifest, declared JS/CSS/background/popup resources, total size, number
+of files, case-insensitive duplicate paths and file/directory conflicts before
+creating an installation identity. Distinct same-name bundles get different
+local monotonic serials. A registry is identified by a trusted unique profile
+and instance pair; the caller must not reuse an instance ID. These are local,
+opaque language types, not CRX-derived IDs or cryptographic bearer tokens;
+never accept them from an untrusted renderer. No real CRX verification or
+package extraction.
+
+- Deny-by-default API access; the current broker model supports explicit grant
+  and revoke of a declared `storage` permission only (required and optional).
+  Other APIs remain unsupported and cannot be granted.
+- Exact canonical HTTP(S) origin grants must fall inside a declared host or
+  static content-script match. Grants never broaden script path/exclusion
+  matching.
+- Principals and content tickets bind installation, registry instance and grant
+  revision. Tickets also bind trusted tab, document epoch and URL. Revalidate
+  before retrieving immutable package files; grant changes, disable,
+  uninstall or document navigation invalidate stale handles.
+- In-memory per-installation storage validates/canonicalizes strict JSON, rejects
+  duplicate keys, caps JSON depth and object size, applies an atomic candidate
+  transaction, and limits bytes (UTF-8 key + JSON value) to 64 KiB and key count
+  to 128. Batch writes are bounded, quota is checked on the final candidate,
+  and failure cannot partially commit. Revoking storage permission denies
+  further access without silently deleting values; uninstall deletes that
+  installation's data. No persistence or Chrome storage.local JavaScript
+  binding yet. The lab quota is deliberately smaller than Chrome's.
+- `extensions/content_lab.run_ticket_once` verifies a broker-issued document
+  ticket and runs only the registered JS files in its synthetic isolated realm,
+  preserving rollback. CSS, worker lifecycle, long-lived listeners and Chrome
+  API bindings remain deferred.
+- `app.extension_registry_lab` exercises the model in a real seccomp child;
+  two same-name synthetic extensions with the same storage key see only
+  their own values, the registered content script changes the DOM, and
+  revocation prevents reuse of its ticket or storage principal.
+
 ## Roadmap and acceptance gates
 
 | Phase | Deliverable | Release gate |
 | --- | --- | --- |
 | E0 (implemented laboratory) | Manifest inspection, match patterns, safe path metadata, synthetic isolated realm | malformed/duplicate manifest, URL/permission negative tests, separate realm with atomic DOM mutation |
-| E1 | Trusted package/install manager: unpacked directory then signed CRX3, stable public-key ID, verified package/signature, version/updates, atomic install/revoke, per-profile storage | archive traversal/symlink/zip bomb/duplicate path/unsigned tampering rejected; no remote code execution |
-| E2 | Extension principal + user-mediated exact-origin/host/API grants, optional permission request/revoke, browser-owned document epochs; persistent isolated content worlds sharing DOM through checked handles | page cannot obtain extension globals/authority, one extension cannot access another, navigation/revocation invalidates old messages, no privileged context from page input |
+| E1 (partial, in-memory bundle registry implemented) | Trusted package/install manager: unpacked directory then signed CRX3, stable public-key ID, verified package/signature, version/updates, atomic install/revoke, per-profile storage | archive traversal/symlink/zip bomb/duplicate path/unsigned tampering rejected; no remote code execution |
+| E2 (partial, broker model and synthetic ticket implemented) | Extension principal + user-mediated exact-origin/host/API grants, optional permission request/revoke, browser-owned document epochs; persistent isolated content worlds sharing DOM through checked handles | page cannot obtain extension globals/authority, one extension cannot access another, navigation/revocation invalidates old messages, no privileged context from page input |
 | E3 | MV3 background service worker life cycle, runtime messaging/events, extension origin and resource loader, isolated storage | wake/suspend/error/restart; typed sender/origin attribution, no external message unless authorized, quotas and API capability checks |
-| E4 | chrome.storage.local/session, runtime, tabs/activeTab, scripting, action/popup, options, alarms, contextMenus | per-extension/private profiles, UI/gesture-required operations, explicit allowlist, permission tests and compatibility fixtures |
+| E4 (partial, in-memory storage backend only) | chrome.storage.local/session, runtime, tabs/activeTab, scripting, action/popup, options, alarms, contextMenus | per-extension/private profiles, UI/gesture-required operations, explicit allowlist, permission tests and compatibility fixtures |
 | E5 | declarativeNetRequest, webRequest subset, webNavigation, downloads, notifications, cookies, sessions/windows and identity at individually reviewed security gates | safe rule engine, approved per-site scopes, browser-mediated credentials and sensitive APIs, no arbitrary proxying |
 | E6 | Broader ECMAScript/WebAssembly, Web APIs, verified CRX3 update/store integration evaluation | representative real MV3 extensions tested under isolated profile, independent security review, check store terms/availability; no claim of universal compatibility |
 
@@ -73,15 +113,29 @@ No arbitrary user extension is installed by this commit.
 ```sh
 blood build --offline --release app.extension_inspect.main -o build/hemato-extension-inspect
 blood build --offline --release app.extension_lab.main -o build/hemato-extension-lab
+blood build --offline --release app.extension_registry_lab.main -o build/hemato-extension-registry-lab
 build/hemato-extension-inspect --inspect < examples/extensions/hello/manifest.json
 build/hemato-extension-inspect --preview-url https://example.com/demo --grant-origin https://example.com < examples/extensions/hello/manifest.json
 build/hemato-extension-lab < examples/extensions/hello/realm-fixture.json
+printf "demo\n" | build/hemato-extension-registry-lab
 INSPECTOR="$PWD/build/hemato-extension-inspect" python3 tests/extensions_integration.py
 EXTENSION_LAB="$PWD/build/hemato-extension-lab" python3 tests/extension_realm_integration.py
+REGISTRY_LAB="$PWD/build/hemato-extension-registry-lab" python3 tests/extension_registry_integration.py
 ```
 
 The fixture URL is only a string used to test the policy; no request is made to
 example.com or other sites.
+
+## Follow-up verification before real extension installation
+
+A disposable test profile with two trusted unpacked MV3 fixtures must prove
+that each sees only its own value for the same storage key, that revoking one
+site grant removes its injection authority without deleting its setting, and
+that a normal restart preserves the authorized extension's own settings while a
+fresh profile does not see them. Persistent installation identity, protected
+storage and grant reconstruction are not implemented yet. Compare only the
+claimed API subset with a fresh Chrome test profile; do not use user
+credentials or third-party extensions for this milestone.
 
 ## Primary reference specifications
 
@@ -90,6 +144,8 @@ example.com or other sites.
 - [Match patterns](https://developer.chrome.com/docs/extensions/develop/concepts/match-patterns)
 - [Manifest content scripts](https://developer.chrome.com/docs/extensions/reference/manifest/content-scripts)
 - [Content scripts and isolated worlds](https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts)
+- [Storage API](https://developer.chrome.com/docs/extensions/reference/api/storage)
+- [Permissions API](https://developer.chrome.com/docs/extensions/reference/api/permissions)
 - [MV3 API migration](https://developer.chrome.com/docs/extensions/develop/migrate/manifest)
 
 These references inform interoperable behavior, not copying Chromium source.

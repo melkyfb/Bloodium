@@ -12,6 +12,7 @@ Workspace {
         "bloodium",
         "core/ipc",
         "extensions/manifest",
+        "extensions/registry",
         "extensions/content_lab",
         "core/broker",
         "core/sandbox",
@@ -23,6 +24,7 @@ Workspace {
         "app/network",
         "app/extension_inspect",
         "app/extension_lab",
+        "app/extension_registry_lab",
         "app/browser",
     ]
 }

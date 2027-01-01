@@ -27,3 +27,19 @@ test "unimplemented Chrome API and background worker never run in the lab" {
     let sources: Vec<Source> = [Source { path: "content.js", code: "document.body.textContent='unsafe';" }]
     assert !run_once(mut page,manifest,"https://example.com/","https://example.com",sources)
 }
+
+test "registry-backed ticket injects only installed source and rejects revoked document ticket" {
+    let manifest = r###"{"manifest_version":3,"name":"Ticket realm","version":"1","content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###
+    let registry = extensions.registry.new_registry(1u64,10u64)?
+    let id = extensions.registry.install(mut registry,manifest,[extensions.registry.PackageFile {path:"content.js",content:"document.getElementById('out').textContent='registered';"}])?
+    extensions.registry.grant_origin(mut registry,id,"https://example.com")?
+    let p = extensions.registry.principal(registry,id)?
+    let ticket = extensions.registry.plan_content(registry,p,7u64,9u64,"https://example.com/demo")?
+    let page = engine.js.start_session(engine.html.parse("<div id='out'>original</div>"), [])
+    assert !run_ticket_once(mut page,registry,ticket,7u64,10u64,"https://example.com/demo")
+    assert run_ticket_once(mut page,registry,ticket,7u64,9u64,"https://example.com/demo")
+    let doc = engine.js.session_document(page)
+    assert engine.dom.text_content(doc,engine.dom.find_first(doc,doc.root,"div")) == "registered"
+    extensions.registry.revoke_origin(mut registry,id,"https://example.com")?
+    assert !run_ticket_once(mut page,registry,ticket,7u64,9u64,"https://example.com/demo")
+}

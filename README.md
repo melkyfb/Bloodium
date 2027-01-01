@@ -78,6 +78,8 @@ See [network laboratory architecture and limits](docs/NETWORK_LAB.md).
 Manifest V3 compatibility is an explicit target. The current Blood-only
 laboratory inspects manifests and requested permissions, evaluates conservative
 URL patterns and simulated explicit origin grants, and demonstrates a
-sandboxed isolated one-shot content script changing a DOM snapshot. It does
-not install extensions or implement Chrome API/runtime/store compatibility.
+sandboxed isolated one-shot content script changing a DOM snapshot. The trusted in-memory registry also models local package identity, explicit
+origin/API consent, revocable document tickets, and isolated transactional JSON
+storage. It does not install real extensions or implement Chrome JS APIs,
+persistent profile storage, background workers, or store compatibility.
 See [MV3 architecture, tests, and roadmap](docs/EXTENSIONS_MV3.md).

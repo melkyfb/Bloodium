@@ -1,0 +1,59 @@
+/// Demonstrate the synthetic registry under the same renderer boundary.
+/// No browser profile files, personal extension data, user grants, or CRX files.
+namespace app.extension_registry_lab
+
+@derive(std.Json)
+struct Report {
+    pub separate_installations: bool
+    pub default_denied: bool
+    pub isolated_storage: bool
+    pub applied_content: bool
+    pub rendered_dom: str
+    pub stale_ticket_denied: bool
+    pub revoked_storage_denied: bool
+    pub runtime_enabled: bool
+}
+
+const SAMPLE: str = r###"{"manifest_version":3,"name":"Synthetic registry demo","version":"1","permissions":["storage"],"content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###
+
+fn fixture(code: str) -> Vec<extensions.registry.PackageFile> {
+    [extensions.registry.PackageFile { path:"content.js", content:code.clone() }]
+}
+
+fn denied(r: extensions.registry.Registry, p: extensions.registry.Principal) -> bool {
+    try { let _ = extensions.registry.storage_get(r,p,"counter")?; false } catch { extensions.registry.RegistryError.Denied => true, extensions.registry.RegistryError.BadRegistry => false, extensions.registry.RegistryError.BadBundle => false, extensions.registry.RegistryError.Unsupported => false, extensions.registry.RegistryError.Quota => false, extensions.registry.RegistryError.BadValue => false }
+}
+
+fn demo() -> Report fails { extensions.registry.RegistryError } {
+    let r = extensions.registry.new_registry(1u64,1u64)?
+    let a = extensions.registry.install(mut r,SAMPLE,fixture("document.getElementById('out').textContent='Registered extension A';"))?
+    let b = extensions.registry.install(mut r,SAMPLE,fixture("document.getElementById('out').textContent='Registered extension B';"))?
+    let default_denied = denied(r,extensions.registry.principal(r,a)?)
+    extensions.registry.grant_api(mut r,a,"storage")?
+    extensions.registry.grant_api(mut r,b,"storage")?
+    extensions.registry.grant_origin(mut r,a,"https://example.com")?
+    let pa = extensions.registry.principal(r,a)?
+    let pb = extensions.registry.principal(r,b)?
+    extensions.registry.storage_set(mut r,pa,[extensions.registry.StorageEntry { key:"counter", json:"42" }])?
+    extensions.registry.storage_set(mut r,pb,[extensions.registry.StorageEntry { key:"counter", json:"7" }])?
+    let isolated = extensions.registry.storage_get(r,pa,"counter")? == .Some("42") && extensions.registry.storage_get(r,pb,"counter")? == .Some("7")
+    let ticket = extensions.registry.plan_content(r,pa,1u64,1u64,"https://example.com/demo")?
+    let page = engine.js.start_session(engine.html.parse("<p id='out'>before</p>"),[])
+    let applied = extensions.content_lab.run_ticket_once(mut page,r,ticket,1u64,1u64,"https://example.com/demo")
+    let html = engine.html.serialize_document(engine.js.session_document(page))
+    extensions.registry.revoke_origin(mut r,a,"https://example.com")?
+    let stale_ticket_denied = !extensions.content_lab.run_ticket_once(mut page,r,ticket,1u64,1u64,"https://example.com/demo")
+    let fresh = extensions.registry.principal(r,a)?
+    extensions.registry.revoke_api(mut r,a,"storage")?
+    let revoked_storage_denied = denied(r,fresh)
+    Report {separate_installations:a != b,default_denied:default_denied,isolated_storage:isolated,applied_content:applied,rendered_dom:html,stale_ticket_denied:stale_ticket_denied,revoked_storage_denied:revoked_storage_denied,runtime_enabled:false}
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    if !provide { bloodium.sandbox.Kernel } { bloodium.sandbox.install() } { return 5u8 }
+    let bytes = try { std.sys.Stdio.read_all_bytes(16u64)? } catch { std.sys.IoError { .. } => return 2u8 }
+    let input = try { bytes.to_str()? } catch { std.Malformed { .. } => return 2u8 }
+    if input.trim() != "demo" { return 2u8 }
+    let report = try { demo()? } catch { e => { std.sys.Stdio.eprintln("Registry lab failed: ${e}"); return 3u8 } }
+    try { std.sys.Stdio.write_out(std.json.encode(report))?; 0u8 } catch { std.sys.IoError { .. } => 4u8 }
+}

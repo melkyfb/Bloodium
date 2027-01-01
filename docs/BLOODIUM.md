@@ -49,3 +49,13 @@ No Chromium source was copied. If later porting code rather than implementing fr
 Chrome Manifest V3 compatibility is now an explicit requirement. Keep extension
 principals, permission decisions and worker lifecycle outside the page
 interpreter. See the [MV3 compatibility roadmap](EXTENSIONS_MV3.md).
+
+
+### Future embedder focus policy
+
+A user-initiated link open may activate HematoBrowser; background agent-driven
+navigation defaults to preserving the user's current foreground application.
+Validate on the real desktop with a focused text editor, a synthetic background
+navigation that must not steal focus, then an explicit user-opened link that
+must activate the intended browser. No global focus policy changes are required
+for this milestone; visual redesign remains deferred.
