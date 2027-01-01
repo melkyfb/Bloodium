@@ -7,7 +7,7 @@ struct SvgPoint {x:f64,y:f64}
 @derive(Copy)
 struct SvgClip {l:f64,t:f64,r:f64,b:f64}
 @derive(Copy)
-struct SvgViewport {clip:SvgClip,x:f64,y:f64,s:f64}
+struct SvgViewport {clip:SvgClip,x:f64,y:f64,s:f64,band_top:u64}
 @derive(Copy)
 struct SvgPaint {fill:u32,stroke:u32,width:f64}
 struct SvgBudget {shapes:u64,work:u64}
@@ -47,12 +47,22 @@ fn svg_pixel(mut img:gfx.raster.Image,x:u64,y:u64,color:u32) {
     gfx.raster.blend_pixel(mut img,x.to_i64(),y.to_i64(),((color>>16u32)&255u32).to_u8(),((color>>8u32)&255u32).to_u8(),(color&255u32).to_u8(),((color>>24u32)&255u32).to_u8())
 }
 
+/// Keep SVG sample coordinates and clip-budget accounting in the original
+/// viewport. Translate only the final destination row into the band.
+fn svg_band_pixel(mut img:gfx.raster.Image,v:SvgViewport,x:u64,y:u64,color:u32) {
+    if y>=v.band_top {svg_pixel(mut img,x,y-v.band_top,color)}
+}
+
 fn svg_rect(mut img:gfx.raster.Image,v:SvgViewport,x:f64,y:f64,w:f64,h:f64,style:SvgPaint,mut budget:SvgBudget) {
     if w<=0.0 || h<=0.0 {return}
     let p=svg_point(v,x,y)
     let q=svg_point(v,x+w,y+h)
     let fill=svg_bounds(v,p.x,p.y,q.x,q.y)
-    if engine.css.color_alpha(style.fill)>0u8 && svg_consume(mut budget,fill,1u64) {gfx.raster.fill_rect(mut img,fill.l,fill.t,fill.r-fill.l,fill.b-fill.t,style.fill)}
+    if engine.css.color_alpha(style.fill)>0u8 && svg_consume(mut budget,fill,1u64) {
+        let top=std.num.max(v.band_top,fill.t.to_u64())
+        let bottom=std.num.min(v.band_top+img.h,std.f64.ceil(fill.t+(fill.b-fill.t)).to_u64())
+        if bottom>top {gfx.raster.fill_rect(mut img,fill.l,(top-v.band_top).to_f64(),fill.r-fill.l,(bottom-top).to_f64(),style.fill)}
+    }
     if engine.css.color_alpha(style.stroke)>0u8 {
         svg_segment(mut img,v,p,SvgPoint{x:q.x,y:p.y},style,mut budget)
         svg_segment(mut img,v,SvgPoint{x:q.x,y:p.y},q,style,mut budget)
@@ -78,7 +88,7 @@ fn svg_segment(mut img:gfx.raster.Image,v:SvgViewport,a:SvgPoint,b:SvgPoint,styl
             let t=if len>0.0 {std.num.clamp(((px-a.x)*dx+(py-a.y)*dy)/len,0.0,1.0)} else {0.0}
             let ox=px-a.x-t*dx
             let oy=py-a.y-t*dy
-            if ox*ox+oy*oy<=rad*rad {svg_pixel(mut img,x,y,style.stroke)}
+            if ox*ox+oy*oy<=rad*rad {svg_band_pixel(mut img,v,x,y,style.stroke)}
         }
     }
 }
@@ -106,11 +116,11 @@ fn svg_ellipse(mut img:gfx.raster.Image,v:SvgViewport,cx:f64,cy:f64,rx:f64,ry:f6
                 let ox=sx+rad
                 let oy=sy+rad
                 if dx*dx/(ox*ox)+dy*dy/(oy*oy)<=1.0 && dx*dx/(ix*ix)+dy*dy/(iy*iy)>=1.0 {
-                    svg_pixel(mut img,x,y,style.stroke)
+                    svg_band_pixel(mut img,v,x,y,style.stroke)
                     continue
                 }
             }
-            if inside {svg_pixel(mut img,x,y,style.fill)}
+            if inside {svg_band_pixel(mut img,v,x,y,style.fill)}
         }
     }
 }
@@ -138,7 +148,7 @@ fn svg_poly(mut img:gfx.raster.Image,v:SvgViewport,points:Vec<SvgPoint>,closed:b
                             if a.x+(py-a.y)*(b.x-a.x)/(b.y-a.y)>px {winding+=if b.y>a.y {1i64} else {-1i64}}
                         }
                     }
-                    if winding!=0i64 {svg_pixel(mut img,x,y,style.fill)}
+                    if winding!=0i64 {svg_band_pixel(mut img,v,x,y,style.fill)}
                 }
             }
         }
@@ -195,7 +205,7 @@ fn svg_text(mut img:gfx.raster.Image,doc:engine.dom.Document,cs:engine.css.Compu
             let sy=(py-origin_y).to_u64()
             if sx>=sw || sy>=sh {continue}
             let at=(sy*sw+sx)*4u64
-            gfx.raster.blend_pixel(mut img,x.to_i64(),y.to_i64(),scratch.px[at],scratch.px[at+1u64],scratch.px[at+2u64],scratch.px[at+3u64])
+            if y>=v.band_top {gfx.raster.blend_pixel(mut img,x.to_i64(),(y-v.band_top).to_i64(),scratch.px[at],scratch.px[at+1u64],scratch.px[at+2u64],scratch.px[at+3u64])}
         }
     }
 }
@@ -236,13 +246,18 @@ fn svg_walk(mut img:gfx.raster.Image,doc:engine.dom.Document,cs:engine.css.Compu
 }
 
 fn paint_svg(mut img:gfx.raster.Image,doc:engine.dom.Document,cs:engine.css.ComputedStyles,fonts:Vec<gfx.raster.FontAtlas>,node:engine.dom.NodeId,x:f64,y:f64,w:f64,h:f64) {
+    let height=img.h
+    paint_svg_in_band(mut img,doc,cs,fonts,node,x,y,w,h,0u64,height)
+}
+
+fn paint_svg_in_band(mut img:gfx.raster.Image,doc:engine.dom.Document,cs:engine.css.ComputedStyles,fonts:Vec<gfx.raster.FontAtlas>,node:engine.dom.NodeId,x:f64,y:f64,w:f64,h:f64,band_top:u64,viewport_height:u64) {
     if w<=0.0 || h<=0.0 || std.f64.is_nan(x) || std.f64.is_nan(y) || std.f64.is_infinite(x) || std.f64.is_infinite(y) {return}
-    let clip=SvgClip{l:std.num.clamp(x,0.0,img.w.to_f64()),t:std.num.clamp(y,0.0,img.h.to_f64()),r:std.num.clamp(x+w,0.0,img.w.to_f64()),b:std.num.clamp(y+h,0.0,img.h.to_f64())}
-    if clip.r<=clip.l || clip.b<=clip.t {return}
+    let clip=SvgClip{l:std.num.clamp(x,0.0,img.w.to_f64()),t:std.num.clamp(y,0.0,viewport_height.to_f64()),r:std.num.clamp(x+w,0.0,img.w.to_f64()),b:std.num.clamp(y+h,0.0,viewport_height.to_f64())}
+    if clip.r<=clip.l || clip.b<=clip.t || clip.b<=band_top.to_f64() || clip.t>=(band_top+img.h).to_f64() {return}
     let vb=engine.css.svg_viewbox(doc,node)??engine.css.SvgViewBox{x:0.0,y:0.0,w:w,h:h}
     let scale=std.num.min(w/vb.w,h/vb.h)
     if scale<=0.0 || scale>10000.0 {return}
-    let v=SvgViewport{clip:clip,x:x+(w-vb.w*scale)/2.0-vb.x*scale,y:y+(h-vb.h*scale)/2.0-vb.y*scale,s:scale}
+    let v=SvgViewport{clip:clip,x:x+(w-vb.w*scale)/2.0-vb.x*scale,y:y+(h-vb.h*scale)/2.0-vb.y*scale,s:scale,band_top:band_top}
     let style=svg_style(doc,node,cs,SvgPaint{fill:0xff000000u32,stroke:0u32,width:1.0})
     let budget=SvgBudget{shapes:128u64,work:2000000u64}
     for c in engine.dom.children_of(doc,node) {svg_walk(mut img,doc,cs,fonts,c,v,style,0u64,mut budget)}

@@ -460,7 +460,7 @@ document offsets are visible, reverse scrolling restores the original
 position, and scrolling does not fetch the page again.
 
 
-## Incremental vertical raster reuse
+## Initial incremental vertical raster reuse
 
 The persistent renderer keeps at most one raster for a reusable document
 (maximum 1920×1200 RGBA, 9,216,000 bytes retained). Integer vertical scroll
@@ -495,3 +495,38 @@ python3 tests/scroll_raster_benchmark.py --baseline /path/to/old-renderer --cand
 Use `--bundle /path/to/public-document.json` optionally for authorized
 local snapshots (no network). CI additionally checks a continuous BLS3
 scroll chain against a separate renderer forced to fully reflow.
+
+
+## Fixed-position and SVG scroll damage
+
+The scroll renderer now computes a bounded row-damage profile once per
+unchanged layout. New exposure, visible fixed boxes (including descendants
+and text overhang), the previous fixed pixels moved by scrolling, and the
+complete visible vertical spans of inline SVGs are marked. The retained
+RGBA rows are shifted once; up to eight disjoint dirty bands are painted
+from the original paint order and overwrite the stale rows. A fixed
+overlay or combination of damage covering the viewport, more than eight
+bands, more than 128 SVG spans, unknown geometry, or quarter-turn scratch
+layers uses full rendering instead. The existing resize/JavaScript
+invalidation and viewport/memory/protocol bounds are unchanged.
+
+SVG samples and clip-dependent work accounting remain in the full logical
+viewport; only destination rows are translated into the dirty band. This
+prevents altered path/text sample rounding and work-budget changes when
+a visible SVG intersects a band. The same original layout/paint order
+handles transparency, overlapping normal content, and ancestor clips.
+This is software row-damage composition, not a full GPU layer compositor
+or dirty-region IPC.
+
+Native differential tests cover headers and footers, descendants beyond
+their fixed parents, moving clips, full overlays, SVG text/paths,
+clip-dependent SVG work limits, and both scroll directions.
+Local release-build comparison against PR #19 used the benchmark's
+`--sweep` option: 330 RGBA frames byte-identical across two synthetic
+fixtures and four public bundle snapshots at 800×600 and 1600×900,
+including deep jumps, clamping and reverse scrolling. In that run,
+melky.tech's captured 1600×900 bundle had a median renderer IPC round
+trip of 21.58 ms before and 9.86 ms after (33 offsets). LendLoop's
+1600×900 bundle measured 12.96 ms and 8.73 ms. These are single-machine
+illustrative measurements; simple pages may show little improvement
+and no end-to-end frame-rate or browser-parity claim is made.

@@ -226,7 +226,7 @@ fn paint_svg_path(mut img:gfx.raster.Image,v:SvgViewport,raw:str,style:SvgPaint,
                     for i in 0u64..width {
                         winding+=changes[i]
                         let px=(x0+i).to_f64()+0.5
-                        if winding!=0i64 && px>=clip.l && px<clip.r {svg_pixel(mut img,x0+i,y,style.fill)}
+                        if winding!=0i64 && px>=clip.l && px<clip.r {svg_band_pixel(mut img,v,x0+i,y,style.fill)}
                     }
                 }
             }

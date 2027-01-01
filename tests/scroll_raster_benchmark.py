@@ -11,6 +11,7 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--baseline",type=Path,required=True)
 parser.add_argument("--candidate",type=Path,required=True)
 parser.add_argument("--bundle",type=Path,action="append",default=[])
+parser.add_argument("--sweep",action="store_true",help="also compare deep scroll offsets, jumps, clamping and reverse motion")
 args=parser.parse_args()
 old=args.baseline.resolve()
 new=args.candidate.resolve()
@@ -69,6 +70,7 @@ for f in args.bundle:
     for w,h in [(800,600),(1600,900)]:
         cases.append((f.name,public(f),w,h))
 offsets=[40,80,120,160,120,80,40,0,301,302,280]
+if args.sweep: offsets += [600,601,640,800,1200,1240,1280,1800,1840,2500,2540,3000,3040,4000,4040,5000,5040,6000,6040,16384,16383,0]
 for name,load,w,h in cases:
     a,ta,oa,maxa=sequence(old,load,w,h,offsets)
     b,tb,ob,maxb=sequence(new,load,w,h,offsets)
