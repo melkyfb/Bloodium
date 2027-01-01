@@ -106,3 +106,40 @@ for mode, text, marker_y in [
     finally:
         stop(p)
 print("ok - pre-wrap and pre-line produce correct downstream block position")
+
+# Compare a continuous scroll chain against a second renderer forced to
+# repaint via same-size reflow after each offset. Verify the actual IPC
+# bytes, not only the in-process row counter.
+html = (b"<style>body{margin:0;background:white}.card{height:321.7px;"
+        b"border:3px solid #345678;border-radius:14px;overflow:hidden;"
+        b"background:linear-gradient(33deg,#abcdde,#243648);font-size:21.5px}"
+        b"p{margin:8.5px;line-height:1.3}</style>"
+        + b"<div class=card><p>Text at fractional offsets</p></div>"*7)
+w, h = 960, 540
+a, b = [subprocess.Popen([str(renderer)], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
+try:
+    for p in (a, b):
+        send(p, command(1, 1, version=1, body=html))
+        receive(p, 1, 800, 600, 1)
+        send(p, command(6, 2, w, h))
+        receive(p, 2, w, h, 3)
+    mid_a = mid_b = 2
+    for offset in (1, 40, 80, 120, 119, 80, 0, 800, 820, 16384, 16384, 100):
+        mid_a += 1
+        send(a, command(3, mid_a, y=offset))
+        cached = receive(a, mid_a, w, h, 3)
+        mid_b += 1
+        send(b, command(3, mid_b, y=offset))
+        receive(b, mid_b, w, h, 3)
+        mid_b += 1
+        send(b, command(6, mid_b, w, h))
+        reference = receive(b, mid_b, w, h, 3)
+        assert cached == reference, f"scroll raster differs from forced full reflow at {offset}"
+    for p in (a, b):
+        p.stdin.close()
+        assert p.wait(timeout=5) == 0
+finally:
+    for p in (a, b):
+        stop(p)
+print("ok - cached BLS3 scroll chain equals independently forced full viewport reflow")

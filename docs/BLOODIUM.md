@@ -250,3 +250,16 @@ and can display up to three renderer-validated intermediate steps.
 No renderer authority, protocol limits or sandbox rules changed.
 This is CPU raster presentation with a retained backing drawable, not
 Chromium-style GPU layer composition or incremental tile rasterization.
+
+
+### Incremental vertical raster
+
+The document session retains one bounded previous viewport only when its
+paint tree is scroll-reusable. An overlapping integer scroll moves
+unchanged RGBA rows and renders the exposed document-space strip; a
+non-overlapping jump, resize, or JavaScript mutation invalidates reuse.
+Fixed-position content, inline SVG and rotated scratch layers
+conservatively retain the full-render path. This preserves the existing
+renderer/broker boundary and native protocol; each response remains a
+complete correlated frame. Tiled damage tracking, fixed-layer
+composition and incremental upload are not yet implemented.

@@ -144,3 +144,63 @@ test "missing author glyph uses the bundled face for both layout and paint" {
     let plain=open_session_resources(html.replace("font-family:fixture","font-family:sans-serif").replace(">B<",">A<"),120u64,60u64,false,[],[],fallback)
     assert session_raster(present).px!=session_raster(plain).px
 }
+
+test "cached scrolling repaints only exposed rows and matches full raster" {
+    let html="<style>body{margin:0;background:#eee}section{height:135.5px;background:linear-gradient(to bottom,#123456,#ddeeff);border:2px solid #345678;border-radius:13px;overflow:hidden}p{margin:7px;font-size:19px;line-height:1.35;color:#732a18}i{display:block;height:160px;background:rgba(255,30,80,.4)}</style><section><p>Fractional line sizing and clipped text across scroll boundaries.</p><i></i></section><section><p>Second card</p><i></i></section><section><p>Third card</p></section>"
+    let s=open_session_resources(html,180u64,100u64,false,[],[],gfx.raster.bundled_fonts())
+    let (initial,rows)=session_raster_cached(mut s)
+    assert rows==100u64 && initial.px==session_raster(s).px
+    for offset in [1u64,33u64,80u64,100u64,70u64,69u64,0u64,250u64,250u64,239u64,999u64] {
+        let prior=session_offset(s)
+        session_scroll(mut s,offset)
+        let current=session_offset(s)
+        let delta=if current>=prior {current-prior} else {prior-current}
+        let (actual,painted)=session_raster_cached(mut s)
+        assert actual.px==session_raster(s).px
+        assert painted==std.num.min(delta,100u64)
+    }
+}
+
+test "cached scrolling is invalidated on resize and JavaScript layout changes" {
+    let s=open_session("<style>body{margin:0}button{display:block;background:#123456;width:100px;height:30px}section{height:350px;background:#aaccdd}@media(min-width:110px){section{background:#765432}}</style><button id='b'>change</button><section></section><script>var b=document.getElementById('b');b.addEventListener('click',function(){b.style.backgroundColor='#ff0000';})</script>",100u64,80u64,true)
+    let (_,first)=session_raster_cached(mut s)
+    assert first==80u64
+    let _=session_click(mut s,5u64,5u64)
+    let (clicked,rows)=session_raster_cached(mut s)
+    assert rows==80u64 && clicked.px==session_raster(s).px && clicked.px[0]==255u8
+    session_scroll(mut s,10u64)
+    let (scroll,n)=session_raster_cached(mut s)
+    assert n==10u64 && scroll.px==session_raster(s).px
+    assert session_resize(mut s,120u64,70u64)
+    let (resized,m)=session_raster_cached(mut s)
+    assert m==70u64 && resized.w==120u64 && resized.h==70u64 && resized.px==session_raster(s).px
+}
+
+test "fixed positioning inline SVG and rotation preserve conservative full raster fallback" {
+    for feature in ["<div style='position:fixed;top:2px;left:3px;height:30px;width:40px;background:red'></div>","<svg width='40' height='40'><rect width='40' height='40' fill='red'></rect></svg>","<div style='transform:rotate(90deg);width:40px;height:40px;background:red'></div>"] {
+        let s=open_session("<style>body{margin:0}section{height:400px;background:blue}</style>${feature}<section></section>",100u64,80u64,false)
+        let _=session_raster_cached(mut s)
+        session_scroll(mut s,10u64)
+        let (img,rows)=session_raster_cached(mut s)
+        assert rows==80u64 && img.px==session_raster(s).px
+    }
+}
+
+
+test "incremental raster matches fractional rounded decoded images and alpha composition" {
+    let image=gfx.raster.Image.new(9u64,17u64,0xff004488u32)
+    for row in 0u64..17u64 {
+        gfx.raster.fill_rect(mut image,0.0,row.to_f64(),9.0,1.0,engine.css.rgba((row*13u64).to_u8(),(row*7u64).to_u8(),255u8,180u8))
+    }
+    let html="<style>body{margin:0;background:#dfe1e3}.picture{margin-top:17.3px;width:87.5px;height:102.5px;border-radius:12.7px}.back{height:250.3px;background:rgba(124,53,93,.71)}.first{height:21.2px}</style><div class=first></div><img class=picture src='x.png'><div class=back></div><img class=picture src='x.png'><div class=back></div>"
+    let s=open_session_resources(html,131u64,117u64,false,[],[engine.paint.ExternalImage{src:"x.png",image:image}],[])
+    let _=session_raster_cached(mut s)
+    for target in [1u64,2u64,7u64,15u64,40u64,103u64,105u64,119u64,97u64,99u64,0u64,55u64] {
+        let prior=session_offset(s)
+        session_scroll(mut s,target)
+        let delta=if target>=prior {target-prior} else {prior-target}
+        let (img,rows)=session_raster_cached(mut s)
+        assert rows==std.num.min(delta,117u64)
+        assert img.px==session_raster(s).px
+    }
+}

@@ -31,6 +31,41 @@ pub fn Image.new(w: u64, h: u64, color: u32) -> Image {
     Image { w: w, h: h, px: px, clips:[] }
 }
 
+/// Retain the overlapping rows of an existing viewport and replace only the
+/// newly exposed vertical strip. Move the old byte buffer; copy_within has
+/// memmove semantics for overlapping ranges. This helper never paints.
+pub fn merge_scroll_strip(move previous:Image,strip:Image,down:bool)->Option<Image> {
+    if previous.w==0u64 || previous.w>1920u64 || previous.h==0u64 || previous.h>1200u64 ||
+        strip.w!=previous.w || strip.h==0u64 || strip.h>=previous.h ||
+        !previous.clips.is_empty() || !strip.clips.is_empty() ||
+        previous.px.len()!=previous.w*previous.h*4u64 || strip.px.len()!=strip.w*strip.h*4u64 {return .None}
+    let Image{w,h,px,clips:_}=move previous
+    let bytes=std.bytes.Bytes.from_vec(move px)
+    let exposed=strip.h*w*4u64
+    let retained=(h-strip.h)*w*4u64
+    if down {
+        bytes.copy_within(0u64,exposed,retained)
+        bytes.copy_from_slice(retained,strip.px.view_of(),0u64,exposed)
+    } else {
+        bytes.copy_within(exposed,0u64,retained)
+        bytes.copy_from_slice(0u64,strip.px.view_of(),0u64,exposed)
+    }
+    .Some(Image{w:w,h:h,px:bytes.into_vec(),clips:[]})
+}
+
+test "scroll strip moves overlapping rows in both directions and rejects invalid strips" {
+    let img=Image.new(2u64,4u64,0xff112233u32)
+    gfx.raster.fill_rect(mut img,0.0,0.0,2.0,1.0,0xffff0000u32)
+    gfx.raster.fill_rect(mut img,0.0,1.0,2.0,1.0,0xff00ff00u32)
+    let strip=Image.new(2u64,1u64,0xff0000ffu32)
+    let .Some(down)=merge_scroll_strip(move img,strip,true) else {assert false;return}
+    assert down.px[1u64]==255u8 && down.px[2u64]==0u8
+    assert down.px[26u64]==255u8
+    let .Some(up)=merge_scroll_strip(move down,strip,false) else {assert false;return}
+    assert up.px[2u64]==255u8 && up.px[9u64]==255u8
+    assert merge_scroll_strip(move up,Image.new(2u64,4u64,0u32),false).is_none()
+}
+
 fn clamp_byte(v: i64) -> u8 {
     if v <= 0 { 0u8 } else if v >= 255 { 255u8 } else { v.to_u8() }
 }
