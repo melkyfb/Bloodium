@@ -288,3 +288,11 @@ painting, isolation, URL/link authority and size limits remain
 unchanged. See [Session protocol](SESSION_PROTOCOL.md) for the layout
 and validation rules. This is a reduction in pipe traffic, not
 incremental GPU presentation.
+
+### Main-axis flex alignment
+
+Positive free space is distributed after fixed main-axis gaps and auto
+margins, using shared row/column calculations for around/evenly spacing.
+Column-reverse retains the measured source-order tree and translates
+item subtrees rather than reversing paint order. See the
+[verification and scope in STATUS.md](STATUS.md#flexbox-main-axis-alignment-and-column-reversal).

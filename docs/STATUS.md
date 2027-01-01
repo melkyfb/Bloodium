@@ -562,3 +562,27 @@ rows and confirms old pixels remain visible and the child is reaped.
 Only renderer-to-broker bytes are saved; X11 still receives complete
 validated raster uploads, and a small additional bounded broker base
 is retained. Savings are not a measured end-to-end FPS guarantee.
+
+## Flexbox main-axis alignment and column reversal
+
+Flexbox now distributes positive space remaining after fixed gaps for
+`justify-content: space-around` and `space-evenly`, as well as the existing
+start, center, end and space-between values. Row alignment operates per
+wrapped line, including singleton final lines. Column alignment uses the
+measured item margin boxes and the clamped content height. Vertical auto
+margins consume positive free space before justification; `column-reverse`
+changes the main-axis flow while preserving order-modified paint order.
+Ordinary auto-height columns without surplus space retain the one-pass
+layout path.
+
+The geometry follows the positive-space alignment profile of
+[CSS Flexible Box Layout §8.1–8.2](https://www.w3.org/TR/css-flexbox-1/#alignment)
+and [CSS Box Alignment §4.3](https://www.w3.org/TR/css-align-3/#distribution-values).
+Six layout regression tests cover exact distributed positions, fixed gaps,
+reverse order, auto margins, border-box/min-height clamping, final-line
+singletons and insufficient-space fallback. A real persistent renderer
+fixture asserts exact RGB positions for both row and reversed column
+layout; the pre-change alpha.1 binary failed these positions. No new
+rendering or IPC capabilities were granted. Vertical flex grow/shrink,
+column wrapping, full logical writing modes, and unsafe overflow alignment
+remain outside this bounded profile. This is not a Flexbox conformance claim.

@@ -267,7 +267,7 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
             let w=if engine.dom.kind(doc,c) is engine.dom.NodeKind.Text {
                 collapsed_width(cs,child,engine.dom.text_data(doc,c))
             } else {box_outer_intrinsic(doc,cs,c,child)}
-            if !(style.flex_direction is engine.css.FlexDirection.Column) {
+            if !column_direction(style.flex_direction) {
                 if n>0u64 {width+=style.column_gap}
                 width+=w
             } else {width=std.num.max(width,w)}
@@ -1255,7 +1255,7 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
             else if ha2 is .Some(hh) { flow_bottom = box.content_y + hh; box.content_h = hh }
         }
     } else if style.display is engine.css.Display.Flex || style.display is engine.css.Display.InlineFlex {
-        flow_bottom = layout_flex_children(mut box, doc, cs,preferred_h)
+        flow_bottom = layout_flex_children(mut box, doc, cs,preferred_h,explicit_h,max_h)
     } else if style.display is engine.css.Display.Grid {
         let preferred=if explicit_h is .Some(h) {h} else if style.aspect_ratio>0.0 {
             std.num.max(0.0,if style.box_sizing_border {(content_w+hb)/style.aspect_ratio-vb} else {content_w/style.aspect_ratio})
@@ -1666,13 +1666,31 @@ fn flex_min_content(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:en
     width
 }
 
-fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.css.ComputedStyles,preferred_h:f64) -> f64 {
+fn column_direction(direction:engine.css.FlexDirection)->bool {
+    direction is engine.css.FlexDirection.Column || direction is engine.css.FlexDirection.ColumnReverse
+}
+
+// Distribute only positive remaining space. Explicit gap lengths and auto
+// margins are accounted for by the caller before this alignment step.
+fn main_axis_spacing(justify:engine.css.Justify,free:f64,count:u64)->(f64,f64) {
+    if free<=0.0 || count==0u64 {return (0.0,0.0)}
+    match justify {
+        engine.css.Justify.Center=>(free/2.0,0.0),
+        engine.css.Justify.End=>(free,0.0),
+        engine.css.Justify.SpaceBetween=>if count>1u64 {(0.0,free/(count-1u64).to_f64())} else {(0.0,0.0)},
+        engine.css.Justify.SpaceAround=>(free/(2.0*count.to_f64()),free/count.to_f64()),
+        engine.css.Justify.SpaceEvenly=>{let share=free/(count+1u64).to_f64();(share,share)},
+        _=>(0.0,0.0)
+    }
+}
+
+fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.css.ComputedStyles,preferred_h:f64,explicit_h:Option<f64>,max_h:f64) -> f64 {
     let items=ordered_layout_nodes(doc,cs,box.node,true)
     if items.len() == 0 { return box.content_y }
     let gap = box.style.column_gap
     let row_gap=box.style.row_gap
     let n = items.len()
-    if box.style.flex_direction is engine.css.FlexDirection.Column {
+    if column_direction(box.style.flex_direction) {
         let y = box.content_y
         for c in items {
             let cst = flex_item_style(doc,cs,c,box.style)
@@ -1694,8 +1712,37 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
             box.children.push(cb)
             y = y + box.children[box.children.len() - 1].h + box.children[box.children.len() - 1].margin_top + box.children[box.children.len() - 1].margin_bottom + row_gap
         }
-        let last = box.children[box.children.len() - 1]
-        return last.y + last.h + last.margin_bottom
+        let natural=std.num.max(0.0,y-box.content_y-row_gap)
+        let main_h=if explicit_h.is_some() {preferred_h} else {std.num.min(max_h,std.num.max(natural,preferred_h))}
+        let free=main_h-natural
+        let reverse=box.style.flex_direction is engine.css.FlexDirection.ColumnReverse
+        // Ordinary auto-height columns still take the single layout pass.
+        if !reverse && free<=0.0 {return box.content_y+std.num.max(main_h,natural)}
+        let auto_sides=0u64
+        for c in items {
+            let st=flex_item_style(doc,cs,c,box.style)
+            if st.margin_top is engine.css.Dim.Auto {auto_sides+=1u64}
+            if st.margin_bottom is engine.css.Dim.Auto {auto_sides+=1u64}
+        }
+        let share=if auto_sides>0u64 && free>0.0 {free/auto_sides.to_f64()} else {0.0}
+        let zero:f64=0.0
+        let (offset,extra_gap)=if auto_sides==0u64 {main_axis_spacing(box.style.justify_content,free,n)} else {(zero,zero)}
+        if !reverse && share==0.0 && offset==0.0 && extra_gap==0.0 {return box.content_y+std.num.max(main_h,natural)}
+        let cursor=if reverse {box.content_y+main_h-offset} else {box.content_y+offset}
+        // Keep source (order-modified) paint order. Translate the complete
+        // laid-out subtree rather than reversing the child vector.
+        for i in 0u64..n {
+            let cb=box.children[i].clone()
+            let st=flex_item_style(doc,cs,items[i],box.style)
+            if st.margin_top is engine.css.Dim.Auto {cb.margin_top+=share}
+            if st.margin_bottom is engine.css.Dim.Auto {cb.margin_bottom+=share}
+            let outer=cb.margin_top+cb.h+cb.margin_bottom
+            let target=if reverse {cursor-cb.margin_bottom-cb.h} else {cursor+cb.margin_top}
+            translate_box(mut cb,0.0,target-cb.y)
+            box.children[i]=cb
+            if reverse {cursor-=outer+row_gap+extra_gap} else {cursor+=outer+row_gap+extra_gap}
+        }
+        return box.content_y+std.num.max(main_h,natural)
     }
     // Use outer flex bases and explicit limits in the same coordinate system.
     let bases: Vec<f64> = []
@@ -1799,13 +1846,8 @@ fn layout_flex_row(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.Compu
         if ce.mr_auto {auto_sides+=1u64}
     }
     let auto_share=if auto_sides>0u64 && free_after>0.0 {free_after/auto_sides.to_f64()} else {0.0}
-    let offset: f64 = 0.0
-    let extra_gap: f64 = 0.0
-    if free_after > 0.0 && auto_sides==0u64 {
-        if box.style.justify_content is engine.css.Justify.Center { offset = free_after / 2.0 }
-        else if box.style.justify_content is engine.css.Justify.End { offset = free_after }
-        else if box.style.justify_content is engine.css.Justify.SpaceBetween && n > 1 { extra_gap = free_after / (n - 1).to_f64() }
-    }
+    let zero:f64=0.0
+    let (offset,extra_gap)=if auto_sides==0u64 {main_axis_spacing(box.style.justify_content,free_after,n)} else {(zero,zero)}
     let reverse=box.style.flex_direction is engine.css.FlexDirection.RowReverse
     let x = if reverse {box.content_x+box.content_w-offset} else {box.content_x+offset}
     let row_h: f64 = 0.0
@@ -2647,4 +2689,73 @@ test "pre-wrap and pre-line intrinsic text widths use longest forced line" {
     assert collapsed_width(cs,st,"aa\n  bb")==32.0
     st.white_space=engine.css.WhiteSpace.PreLine
     assert collapsed_width(cs,st,"  aa  bb \n cccc")==40.0
+}
+
+test "row flex distributes around and evenly after fixed column gap" {
+    let doc=engine.html.parse("<style>body{margin:0}.row{display:flex;width:300px;column-gap:12px}.row div{width:60px;height:20px}.around{justify-content:space-around}.evenly{justify-content:space-evenly}.reverse{flex-direction:row-reverse}</style><div id=a class='row around'><div></div><div></div></div><div id=e class='row evenly'><div></div><div></div></div><div id=r class='row around reverse'><div></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,400.0,200.0)
+    let res=layout_document(doc,cs,400.0,200.0)
+    let a=find_box(res.root,engine.css.query_selector(doc,doc.root,"#a"))??res.root
+    let e=find_box(res.root,engine.css.query_selector(doc,doc.root,"#e"))??res.root
+    let r=find_box(res.root,engine.css.query_selector(doc,doc.root,"#r"))??res.root
+    assert a.children[0u64].x==42.0 && a.children[1u64].x==198.0
+    assert e.children[0u64].x==56.0 && e.children[1u64].x==184.0
+    assert r.children[0u64].x==198.0 && r.children[1u64].x==42.0
+}
+
+test "column flex distributes positive free height and retains row gap" {
+    let doc=engine.html.parse("<style>body{margin:0}.col{display:flex;flex-direction:column;width:80px;height:200px;row-gap:10px}.col div{width:40px;height:30px}.center{justify-content:center}.end{justify-content:flex-end}.between{justify-content:space-between}.around{justify-content:space-around}.evenly{height:190px;justify-content:space-evenly}</style><div id=c class='col center'><div></div><div></div></div><div id=e class='col end'><div></div><div></div></div><div id=b class='col between'><div></div><div></div></div><div id=a class='col around'><div></div><div></div></div><div id=v class='col evenly'><div></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,1000.0)
+    let res=layout_document(doc,cs,200.0,1000.0)
+    let c=find_box(res.root,engine.css.query_selector(doc,doc.root,"#c"))??res.root
+    let e=find_box(res.root,engine.css.query_selector(doc,doc.root,"#e"))??res.root
+    let b=find_box(res.root,engine.css.query_selector(doc,doc.root,"#b"))??res.root
+    let a=find_box(res.root,engine.css.query_selector(doc,doc.root,"#a"))??res.root
+    let v=find_box(res.root,engine.css.query_selector(doc,doc.root,"#v"))??res.root
+    assert c.children[0u64].y-c.y==65.0 && c.children[1u64].y-c.y==105.0
+    assert e.children[0u64].y-e.y==130.0 && e.children[1u64].y-e.y==170.0
+    assert b.children[0u64].y-b.y==0.0 && b.children[1u64].y-b.y==170.0
+    assert a.children[0u64].y-a.y==32.5 && a.children[1u64].y-a.y==137.5
+    assert v.children[0u64].y-v.y==40.0 && v.children[1u64].y-v.y==120.0
+}
+
+test "column reverse retains source paint order while reversing main axis" {
+    let doc=engine.html.parse("<style>body{margin:0}.col{display:flex;flex-direction:column-reverse;width:80px;row-gap:10px}.col div{height:30px;margin-top:4px;margin-bottom:6px}.fixed{height:180px}.auto{justify-content:center}</style><div id=a class='col fixed'><div id=first></div><div></div></div><div id=b class='col auto'><div></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,400.0)
+    let res=layout_document(doc,cs,200.0,400.0)
+    let a=find_box(res.root,engine.css.query_selector(doc,doc.root,"#a"))??res.root
+    let b=find_box(res.root,engine.css.query_selector(doc,doc.root,"#b"))??res.root
+    assert a.children[0u64].node==engine.css.query_selector(doc,doc.root,"#first")
+    assert a.children[0u64].y-a.y==144.0 && a.children[1u64].y-a.y==94.0
+    assert b.h==90.0 && b.children[0u64].y-b.y==54.0 && b.children[1u64].y-b.y==4.0
+}
+
+test "column flex auto vertical margins absorb free height before justification" {
+    let doc=engine.html.parse("<style>body{margin:0}.col{display:flex;flex-direction:column;width:80px;height:200px;row-gap:10px;justify-content:space-evenly}.col div{height:30px}.top{margin-top:auto}.bottom{margin-bottom:auto}</style><div id=a class=col><div class=bottom></div><div class=top></div></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,300.0)
+    let res=layout_document(doc,cs,200.0,300.0)
+    let a=find_box(res.root,engine.css.query_selector(doc,doc.root,"#a"))??res.root
+    assert a.children[0u64].y-a.y==0.0 && a.children[0u64].margin_bottom==65.0
+    assert a.children[1u64].y-a.y==170.0 && a.children[1u64].margin_top==65.0
+}
+
+
+test "column alignment uses clamped definite content height" {
+    let doc=engine.html.parse("<style>body{margin:0}.col{display:flex;flex-direction:column;box-sizing:border-box;width:80px;height:100px;min-height:160px;padding:10px;justify-content:flex-end}.col div{height:30px}</style><div id=a class=col><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,300.0)
+    let res=layout_document(doc,cs,200.0,300.0)
+    let a=find_box(res.root,engine.css.query_selector(doc,doc.root,"#a"))??res.root
+    assert a.h==160.0 && a.content_h==140.0 && a.children[0u64].y-a.y==120.0
+}
+
+
+test "distributed row alignment handles singleton final wrap and insufficient space" {
+    let doc=engine.html.parse("<style>body{margin:0}.row{display:flex;width:150px;column-gap:10px;row-gap:5px;flex-wrap:wrap;justify-content:space-around}.row div{width:50px;height:20px;flex-shrink:0}.overflow{width:80px;flex-wrap:nowrap;justify-content:space-evenly}</style><div id=w class=row><div></div><div></div><div></div></div><div id=o class='row overflow'><div></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,300.0)
+    let res=layout_document(doc,cs,200.0,300.0)
+    let w=find_box(res.root,engine.css.query_selector(doc,doc.root,"#w"))??res.root
+    let o=find_box(res.root,engine.css.query_selector(doc,doc.root,"#o"))??res.root
+    assert w.children[0u64].x==10.0 && w.children[1u64].x==90.0
+    assert w.children[2u64].x==50.0 && w.children[2u64].y-w.y==25.0
+    assert o.children[0u64].x==0.0 && o.children[1u64].x==60.0
 }

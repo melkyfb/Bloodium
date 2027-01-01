@@ -269,10 +269,10 @@ pub enum WhiteSpace { Normal, Pre, NoWrap, PreWrap, PreLine }
 pub enum Visibility { Visible, Hidden }
 
 @derive(Copy, Eq, Show)
-pub enum FlexDirection { Row, RowReverse, Column }
+pub enum FlexDirection { Row, RowReverse, Column, ColumnReverse }
 
 @derive(Copy, Eq, Show)
-pub enum Justify { Start, Center, End, SpaceBetween }
+pub enum Justify { Start, Center, End, SpaceBetween, SpaceAround, SpaceEvenly }
 
 @derive(Copy, Eq, Show)
 pub enum Align { Start, Center, End, Stretch }
