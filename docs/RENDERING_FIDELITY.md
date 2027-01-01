@@ -837,3 +837,25 @@ per-glyph multi-face fallback remain open. 270 Blood tests, check,
 renderer build and native session/viewport/link integrations passed;
 six earlier IANA, portfolio and LendLoop screenshots are byte-identical.
 Lint retains existing warnings.
+
+### Uniform rounded borders and replaced image masks
+
+A single circular corner radius now clips uniform-width, uniform-color
+solid borders to the difference between the outer rounded shape and the
+inner inset shape. The background, border and direct image masks share
+one sample-center containment predicate. Direct replaced images with
+uniform content insets respect the reduced content radius without
+changing layout. The zero-radius path preserves previous rendering.
+All loops clip to the output viewport before integer conversion.
+
+The W3C primary button now has a clean rounded outline instead of
+rectangular border corners. The account avatar's enclosing overflow
+clip is still pending; direct image corner masks alone cannot clip
+arbitrary descendants. Unequal border widths/colors and elliptical or
+per-corner radii remain outside this subset.
+
+272 Blood tests, offline check, native renderer build and
+session/viewport/link integrations passed. Portfolio and LendLoop
+desktop/mobile PNGs remain byte-identical; IANA and W3C differ only in
+the rendered corners in this step (518/440 and 545/187 changed pixels
+respectively). Lint retains existing warnings.

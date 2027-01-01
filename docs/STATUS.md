@@ -395,3 +395,7 @@ Next development branch: embedded fallback glyphs for Unicode
 punctuation and symbols. 270 tests passed; W3C dashes render with the
 correct glyphs and original Latin-1 atlas bytes remain identical.
 CJK, bidi and general font fallback remain pending.
+
+After PR #11: uniform solid rounded border painting and rounded direct
+image content masks. 272 tests passed; W3C primary button rounded
+correctly. Full descendant overflow clipping is still pending.

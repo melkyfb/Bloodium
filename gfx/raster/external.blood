@@ -13,9 +13,24 @@ pub fn decode_external_image(data:[u8],mime:str)->Option<Image> {
     .Some(Image{w:h.w.to_u64(),h:h.h.to_u64(),px:decoded.pixels.clone()})
 }
 
+/// Uniform circular corners, using sample-center coverage.
+pub fn rounded_rect_contains(x:f64,y:f64,w:f64,h:f64,radius:f64)->bool {
+    if x<0.0 || y<0.0 || x>=w || y>=h {return false}
+    let r=std.num.clamp(radius,0.0,std.num.min(w,h)*0.5)
+    if r<=0.0 {return true}
+    let dx=x-std.num.clamp(x,r,w-r)
+    let dy=y-std.num.clamp(y,r,h-r)
+    dx*dx+dy*dy<=r*r
+}
+
 /// Nearest-neighbor sampling, clipped before conversions or loops. At most
 /// one viewport of work per image; the decoded pixel budget is independent.
 pub fn blit_scaled(mut canvas:Image,src:Image,x:f64,y:f64,w:f64,h:f64) {
+    blit_scaled_rounded(mut canvas,src,x,y,w,h,0.0)
+}
+
+/// The optional radius applies to the destination content box only.
+pub fn blit_scaled_rounded(mut canvas:Image,src:Image,x:f64,y:f64,w:f64,h:f64,radius:f64) {
     if src.w==0u64 || src.h==0u64 || src.px.len()!=src.w*src.h*4u64 || w<=0.0 || h<=0.0 {return}
     if std.f64.is_nan(x) || std.f64.is_nan(y) || std.f64.is_nan(w) || std.f64.is_nan(h) || std.f64.is_infinite(x) || std.f64.is_infinite(y) || std.f64.is_infinite(w) || std.f64.is_infinite(h) {return}
     let x0=std.num.clamp(x,0.0,canvas.w.to_f64()).to_u64()
@@ -25,6 +40,7 @@ pub fn blit_scaled(mut canvas:Image,src:Image,x:f64,y:f64,w:f64,h:f64) {
     for dy in y0..y1 {
         let sy=std.num.clamp(((dy.to_f64()-y)/h)*src.h.to_f64(),0.0,(src.h-1u64).to_f64()).to_u64()
         for dx in x0..x1 {
+            if radius>0.0 && !rounded_rect_contains(dx.to_f64()+0.5-x,dy.to_f64()+0.5-y,w,h,radius) {continue}
             let sx=std.num.clamp(((dx.to_f64()-x)/w)*src.w.to_f64(),0.0,(src.w-1u64).to_f64()).to_u64()
             let off=(sy*src.w+sx)*4u64
             blend_pixel(mut canvas,dx.to_i64(),dy.to_i64(),src.px[off],src.px[off+1u64],src.px[off+2u64],src.px[off+3u64])
