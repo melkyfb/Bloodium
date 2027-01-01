@@ -21,5 +21,9 @@ try:
     print('ok - browser-owned ticket selects registered content bundle')
     assert report['stale_ticket_denied'] and report['revoked_storage_denied'] and not report['runtime_enabled']
     print('ok - revocation invalidates document tickets and storage principals')
+    assert report['native_api_isolated'] and report['api_callback_deferred'] and report['page_api_absent']
+    print('ok - native callback API provides only the selected extension snapshot')
+    assert report['api_denied_after_revoke'] and report['failed_api_rollback']
+    print('ok - revoked storage API and unsupported methods fail closed with DOM rollback')
 finally:
     if p.poll() is None:p.kill();p.wait()

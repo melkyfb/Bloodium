@@ -43,3 +43,47 @@ test "registry-backed ticket injects only installed source and rejects revoked d
     extensions.registry.revoke_origin(mut registry,id,"https://example.com")?
     assert !run_ticket_once(mut page,registry,ticket,7u64,9u64,"https://example.com/demo")
 }
+
+test "native runtime manifest and deferred storage callback isolate extension settings" {
+    let manifest = r###"{"manifest_version":3,"name":"API fixture","version":"1","permissions":["storage"],"content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###
+    let registry = extensions.registry.new_registry(10u64,20u64)?
+    let source = "var m=chrome.runtime.getManifest();var phase='before';chrome.storage.local.get(['count','missing'],function(data){document.getElementById('out').textContent=m.name+' '+data.count+' '+typeof data.missing+' '+phase;});phase='after';"
+    let a = extensions.registry.install(mut registry,manifest,[extensions.registry.PackageFile {path:"content.js",content:source.clone()}])?
+    let b = extensions.registry.install(mut registry,manifest,[extensions.registry.PackageFile {path:"content.js",content:source.clone()}])?
+    extensions.registry.grant_origin(mut registry,a,"https://example.com")?
+    extensions.registry.grant_origin(mut registry,b,"https://example.com")?
+    extensions.registry.grant_api(mut registry,a,"storage")?
+    extensions.registry.grant_api(mut registry,b,"storage")?
+    let pa = extensions.registry.principal(registry,a)?
+    let pb = extensions.registry.principal(registry,b)?
+    extensions.registry.storage_set(mut registry,pa,[extensions.registry.StorageEntry {key:"count",json:"42"}])?
+    extensions.registry.storage_set(mut registry,pb,[extensions.registry.StorageEntry {key:"count",json:"7"}])?
+    let ta = extensions.registry.plan_content(registry,pa,1u64,1u64,"https://example.com/demo")?
+    let tb = extensions.registry.plan_content(registry,pb,1u64,1u64,"https://example.com/demo")?
+    let page = engine.js.start_session(engine.html.parse("<p id='out'>before</p>"),["var pageSecret='page';"])
+    assert run_ticket_api_once(mut page,registry,ta,1u64,1u64,"https://example.com/demo")
+    let doc = engine.js.session_document(page)
+    assert engine.dom.text_content(doc,engine.dom.find_first(doc,doc.root,"p")) == "API fixture 42 undefined after"
+    assert run_ticket_api_once(mut page,registry,tb,1u64,1u64,"https://example.com/demo")
+    let doc2 = engine.js.session_document(page)
+    assert engine.dom.text_content(doc2,engine.dom.find_first(doc2,doc2.root,"p")) == "API fixture 7 undefined after"
+    engine.js.session_run_more(mut page,["console.log(typeof chrome,typeof m,pageSecret);"])
+    assert engine.js.session_console(page) == "undefined undefined page\n"
+    extensions.registry.revoke_api(mut registry,b,"storage")?
+    assert !run_ticket_api_once(mut page,registry,tb,1u64,1u64,"https://example.com/demo")
+    let fresh = extensions.registry.plan_content(registry,extensions.registry.principal(registry,b)?,1u64,1u64,"https://example.com/demo")?
+    assert !run_ticket_api_once(mut page,registry,fresh,1u64,1u64,"https://example.com/demo")
+}
+
+test "runtime getManifest available without storage grant and returns independent objects" {
+    let manifest = r###"{"manifest_version":3,"name":"API fixture","version":"1","content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###
+    let registry = extensions.registry.new_registry(10u64,20u64)?
+    let source = "var a=chrome.runtime.getManifest();a.name='changed';var b=chrome.runtime.getManifest();document.getElementById('out').textContent=b.name+' '+typeof chrome.storage;"
+    let id = extensions.registry.install(mut registry,manifest,[extensions.registry.PackageFile{path:"content.js",content:source.clone()}])?
+    extensions.registry.grant_origin(mut registry,id,"https://example.com")?
+    let ticket = extensions.registry.plan_content(registry,extensions.registry.principal(registry,id)?,1u64,1u64,"https://example.com/demo")?
+    let page = engine.js.start_session(engine.html.parse("<p id='out'>before</p>"),[])
+    assert run_ticket_api_once(mut page,registry,ticket,1u64,1u64,"https://example.com/demo")
+    let doc = engine.js.session_document(page)
+    assert engine.dom.text_content(doc,engine.dom.find_first(doc,doc.root,"p")) == "API fixture undefined"
+}

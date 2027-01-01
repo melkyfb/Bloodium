@@ -82,6 +82,8 @@ sandboxed isolated one-shot content script changing a DOM snapshot. The trusted 
 origin/API consent, revocable document tickets, and isolated transactional JSON
 storage. A trusted disposable profile lab persists synthetic package settings
 across processes using validated snapshots and durable atomic replacement. It
-does not install real extensions or implement Chrome JS APIs, production
-profile management, background workers, or store compatibility.
+also experiments with native `chrome.runtime.getManifest()` and callback-based
+`chrome.storage.local.get()` in a separate, permission-checked synthetic realm.
+No real extension install, write APIs, production profile management, background
+workers, or store compatibility.
 See [MV3 architecture, tests, and roadmap](docs/EXTENSIONS_MV3.md).

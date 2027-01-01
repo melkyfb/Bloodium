@@ -247,3 +247,18 @@ pub fn ticket_js(r: Registry, ticket: ContentTicket, tab: u64, epoch: u64, url: 
     if report.styles.len() > 0u64 || report.scripts.len() == 0u64 { fail RegistryError.Unsupported }
     ticket_files(r,ticket,tab,epoch,url)?
 }
+
+/// Broker-only capability snapshot for a single independently revalidated
+/// document. No requested permission becomes an implicit API grant.
+pub struct ApiContext {
+    pub manifest_json: str
+    pub storage: Option<Vec<StorageEntry>>
+}
+
+pub fn ticket_api_context(r: Registry, ticket: ContentTicket, tab: u64, epoch: u64, url: str) -> ApiContext fails { RegistryError } {
+    let i = authorized(r,ticket.principal)?
+    if tab != ticket.tab || epoch != ticket.epoch || url != ticket.url { fail RegistryError.Denied }
+    let _ = content_plan(r,i,url)?
+    let storage: Option<Vec<StorageEntry>> = if r.entries[i].storage_allowed { .Some(r.entries[i].storage.clone()) } else { .None }
+    ApiContext {manifest_json:r.entries[i].manifest_json.clone(),storage:storage}
+}

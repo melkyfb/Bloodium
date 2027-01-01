@@ -110,3 +110,17 @@ uninstall persistence. Only disposable trusted profiles are supported; real
 profile identity allocation, directory anchoring, encryption/authentication,
 crash fault injection, Chrome JS bindings and background workers remain pending.
 See [extension roadmap](EXTENSIONS_MV3.md).
+
+
+## Native read-only Chrome API laboratory
+
+91 Blood unit tests and 130 integration groups (128 previously recorded plus
+2 native API groups), 221 aggregated checks. A document-bound trusted broker
+context exposes fresh `chrome.runtime.getManifest()` objects and callback-based
+`chrome.storage.local.get()` only inside a synthetic isolated extension realm.
+Storage requires an explicit grant, callbacks run after script completion with
+a 128-call cumulative budget, and unsupported methods roll back DOM changes.
+Real seccomp integration verifies two installations, different values, deferred
+callbacks, absence of Chrome APIs in pages, revocation and failure rollback.
+No write API, Promise/event-loop fidelity, live broker IPC, real install,
+background service worker or production profile support. See [MV3 roadmap](EXTENSIONS_MV3.md).

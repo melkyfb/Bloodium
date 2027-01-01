@@ -173,3 +173,20 @@ test "closures retain originating script across classic scripts and later events
     assert !session_failed(session)
     assert engine.dom.text_content(session_document(session), node) == "2"
 }
+
+test "extension API reads nested JSON through deferred callback and forbids unsupported methods" {
+    let context = ExtensionContext {manifest_json:r###"{"name":"Test"}"###,storage:.Some([ExtensionSetting{key:"nested",json:r###"{"list":[1,true,"text"],"nil":null}"###}])}
+    let session = start_extension_session(engine.html.parse("<p>safe</p>"),["chrome.storage.local.get(null,function(data){console.log(data.nested.list[0],data.nested.list[1],data.nested.list[2],data.nested.nil);chrome.storage.local.get('nested',function(copy){console.log(copy.nested.list[2]);});});console.log('before');"],context)
+    assert !session_failed(session)
+    assert session_console(session) == "before\n1 true text null\ntext\n"
+    let invalid = start_extension_session(engine.html.parse("<p>safe</p>"),["chrome.storage.local.get('nested');"],context)
+    assert session_failed(invalid)
+    let write = start_extension_session(engine.html.parse("<p>safe</p>"),["chrome.storage.local.clear(function(){});"],context)
+    assert session_failed(write)
+}
+
+test "extension callbacks have cumulative budget including calls recursively queued by callbacks" {
+    let context = ExtensionContext {manifest_json:"{}",storage:.Some([])}
+    let session = start_extension_session(engine.html.parse("<p>safe</p>"),["function again(){chrome.storage.local.get(null,again);}again();"],context)
+    assert session_failed(session)
+}

@@ -10,9 +10,11 @@ Store compatibility before verification. Browser design work is deferred.
 The initial milestones are a strict Manifest V3 inspector, an in-memory broker registry and a **synthetic**,
 sandboxed one-shot content-script realm experiment. None of these tools performs a real installation,
 unpacks archives, launches an existing extension, reads a browser profile, grants real
-permissions, or changes the GUI. The runtime does not currently expose
-`chrome.*` APIs. An internal storage backend model is available, not a JS binding. A separate trusted test-profile manager can persist synthetic
-bundles and settings. The inspector's runtime_enabled field is always false.
+permissions, or changes the GUI. A separate synthetic realm now exposes only
+`chrome.runtime.getManifest()` and the explicitly granted, read-only
+`chrome.storage.local.get()` callback subset. A trusted test-profile manager
+can persist synthetic bundles and settings. The inspector's runtime_enabled
+field is always false.
 The grant-origin argument is only a simulated exact-origin approval for tests,
 not stored consent. Do not run third-party extension content with these tools.
 
@@ -80,11 +82,12 @@ package extraction.
   and failure cannot partially commit. Revoking storage permission denies
   further access without silently deleting values; uninstall deletes that
   installation's data. A separate trusted profile snapshot laboratory persists this backend; no
-  Chrome storage.local JavaScript binding yet. The lab quota is deliberately smaller than Chrome's.
+  production Chrome storage.local binding yet. A read-only callback laboratory
+  is described below. The lab quota is deliberately smaller than Chrome's.
 - `extensions/content_lab.run_ticket_once` verifies a broker-issued document
   ticket and runs only the registered JS files in its synthetic isolated realm,
   preserving rollback. CSS, worker lifecycle, long-lived listeners and Chrome
-  API bindings remain deferred.
+  API bindings are absent from that original path.
 - `app.extension_registry_lab` exercises the model in a real seccomp child;
   two same-name synthetic extensions with the same storage key see only
   their own values, the registered content script changes the DOM, and
@@ -98,7 +101,7 @@ package extraction.
 | E1 (partial, in-memory bundle registry implemented) | Trusted package/install manager: unpacked directory then signed CRX3, stable public-key ID, verified package/signature, version/updates, atomic install/revoke, per-profile storage | archive traversal/symlink/zip bomb/duplicate path/unsigned tampering rejected; no remote code execution |
 | E2 (partial, broker model and synthetic ticket implemented) | Extension principal + user-mediated exact-origin/host/API grants, optional permission request/revoke, browser-owned document epochs; persistent isolated content worlds sharing DOM through checked handles | page cannot obtain extension globals/authority, one extension cannot access another, navigation/revocation invalidates old messages, no privileged context from page input |
 | E3 | MV3 background service worker life cycle, runtime messaging/events, extension origin and resource loader, isolated storage | wake/suspend/error/restart; typed sender/origin attribution, no external message unless authorized, quotas and API capability checks |
-| E4 (partial, storage backend and trusted snapshot lab) | chrome.storage.local/session, runtime, tabs/activeTab, scripting, action/popup, options, alarms, contextMenus | per-extension/private profiles, UI/gesture-required operations, explicit allowlist, permission tests and compatibility fixtures |
+| E4 (partial, storage backend, snapshot and read-only native API lab) | chrome.storage.local/session, runtime, tabs/activeTab, scripting, action/popup, options, alarms, contextMenus | per-extension/private profiles, UI/gesture-required operations, explicit allowlist, permission tests and compatibility fixtures |
 | E5 | declarativeNetRequest, webRequest subset, webNavigation, downloads, notifications, cookies, sessions/windows and identity at individually reviewed security gates | safe rule engine, approved per-site scopes, browser-mediated credentials and sensitive APIs, no arbitrary proxying |
 | E6 | Broader ECMAScript/WebAssembly, Web APIs, verified CRX3 update/store integration evaluation | representative real MV3 extensions tested under isolated profile, independent security review, check store terms/availability; no claim of universal compatibility |
 
@@ -140,6 +143,37 @@ against a temporary directory, verifies private file permissions, two same-name
 bundles, revoked/default grants, foreign/missing profiles, malformed/oversized
 files, final symlinks, invalid schema/serial/settings and durable uninstall.
 The renderer/extension execution sandboxes do not receive a filesystem grant.
+
+## Read-only native Chrome API laboratory
+
+`extensions.registry.ticket_api_context` rechecks the current installation,
+grant revision, tab, epoch, URL and content rule. It copies only that package's
+validated manifest and, if separately permitted, its bounded JSON settings.
+`extensions.content_lab.run_ticket_api_once` sends those copies to a new pure
+interpreter realm; ordinary web page sessions receive no `chrome` global.
+The engine has no filesystem, network, registry or broker dependency.
+
+- `chrome.runtime.getManifest()` returns a new JSON-converted object per call.
+- `chrome.storage.local.get(keys, callback)` accepts string, array of strings,
+  null or callback-only selection; nested arrays/objects, numbers, strings,
+  booleans and null are returned as realm-owned objects. Missing keys are
+  absent, not taken from another installation. Storage is not exposed without
+  an explicit grant. There is no default-object overload or Promise support.
+- Callbacks are queued FIFO and drained after the classic scripts finish,
+  including callbacks queued by callbacks. A cumulative 128 API-call limit
+  bounds the synthetic task. This is not Chrome's actual event loop. Unsupported
+  methods and invalid argument shapes fail the entire task, not a modeled
+  `runtime.lastError`; DOM changes commit only after successful completion.
+- No `set`, `remove`, `clear`, events, real messaging, runtime ID, background
+  workers, persistent realm, renderer IPC, or production browser integration.
+  The production design must avoid transferring settings to unauthorized
+  processes and recheck permission on every broker operation. This synchronous
+  trusted lab does not model revocation during a running task.
+
+Real Linux seccomp integration tests verify separate same-name extensions,
+callbacks after script execution, absence of API/extension globals in the page,
+revoked storage rejection and unsupported-method DOM rollback. Unit tests also
+verify nested values and the callback budget. The full runtime remains disabled.
 
 ## Reproduce
 
