@@ -58,9 +58,9 @@ jobs:
           if ((Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant() -ne '096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b') { throw 'Blood toolchain SHA-256 mismatch' }
           $toolchain=Join-Path $env:RUNNER_TEMP 'blood'
           Expand-Archive -Path $archive -DestinationPath $toolchain
-          if (-not (Test-Path "$toolchain/blood.exe") -or -not (Test-Path "$toolchain/std-store/sysroot.k2")) { throw 'Invalid Blood toolchain layout' }
-          $toolchain | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          "BLOOD_STD_STORE=$toolchain/std-store" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          if (-not (Test-Path "$toolchain/bin/blood.exe") -or -not (Test-Path "$toolchain/share/blood/std-store/sysroot.k2")) { throw 'Invalid Blood toolchain layout' }
+          "$toolchain/bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "BLOOD_STD_STORE=$toolchain/share/blood/std-store" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Build, test and package native Windows headless
         shell: pwsh
         run: |
