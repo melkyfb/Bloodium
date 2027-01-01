@@ -140,8 +140,8 @@ starts a dedicated network worker with an empty environment and a 12-second
 broker deadline. Its response is canonical JSON with final URL, HTML, status
 and redirect count; the broker independently rejects malformed/noncanonical
 metadata, oversize, insecure final address and a changed address without a
-redirect. The existing sandboxed renderer receives only HTML via its limited
-4,072-byte initial pipe, with scripts disabled. The GUI replaces the previous
+redirect. The existing sandboxed renderer receives only HTML up to 65,536 bytes
+via bounded BLS2 chunks (legacy BLS1 for small pages), with scripts disabled. The GUI replaces the previous
 frame/history only on success, reloads the final URL and blocks remote link
 intents pending full navigation policy. There is no login or credential entry.
 Acquisition is nonblocking from the GUI's perspective: a single exclusive
@@ -149,8 +149,9 @@ worker handle is polled in bounded 10 ms slices with fair X11 event processing.
 Escape, a new address/navigation, timeout, or window close cancels and reaps
 the owned worker. The previous address and frame remain until validated EOF,
 successful worker exit and a valid renderer frame. Renderer operations
-themselves can still block up to five seconds. Larger pages are rejected,
-not truncated.
+themselves can still block for up to five seconds of input writing plus five
+seconds of response wait. Pages over 64 KiB are rejected, not truncated.
+The legacy explicit loopback worker stays capped at 4,072 bytes.
 
 The network process has CPU/address-space/core limits and inherited-FD closure,
 but not yet a network syscall/namespace policy. Native offline tests use an

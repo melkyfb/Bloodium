@@ -12,7 +12,7 @@ test "HTTPS worker response must bind canonical final URL and obey bounds" {
     assert parse_public_web_reply(requested,std.json.encode(downgrade)).is_none()
     let credentials=PublicWebReply{url:"https://user@example.com/",html:"",status:200u16,redirects:1u64}
     assert parse_public_web_reply(requested,std.json.encode(credentials)).is_none()
-    let oversize=PublicWebReply{url:requested.clone(),html:std.text.repeat("x",MAX_INTERACTIVE_HTML+1u64),status:200u16,redirects:0u64}
+    let oversize=PublicWebReply{url:requested.clone(),html:std.text.repeat("x",bloodium.ipc.MAX_REQUEST+1u64),status:200u16,redirects:0u64}
     assert parse_public_web_reply(requested,std.json.encode(oversize)).is_none()
     let excessive=PublicWebReply{url:requested.clone(),html:"",status:200u16,redirects:6u64}
     assert parse_public_web_reply(requested,std.json.encode(excessive)).is_none()

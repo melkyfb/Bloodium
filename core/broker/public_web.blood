@@ -3,7 +3,8 @@
 namespace bloodium.broker
 
 const PUBLIC_WEB_DEADLINE:u64=12000000000u64
-const PUBLIC_WEB_MAX_REPLY:u64=32768u64
+// JSON escaping may expand each HTML byte up to sixfold.
+const PUBLIC_WEB_MAX_REPLY:u64=bloodium.ipc.MAX_REQUEST*6u64+8192u64
 
 @derive(std.Json)
 pub struct PublicWebReply {
@@ -19,7 +20,7 @@ pub fn parse_public_web_reply(requested:str,raw:str)->Option<PublicWebReply> {
     let page=try {std.json.decode<PublicWebReply>(raw)?} catch {_=>return .None}
     // Exact canonical trusted worker shape: reject unknown/duplicate fields,
     // noncanonical URL and ambiguous metadata before using the content.
-    if std.json.encode(page)!=raw || page.html.len()>MAX_INTERACTIVE_HTML || page.status<200u16 || page.status>599u16 || page.redirects>5u64 {return .None}
+    if std.json.encode(page)!=raw || page.html.len()>bloodium.ipc.MAX_REQUEST || page.status<200u16 || page.status>599u16 || page.redirects>5u64 {return .None}
     let .Some(final)=engine.url.public_https(page.url) else {return .None}
     if engine.url.serialize(final)!=page.url || (page.redirects==0u64 && final!=initial) {return .None}
     .Some(page)

@@ -1,4 +1,4 @@
-# BLS1 persistent local document session
+# BLS1 / BLS2 persistent document session
 
 ## Scope and topology
 
@@ -16,17 +16,18 @@ Trusted chrome → private pipe → sandboxed document renderer
                 ← typed 800×600 RGBA frame
 ```
 
-Only two registered local addresses exist. `about:demo` is supplied by the
-operator at launch, capped at 4,072 bytes by the interactive broker so the
-initial frame fits the Linux 4,096-byte atomic pipe write; the direct
-session protocol accepts up to 64 KiB. No arbitrary URL, file, or external
-resource acquisition. The browser allows one outstanding command; a successful
+The registered local `about:demo` fixture is capped at 4,072 bytes, so its
+legacy initial BLS1 frame fits the Linux 4,096-byte atomic pipe write. The
+explicit public HTTPS laboratory supports static HTML up to 64 KiB via BLS2
+with no remote scripting. Browser page-initiated networking and external
+resource acquisition are not enabled. The browser allows one outstanding command; a successful
 new navigation creates a new child and disposes of the old one. Failed
 navigation keeps its previous frame/history. Failed event retains the last
 frame, reaps the failed process and offers Reload to restore the renderer.
 Closing the window aborts/reaps the child. State is intentionally reset on
-reload, back/forward, or another navigation. The UI is synchronous and uses a
-five-second absolute response deadline, ten-minute child lifetime, and a
+reload, back/forward, or another navigation. The network acquisition is asynchronous; renderer operations remain
+synchronous with a five-second write deadline and a separate five-second
+response deadline, ten-minute child lifetime, and a
 maximum of 256 requests per document (including Load). Reload to restore an
 expired or exhausted session.
 
@@ -56,6 +57,26 @@ greater than maximum. Both are validated; output length, type, request ID and
 epoch must match. No pointer or executable command payload. EOF at a complete
 boundary closes the session; partial or malformed input exits nonzero.
 
+## BLS2 static load extension
+
+The initial BLS2 message is only a 24-byte header, with magic BLS2 and version
+2, kind 1, flags/reserved zero, ID 1, nonzero epoch, both coordinate fields
+zero, and a total UTF-8 document byte length of 1..65,536. It is followed
+by kind-5 chunk messages with the same ID and epoch, zero-based index in
+the x field, zero y/flags/reserved, and exactly min(4,072, remaining) body
+bytes. Every header is checked before reading the body. No JS flag is
+accepted. The complete byte stream is decoded as UTF-8 only after all
+chunks arrive, preserving split codepoints. Subsequent commands and frames
+use BLS1 exclusively. A wrong epoch, missing/duplicate index, oversize or
+truncated body fails closed, without rendering a partial document.
+
+The broker writes the bounded wire message with nonblocking pipe writes and
+a monotonic five-second deadline; a stalled input reader is aborted and
+reaped. Render/response has its own five-second boundary. The renderer is
+still synchronous from the GUI perspective, so network cancellation does
+not imply cancellation of an in-progress render. No unbounded queue or
+untrusted process handle transfer is introduced.
+
 ## Engine and bounds
 
 The JS interpreter retains its global scope, listeners, DOM and originating
@@ -73,7 +94,7 @@ height capped at 16,384px. Painting translates y coordinates into a fixed-size
 raster and clips fill loops before conversion, preventing enormous off-screen
 rectangles from driving huge paint loops. No full-document raster is allocated
 for scrolling. Keyboard DOM events, input controls, text selection, focus,
-resize/reflow, native Wayland/Win32 and real network navigation remain pending. Both renderers lower RLIMIT_AS to at most 512 MiB, RLIMIT_CPU to 15 cumulative CPU seconds, and RLIMIT_CORE to zero before reading input, preserving stricter inherited values.
+resize/reflow, native Wayland/Win32 and general network navigation remain pending. Both renderers lower RLIMIT_AS to at most 512 MiB, RLIMIT_CPU to 15 cumulative CPU seconds, and RLIMIT_CORE to zero before reading input, preserving stricter inherited values.
 
 ## Reproduction
 
@@ -91,7 +112,6 @@ BROWSER="$PWD/build/hemato-browser" SESSION_RENDERER="$PWD/build/hemato-session-
 Tests verify persistent state on two actual clicks, clamped scroll and reverse
 scroll, stale epoch, replay, malformed/truncated frames, no-script default,
 kernel seccomp and inherited FD closure before input, actual X11 events,
-child replacement on reload and reap on window close. Python is test
-instrumentation only, not runtime. No remote browsing or complete security
-claim. Existing release gates still require finer-grained resource quotas, authenticated
+child replacement on reload and reap on window close. BLS2 tests cover exactly 64 KiB, a split UTF-8 character, malformed sequence/epoch/length, truncation and a renderer that stops reading. Python is test
+instrumentation only, not runtime. No general or production browsing/security claim. Existing release gates still require finer-grained resource quotas, authenticated
 principal/channel policy, deeper sandbox review, TLS/PKI and web standards.
