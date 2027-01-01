@@ -217,9 +217,16 @@ fn box_outer_intrinsic(doc: engine.dom.Document, cs: engine.css.ComputedStyles, 
         engine.css.Dim.Px { v } => if style.box_sizing_border { std.num.max<f64>(0.0, v - pb) } else { v },
         _ => intrinsic_content(doc, cs, node, style),
     }
-    let margins = e.ml + e.mr
-    if e.ml_auto { margins = e.ml + e.mr }
-    content + pb + margins
+    let outer=content+pb
+    // Pixel min/max constraints are definite during intrinsic sizing;
+    // percentage constraints require a final containing-block width.
+    if style.max_width is engine.css.Dim.Px{v} {
+        outer=std.num.min(outer,if style.box_sizing_border {std.num.max(pb,v)} else {std.num.max(0.0,v)+pb})
+    }
+    if style.min_width is engine.css.Dim.Px{v} {
+        outer=std.num.max(outer,if style.box_sizing_border {std.num.max(pb,v)} else {std.num.max(0.0,v)+pb})
+    }
+    outer+e.ml+e.mr
 }
 
 /// Intrinsic content width of an element, honoring an explicit px width.
@@ -1346,4 +1353,13 @@ test "grid aligns rows independently with mixed height and spanning items" {
     assert b.children[0u64].x==40.0 && b.children[0u64].y==20.0
     assert b.children[1u64].x==150.0 && b.children[1u64].y==0.0
     assert b.children[2u64].x==95.0 && b.children[2u64].y==40.0
+}
+
+test "intrinsic flex item width accounts for minimum sized inline controls" {
+    let doc=engine.html.parse("<style>body{margin:0}nav{display:flex;width:200px;flex-wrap:wrap;gap:6px}nav a{display:inline-flex;min-width:44px;height:20px}#links{order:3;width:100%}</style><nav><a>Logo</a><div id=langs><a>PT</a> / <a>EN</a></div><div id=links>Links</div></nav>")
+    let cs=engine.css.compute_document_styles(doc,400.0,200.0)
+    let r=layout_document(doc,cs,400.0,200.0)
+    let langs=find_box(r.root,engine.css.query_selector(doc,doc.root,"#langs"))??r.root
+    assert langs.w>=100.0 && langs.children.len()==2u64
+    assert langs.children[0u64].y==langs.children[1u64].y
 }

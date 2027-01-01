@@ -126,3 +126,7 @@ test results, not compatibility percentages. Extension work remains deferred.
   button fonts on the actual portfolio. Decoration propagation remains
   a simplified profile; other CSS-wide properties remain incomplete.
   183 Blood tests and session/link integration passed.
+- Definite pixel min/max widths now contribute to atomic inline intrinsic
+  sizing. The actual navigation's minimum-size PT/EN controls remain on
+  the same row rather than wrapping into the header. Regression and
+  184 Blood tests, session/link integration and live-page capture passed.
