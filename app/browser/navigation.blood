@@ -4,7 +4,7 @@ namespace app.browser
 @derive(Eq)
 enum Page { Home, Demo, Web {url:str} }
 
-enum Action { Back, Forward, Reload, Navigate(Page) }
+enum Action { Back, Forward, Reload, Navigate(Page), Follow(Page) }
 
 struct Navigation {
     history: Vec<Page>
@@ -41,6 +41,7 @@ fn target(n: Navigation, a: Action) -> Option<Page> {
         .Forward => if n.cursor + 1u64 < n.history.len() { .Some(n.history[n.cursor + 1u64].clone()) } else { .None }
         .Reload => .Some(current_page(n))
         .Navigate(p) => .Some(p.clone())
+        .Follow(p) => .Some(p.clone())
     }
 }
 
@@ -50,7 +51,7 @@ fn commit_navigation_result(mut n:Navigation,a:Action,final:Page) {
         .Back => {if n.cursor>0u64 {n.cursor-=1u64;n.history[n.cursor]=final.clone()}}
         .Forward => {if n.cursor+1u64<n.history.len() {n.cursor+=1u64;n.history[n.cursor]=final.clone()}}
         .Reload => {n.history[n.cursor]=final.clone()}
-        .Navigate(p) => {
+        .Navigate(p) | .Follow(p) => {
             let _=p
             if current_page(n)==final {return}
             let keep=n.history.slice(0u64,n.cursor+1u64)

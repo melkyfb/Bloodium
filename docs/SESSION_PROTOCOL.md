@@ -115,3 +115,16 @@ kernel seccomp and inherited FD closure before input, actual X11 events,
 child replacement on reload and reap on window close. BLS2 tests cover exactly 64 KiB, a split UTF-8 character, malformed sequence/epoch/length, truncation and a renderer that stops reading. Python is test
 instrumentation only, not runtime. No general or production browsing/security claim. Existing release gates still require finer-grained resource quotas, authenticated
 principal/channel policy, deeper sandbox review, TLS/PKI and web standards.
+
+## Public link intent (BLS2)
+
+Public static document loads opt in with begin flag 2; chunk flags and local
+loads remain unchanged. Only a successful click on a rendered anchor emits
+a BLS2 kind-4/flag-4 reply: standard 24-byte correlated header, fixed RGBA
+raster followed by 1..2,048 UTF-8 href bytes. The broker validates size,
+identity and epoch and denies href replies on load/scroll or local sessions.
+Chrome independently resolves the href against the committed public HTTPS
+URL; only bounded same-origin links are allowed and the network worker
+refuses cross-origin redirects before transport. The broker independently
+validates the returned final origin. Remote JS, download and new-window
+actions remain disabled.

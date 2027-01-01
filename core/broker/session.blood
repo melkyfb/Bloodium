@@ -6,6 +6,7 @@ pub struct LiveSession {
     child: std.sys.IoChild
     id: u32
     epoch: u32
+    remote:bool
 }
 
 pub struct SessionStart {
@@ -21,14 +22,19 @@ const SESSION_LIFETIME_NS: u64 = 600000000000u64
 const SESSION_RESPONSE_NS: u64 = 5000000000u64
 
 fn receive_frame(mut child: std.sys.IoChild, id: u32, epoch: u32) -> Option<bloodium.ipc.SessionFrame> needs { std.sys.Clock } {
-    let expected = bloodium.ipc.HEADER_SIZE + bloodium.ipc.MAX_RASTER_BYTES
+    let expected = bloodium.ipc.HEADER_SIZE
     let started = std.sys.Clock.now()
     let out = std.bytes.Bytes.new()
     while out.len() < expected {
         let elapsed = std.sys.Clock.now() - started
         if elapsed >= SESSION_RESPONSE_NS { return .None }
         let n = try { child.read_stdout_within(mut out, SESSION_RESPONSE_NS - elapsed)? } catch { std.sys.IoError { .. } => return .None }
-        if n == 0u64 || out.len() > expected { return .None }
+        if n==0u64 {return .None}
+        if out.len()>=bloodium.ipc.HEADER_SIZE {
+            let .Some(size)=bloodium.ipc.session_response_size(out.view_of(),id,epoch) else {return .None}
+            expected=bloodium.ipc.HEADER_SIZE+size
+            if out.len()>expected {return .None}
+        }
     }
     bloodium.ipc.session_decode_response(out.view_of(), id, epoch)
 }
@@ -51,8 +57,16 @@ fn send_bounded(mut child:std.sys.IoChild,request:[u8])->bool needs {std.sys.Clo
 }
 
 pub fn start_session(renderer: str, epoch: u32, html: str, run_js: bool) -> Option<SessionStart> needs { std.sys.Process, std.sys.Clock } {
+    start_session_mode(renderer,epoch,html,run_js,false)
+}
+
+pub fn start_public_session(renderer:str,epoch:u32,html:str)->Option<SessionStart> needs {std.sys.Process,std.sys.Clock} {
+    start_session_mode(renderer,epoch,html,false,true)
+}
+
+fn start_session_mode(renderer:str,epoch:u32,html:str,run_js:bool,remote:bool)->Option<SessionStart> needs {std.sys.Process,std.sys.Clock} {
     if !renderer.starts_with("/") || html.len() > bloodium.ipc.MAX_REQUEST || (run_js && html.len()>MAX_INTERACTIVE_HTML) { return .None }
-    let request = if html.len()>MAX_INTERACTIVE_HTML {bloodium.ipc.session_stream_load(epoch,html)} else {bloodium.ipc.session_load(epoch, html, run_js)}
+    let request = if remote {bloodium.ipc.session_public_load(epoch,html)} else if html.len()>MAX_INTERACTIVE_HTML {bloodium.ipc.session_stream_load(epoch,html)} else {bloodium.ipc.session_load(epoch, html, run_js)}
     if request.len() == 0u64 { return .None }
     let cmd = std.sys.command(renderer)
     cmd.env = .Some([])
@@ -64,7 +78,7 @@ pub fn start_session(renderer: str, epoch: u32, html: str, run_js: bool) -> Opti
     if !sent { child.abort(); return .None }
     let .Some(frame) = receive_frame(mut child, 1u32, epoch) else { child.abort(); return .None }
     if frame.link != bloodium.ipc.LinkIntent.Noop { child.abort(); return .None }
-    .Some(SessionStart { session: LiveSession { child: child, id: 1u32, epoch: epoch }, frame: frame })
+    .Some(SessionStart { session: LiveSession { child: child, id: 1u32, epoch: epoch,remote:remote }, frame: frame })
 }
 
 pub fn session_event(mut s: LiveSession, kind: u8, x: u16, y: u16) -> Option<bloodium.ipc.SessionFrame> needs { std.sys.Clock } {
@@ -76,11 +90,12 @@ pub fn session_event(mut s: LiveSession, kind: u8, x: u16, y: u16) -> Option<blo
     if !sent { return .None }
     let .Some(frame) = receive_frame(mut s.child, next, s.epoch) else { return .None }
     if kind != 2u8 && frame.link != bloodium.ipc.LinkIntent.Noop { return .None }
+    if frame.link is .Href{..} && !s.remote {return .None}
     s.id = next
     .Some(frame)
 }
 
 pub fn close_session(move s: LiveSession) needs { std.sys.Process } {
-    let LiveSession { child, id: _, epoch: _ } = move s
+    let LiveSession { child, id: _, epoch: _,remote:_ } = move s
     child.abort()
 }

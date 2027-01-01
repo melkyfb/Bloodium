@@ -199,7 +199,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         bloodium.broker.cancel_public_web(move fetch)
                     } else if bloodium.broker.finish_public_web(move fetch) is .Some(reply) {
                         let final=Page.Web{url:reply.url.clone()}
-                        let started=bloodium.broker.start_session(renderer,generation,reply.html,false)
+                        let started=bloodium.broker.start_public_session(renderer,generation,reply.html)
                         if move started is .Some(start) {
                             let bloodium.broker.SessionStart{session,frame}=move start
                             close_live(mut live)
@@ -259,12 +259,15 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         scroll = frame.scroll
                         max_scroll = frame.max_scroll
                         status = ""
-                        if current_page(nav) is Page.Web{..} {
-                            if !(frame.link is .Noop) {status="Use address bar"}
+                        if current_page(nav) is Page.Web{url} {
+                            if frame.link is .Href{href} {
+                                if engine.url.public_link_target(url,href) is .Some(next) {action=.Some(Action.Follow(Page.Web{url:next}))}
+                                else {status="Link blocked"}
+                            } else if !(frame.link is .Noop) {status="Link blocked"}
                         } else { match frame.link {
                             .Home => { action = .Some(Action.Navigate(Page.Home)) }
                             .Demo => { action = .Some(Action.Navigate(Page.Demo)) }
-                            .Blocked => { status = "Link destination blocked" }
+                            .Blocked | .Href{..} => { status = "Link destination blocked" }
                             .Noop => {}
                         }}
                     } else { status = "Reload to restore renderer" }
@@ -316,7 +319,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 else {
                     request_id += 1u32
                     if page is Page.Web{url} {
-                        if bloodium.broker.start_public_web(network,url) is .Some(fetch) {
+                        if (if a is .Follow(_) {bloodium.broker.start_same_origin_web(network,url)} else {bloodium.broker.start_public_web(network,url)}) is .Some(fetch) {
                             if std.mem.replace(mut pending,.Some(PendingNavigation{action:a.clone(),generation:request_id,fetch:move fetch})) is .Some(old) {
                                 let PendingNavigation{action:_,generation:_,fetch:stale}=move old
                                 bloodium.broker.cancel_public_web(move stale)

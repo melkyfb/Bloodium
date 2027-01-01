@@ -71,3 +71,20 @@ test "bounded browser acquisition rejects oversize body and never exceeds global
         assert (try fetch_https_bounded("https://example.com/content",MAX_PAGE_BYTES+1u64)).is_err()
     }
 }
+
+test "same-origin click refuses cross-origin redirect before following it" {
+    let cross=http.ClientHeaders.new()
+    cross.append("location","https://other.example/")?
+    let local=http.ClientHeaders.new()
+    local.append("location","/done")?
+    let html=http.ClientHeaders.new()
+    html.append("content-type","text/html")?
+    let cfg=http.ClientStubConfig.empty()
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/cross"},302u16,cross,[]))
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/local"},302u16,local,[]))
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/done"},200u16,html,std.bytes.of_str("ok")))
+    provide {http.Client.Stub(cfg)} {
+        assert (try fetch_https_same_origin("https://example.com/cross",65536u64)) is .Err(WebError.InsecureRedirect)
+        assert fetch_https_same_origin("https://example.com/local",65536u64)?.url=="https://example.com/done"
+    }
+}

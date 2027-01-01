@@ -23,6 +23,9 @@ if url.endswith('/slow') or url.endswith('/timeout'):
     Path({str(log)+'-pid'!r}).write_text(str(os.getpid()))
     time.sleep(30 if url.endswith('/timeout') else 8)
     result.update(html='<style>html,body{{background:#aa0000}}</style>')
+if url.endswith('/links'):result.update(html='<style>body{{margin:0;background:#315270}}a{{display:block;height:40px;width:160px;background:#226699}}</style><a href="/next">Next</a><a href="https://other.example/">External</a><a href="javascript:alert(1)">Bad</a><a href="/redirectevil">Redirect</a>')
+if url.endswith('/next'):result.update(html='<style>body{{margin:0;background:#614263}}</style><p>Next page</p>')
+if url.endswith('/redirectevil'):result.update(url='https://other.example/',redirects=1)
 if url.endswith('/segmented'):result.update(html='<style>html,body{{background:#315270}}</style>')
 if url.endswith('/stallrenderer'):Path({str(log)+'-stall'!r}).touch()
 if url.endswith('/large') or url.endswith('/stallrenderer'):result.update(html='<!--'+'x'*65000+'--><style>body{{margin:0;background:#426384}}</style>')
@@ -155,6 +158,17 @@ try:
         reaped(int(marker.read_text()),7)
         wait_color(0x426384)
         print('ok - full renderer pipe times out, reaps child and preserves prior frame')
+        address('https://example.com/links');wait_color(0x315270)
+        before=len(calls())
+        click(70,104);time.sleep(.25)
+        click(70,144);time.sleep(.25)
+        assert len(calls())==before, 'external or script link sent to network'
+        click(70,64);wait_color(0x614263)
+        assert calls()[-1]=='https://example.com/next'
+        click(25);wait_color(0x315270)
+        before=len(calls());click(70,184);wait_calls(before+1)
+        time.sleep(.25);wait_color(0x315270)
+        print('ok - clicks follow same-origin HTTPS links; external, script and forged redirect blocked')
         pid=slow()
     protocols=x.XInternAtom(d,b'WM_PROTOCOLS',0);delete=x.XInternAtom(d,b'WM_DELETE_WINDOW',0)
     e=(C.c_ulong*24)();e[0]=33;e[2]=1;e[3]=d;e[4]=w;e[5]=protocols;e[6]=32;e[7]=delete

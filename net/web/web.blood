@@ -58,6 +58,14 @@ pub fn fetch_https(raw:str)->WebPage needs {http.Client} fails {WebError} {
 /// The browser worker applies its renderable document cap before transport,
 /// while the trusted headless CLI can retain the wider laboratory budget.
 pub fn fetch_https_bounded(raw:str,max_bytes:u64)->WebPage needs {http.Client} fails {WebError} {
+    fetch_https_mode(raw,max_bytes,false)?
+}
+
+pub fn fetch_https_same_origin(raw:str,max_bytes:u64)->WebPage needs {http.Client} fails {WebError} {
+    fetch_https_mode(raw,max_bytes,true)?
+}
+
+fn fetch_https_mode(raw:str,max_bytes:u64,same:bool)->WebPage needs {http.Client} fails {WebError} {
     if max_bytes==0u64 || max_bytes>MAX_PAGE_BYTES {fail WebError.Protocol}
     let initial=checked_url(raw)?
     loop (u:engine.url.Url=initial,hops:u64=0u64) {
@@ -73,6 +81,7 @@ pub fn fetch_https_bounded(raw:str,max_bytes:u64)->WebPage needs {http.Client} f
             let .Some(location)=response.headers.get("location") else {fail WebError.Protocol}
             if response.headers.get_all("location").len()!=1u64 {fail WebError.Protocol}
             let next=checked_redirect(u,location,hops)?
+            if same && !engine.url.same_origin(u,next) {fail WebError.InsecureRedirect}
             continue(next,hops+1u64)
         }
         if response.headers.len()>128u64 {fail WebError.Protocol}

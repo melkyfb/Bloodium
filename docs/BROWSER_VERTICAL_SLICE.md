@@ -1,0 +1,29 @@
+# Four-part browser delivery
+One feature branch and one final PR after all four acceptance groups. No new
+extension work. This is an incremental usable-browser slice, not a claim of
+complete Chromium-equivalent web standards or a security audit.
+
+1. User-clicked HTTPS links: isolated renderer issues a bounded intent, chrome
+   resolves it against the committed URL, transport enforces origin policy at
+   every hop. History/cancel and stale/forged response negative cases.
+2. External resources: independently bounded safe HTTPS resources (CSS, images,
+   fonts) with MIME, origin, redirect, count and total bytes restrictions;
+   renderer remains networkless; demonstrate actual stylesheet/image rendering
+   and measurable font or explicit fallback.
+3. Web engine: improve actual HTML/CSS/DOM behavior with deterministic fixtures
+   demonstrating real-page layout. JS stays trusted-only until the security
+   preconditions are met; no credentials, no claim of full ECMAScript.
+4. Security and interface: strengthen process/IPC policy, modern responsive
+   native UI with usable address/navigation/loading/error states and accessible
+   shortcuts; measure rather than invent performance. Verify Linux GUI,
+   Windows headless, and state platform limitations.
+
+Track each group's checked evidence in this document. No PR until all four
+have demonstrable implementation and passing local regressions. No merge or
+release without separate authorization.
+
+## Status
+- 1 implemented: BLS2 static-public load mode and bounded href response, epoch/id validation, user-click only, strict same-origin URL resolution, same-origin-only redirects at worker and broker, local GUI verified. 139 Blood tests passed; full regression to rerun at final gate.
+- 2 pending.
+- 3 pending.
+- 4 pending.

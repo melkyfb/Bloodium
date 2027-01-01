@@ -33,7 +33,7 @@ fn read_frame(allow_stream:bool) -> ReadFrame needs { std.sys.Stdio } {
                 index+=1u16
             }
             let html=try {body.to_str()?} catch {std.Malformed{..}=>return .Bad}
-            return .Message(bloodium.ipc.SessionRequest{kind:1u8,id:1u32,epoch:initial_epoch,x:0u16,y:0u16,run_js:false,html:html})
+            return .Message(bloodium.ipc.SessionRequest{kind:1u8,id:1u32,epoch:initial_epoch,x:0u16,y:0u16,run_js:false,html:html,remote:data.view_of()[6]==2u8})
         }
     }
     let .Some(size) = bloodium.ipc.session_request_size(data.view_of()) else { return .Bad }
@@ -70,12 +70,13 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
         id = req.id
         let link = bloodium.ipc.LinkIntent.Noop
         if req.kind == 2u8 {
-            let intent = bloodium.session_click(mut doc, req.x.to_u64(), req.y.to_u64())
+            let intent = bloodium.session_click_mode(mut doc, req.x.to_u64(), req.y.to_u64(),load.remote)
             link = match intent {
                 .Home => bloodium.ipc.LinkIntent.Home
                 .Demo => bloodium.ipc.LinkIntent.Demo
                 .Blocked => bloodium.ipc.LinkIntent.Blocked
                 .Noop => bloodium.ipc.LinkIntent.Noop
+                .Href{href} => bloodium.ipc.LinkIntent.Href{href:href.clone()}
             }
         } else if req.kind == 3u8 { bloodium.session_scroll(mut doc, req.y.to_u64()) }
         else { return 2u8 }
