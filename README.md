@@ -32,8 +32,11 @@ See [rendering fidelity](docs/RENDERING_FIDELITY.md).
 
 The native distribution pipeline produces a Linux X11/XWayland laboratory
 archive and a Windows x86-64 headless-only archive after their independent CI
-checks pass. See [distribution instructions](docs/RELEASES.md). Neither package
+checks pass. The installer pipeline adds Linux DEB/RPM/per-user BIN and Windows
+headless MSI/offline EXE formats to subsequent verified releases. See [distribution instructions](docs/RELEASES.md). Neither package
 is a production web browser; Windows has no GUI/sandbox implementation yet.
+Installers are unsigned laboratory artifacts. Automatic updates require the
+[signed update architecture](docs/UPDATES.md), not blind execution of a GitHub download.
 
 ## Build and test
 

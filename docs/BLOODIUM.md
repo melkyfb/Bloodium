@@ -71,3 +71,15 @@ for this milestone; visual redesign remains deferred.
 
 Grid and flex presentation advances are tracked in
 [rendering fidelity](RENDERING_FIDELITY.md), with explicit subset limits.
+
+
+## Distribution and updates
+
+Installers are packaging around the same native binaries, never a separate
+browser implementation. Linux system packages use the package manager's
+ownership and privilege boundary; the portable installer is per-user and
+non-overwriting. Windows Installer manages the headless CLI, with the EXE
+wrapping the same MSI. The [update architecture](UPDATES.md) keeps release
+discovery separate from privileged installation and prohibits unsigned
+automatic execution. The engine remains independent of GitHub, package
+managers and native installer tooling.

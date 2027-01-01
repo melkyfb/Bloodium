@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Bloodium (Laboratory)
+Comment=Experimental static HTTPS browser; no credentials or remote scripts
+Exec=hemato-browser
+Icon=web-browser
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=false
