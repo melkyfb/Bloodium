@@ -573,7 +573,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
         "font-family" => {s.font_family=font_family_key(value)}
         "font-size" => {
             let f = parse_font_size(v.clone(), parent_fs, root_fs, vw, vh)
-            if f is .Some(px) { s.font_size = std.num.max<f64>(px, 4.0) }
+            if f is .Some(px) { s.font_size = std.num.clamp(px,4.0,256.0) }
         },
         "font-weight" => {
             let low = std.text.ascii_lower_str(v.clone())

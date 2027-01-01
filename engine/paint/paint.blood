@@ -103,24 +103,24 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
                 }
             }
             for run in b.text {
-                let scale = engine.css.font_scale(run.font_size)
+                let gh=std.num.clamp(run.font_size,4.0,256.0)
+                let stroke=std.num.max(1.0,gh/16.0)
                 let used=false
                 if run.font_family!=0u64 {
                     for font in fonts {
                         if font.key==run.font_family {
-                            gfx.raster.draw_atlas_text(mut img,font,run.x,run.y-scroll,run.text,run.color,scale,run.bold)
+                            gfx.raster.draw_sized_atlas(mut img,font,run.x,run.y-scroll,run.text,run.color,gh,run.bold)
                             used=true
                             break
                         }
                     }
                 }
-                if !used {let _=gfx.raster.draw_text(mut img,run.x,run.y-scroll,run.text.clone(),run.color,scale,run.bold)}
-                let gh = 16.0 * scale.to_f64()
+                if !used {let _=gfx.raster.draw_sized_text(mut img,run.x,run.y-scroll,run.text.clone(),run.color,gh,run.bold)}
                 if run.underline {
-                    gfx.raster.fill_rect(mut img, run.x, run.y - scroll + gh - 1.0 * scale.to_f64(), run.w, 1.0 * scale.to_f64(), run.color)
+                    gfx.raster.fill_rect(mut img, run.x, run.y - scroll + gh - stroke, run.w, stroke, run.color)
                 }
                 if run.line_through {
-                    gfx.raster.fill_rect(mut img, run.x, run.y - scroll + gh * 0.55, run.w, 1.0 * scale.to_f64(), run.color)
+                    gfx.raster.fill_rect(mut img, run.x, run.y - scroll + gh * 0.55, run.w, stroke, run.color)
                 }
             }
         }

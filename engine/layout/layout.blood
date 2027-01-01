@@ -103,7 +103,6 @@ fn empty_box(node: engine.dom.NodeId, style: engine.css.Style) -> LayoutBox {
     }
 }
 
-fn font_scale(fs: f64) -> u64 { engine.css.font_scale(fs) }
 
 fn count_scalars(s: str) -> u64 {
     let n: u64 = 0
@@ -437,7 +436,7 @@ fn line_height(style: engine.css.Style) -> f64 {
 }
 
 fn glyph_height(style: engine.css.Style) -> f64 {
-    16.0 * font_scale(style.font_size).to_f64()
+    std.num.clamp(style.font_size,4.0,256.0)
 }
 
 /// Lays out inline tokens starting at `content_x`; returns the y coordinate after the last
@@ -1137,4 +1136,12 @@ test "word-break break-all permits splitting while nowrap suppresses it" {
     let n=find_box(result.root,engine.css.query_selector(doc,doc.root,"#nowrap")) ?? result.root
     assert b.text.len()==3u64 && b.text[1].text=="brav" && b.text[2].text=="o"
     assert n.text.len()==2u64 && n.text[1].text=="bravo" && n.text[1].y==n.text[0].y
+}
+
+test "CSS font size drives fallback advances and glyph height without integer scale jumps" {
+    let doc=engine.html.parse("<style>body{margin:0}p{font-size:20px;width:200px;margin:0}</style><p>abc</p>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let r=layout_document(doc,cs,400.0,300.0)
+    let b=find_box(r.root,engine.dom.find_first(doc,doc.root,"p")) ?? r.root
+    assert b.text.len()==1u64 && b.text[0].w==30.0 && b.text[0].h==20.0
 }

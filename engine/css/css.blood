@@ -447,18 +447,21 @@ pub fn font_scale(font_size: f64) -> u64 {
 
 /// Advance width of one ASCII glyph in pixels at this font size.
 pub fn char_width(font_size: f64) -> f64 {
-    8.0 * font_scale(font_size).to_f64()
+    std.num.clamp(font_size,4.0,256.0)*0.5
 }
 
 /// Height of one line box in pixels.
 pub fn line_height_px(s: Style) -> f64 {
     let lh = s.line_height * s.font_size
-    std.num.max<f64>(lh, 8.0 * font_scale(s.font_size).to_f64())
+    std.num.max<f64>(lh, char_width(s.font_size))
 }
 
 /// Measures a single-line string in CSS pixels with the built-in monospace bitmap font.
 pub fn measure_text(s: str, font_size: f64) -> f64 {
-    s.len().to_f64() * char_width(font_size)
+    let n=0u64
+    let i=0u64
+    while i<s.len() {let d=std.text.decode_char(s,i);i+=d.len;n+=1u64}
+    n.to_f64()*char_width(font_size)
 }
 
 test "bounded CSS math resolves viewport units and clamp" {

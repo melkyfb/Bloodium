@@ -21,3 +21,17 @@ Reference: [CSS Text Level 3](https://www.w3.org/TR/css-text-3/). Prefer
 synthetic fixtures and selected WPT cases with provenance; check the real public
 melky.tech homepage after each visual milestone. Report actual screenshots and
 test results, not compatibility percentages. Extension work remains deferred.
+
+## Verified increments (2027-01-01)
+- Whole-word wrapping for normal Latin text; break-word/anywhere and break-all
+  subsets, inherited controls, nowrap retained. Four regression cases raised
+  the workspace from 155 to 159 tests; public melky.tech screenshot confirms
+  ordinary title and body words no longer split midword.
+- Exact bounded CSS font size (4–256 CSS px) now drives both layout and raster
+  instead of 1×/2×/3× integer scale jumps. The legacy monospace glyph advance
+  remains 0.5 em; bitmap and TrueType atlas use bounded 2×2 coverage sampling
+  at fractional sizes. This is not proportional font shaping yet. Two new
+  tests bring the workspace to 161 tests. Session, link and headless integration
+  passed. With the same captured public document/resources, three alternating
+  renderer subprocess samples before/after had median 44.37/38.23 ms
+  respectively; this is a local smoke measurement, not a performance claim.

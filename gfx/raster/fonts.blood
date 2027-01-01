@@ -145,3 +145,24 @@ test "synthetic TrueType glyph is parsed and rasterized" {
     assert atlas.masks[33u64].ok && atlas.masks[33u64].coverage[6u64*8u64+4u64]>0u8
     assert !atlas.masks[34u64].ok
 }
+
+pub fn draw_sized_atlas(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool) {
+    let h=std.num.clamp(size,4.0,256.0)
+    let pen=x
+    let i=0u64
+    while i<value.len() {
+        let d=std.text.decode_char(value,i)
+        let cp:u32=d.c
+        if pen>=img.w.to_f64() {break}
+        if pen+h*0.5>0.0 && y+h>0.0 && y<img.h.to_f64() {
+            let mask=if cp>=32u32 && cp<256u32 {atlas.masks[(cp-32u32).to_u64()].clone()} else {no_mask()}
+            if mask.ok {sized_cell(mut img,mask.coverage.view_of(),pen,y,h,color)}
+            else {
+                let g=if cp>=32u32 && cp<=126u32 {(cp-32u32).to_u64()} else {31u64}
+                sized_cell(mut img,bitmap_mask(g,bold).view_of(),pen,y,h,color)
+            }
+        }
+        pen+=h*0.5
+        i+=d.len
+    }
+}
