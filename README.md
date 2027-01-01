@@ -14,11 +14,11 @@ HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reu
 
 Actual experimental HTTPS renderer frames from Pop!_OS, not mockups or
 screenshots of another engine. Proportional portable sans typography, WOFF1
-TrueType, static inline SVG paths/graphics/text, anonymous inline-flex items
+TrueType, experimental static null-transform WOFF2, static inline SVG paths/graphics/text, anonymous inline-flex items
 and bounded grid spans are rendered by Bloodium itself. The earlier
 [native X11 window capture](docs/screenshots/melky-tech-native-preview.png)
 shows the shell before tab support. The current opt-in mode adds bounded
-linear gradients, rounded backgrounds and viewport reflow; the screenshots
+linear gradients, rounded backgrounds, gap-aware flex sizing and viewport reflow; the screenshots
 above are historical alpha.4 captures. WOFF2 variable fonts, full CSS layout,
 active scripts and web standards compliance remain in development. See [rendering fidelity](docs/RENDERING_FIDELITY.md).
 
@@ -31,7 +31,7 @@ is a production web browser; Windows has no GUI/sandbox implementation yet.
 
 ## Build and test
 
-The verified compiler is Blood v0.0.28. The lock pins the first-party pure-Blood HTTP/TLS packages to the v0.0.28 source commit and BLAKE3 hashes; the Linux preview links the system X11 client library.
+The verified compiler is Blood v0.0.28. The lock pins the first-party pure-Blood HTTP/TLS and Brotli packages to the v0.0.28 source commit and BLAKE3 hashes; the Linux preview links the system X11 client library.
 
 ```sh
 blood pkg fetch # first checkout: retrieve dependencies already fixed in package.lock

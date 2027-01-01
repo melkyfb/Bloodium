@@ -69,7 +69,7 @@ pub fn fonts_valid(fonts:Vec<FontResource>)->bool {
     let seen:Vec<str>=[]
     for font in fonts {
         if font.family.len()==0u64 || font.family.len()>128u64 || font.base.len()==0u64 || font.base.len()>2048u64 || font.href.len()==0u64 || font.href.len()>2048u64 || font.url.len()==0u64 || font.url.len()>2048u64 || seen.contains(font.family) {return false}
-        if font.mime!="font/ttf" && font.mime!="font/sfnt" && font.mime!="application/x-font-ttf" && font.mime!="font/woff" && font.mime!="application/font-woff" {return false}
+        if font.mime!="font/ttf" && font.mime!="font/sfnt" && font.mime!="application/x-font-ttf" && font.mime!="font/woff" && font.mime!="application/font-woff" && font.mime!="font/woff2" {return false}
         if font.data.len()==0u64 || font.data.len()>((MAX_FONT_BYTES+2u64)/3u64)*4u64 {return false}
         let bytes=try {std.enc.base64_decode_vec(std.bytes.of_str(font.data),.Standard)?} catch {std.Malformed{..}=>return false}
         if bytes.len()==0u64 || bytes.len()>MAX_FONT_BYTES || std.enc.base64_str(bytes,.Standard)!=font.data {return false}

@@ -149,7 +149,8 @@ test results, not compatibility percentages. Extension work remains deferred.
   GUI and new process/real X11 responsive regressions passed. Actual
   melky.tech was rendered at 480×800, 1280×720 and 1600×900; layout changes
   rather than merely scaling pixels. Typography at large sizes and flex
-  intrinsic spacing still need polish; WOFF2 remains unsupported.
+  intrinsic spacing still needed polish at this point; see the subsequent
+  flex and WOFF2 milestones below.
   Xvfb executable unavailable on this local machine; the release script
   now includes responsive tests in CI. No new release published.
 
@@ -162,3 +163,34 @@ test results, not compatibility percentages. Extension work remains deferred.
   percentage gaps, and the complete Flexbox algorithm remain future work.
   The same public melky.tech capture at 1600×900 and 480×800 now shows the
   navigation as separated single-line labels instead of cramped text.
+
+- Initial static WOFF2 profile based on [W3C WOFF2](https://www.w3.org/TR/WOFF2/):
+  pinned pure-Blood Brotli (v0.0.28, no FFI or added capabilities), canonical
+  UIntBase128, known/custom table tags, duplicate and range checks, at most
+  64 tables and 512 KiB reconstructed SFNT. Exact decompressed length is
+  computed from the directory, not trusted from the header; output tables
+  are sorted and checksummed, then passed through the existing TrueType
+  atlas parser. Unsupported transforms, variable tables, collections,
+  CFF, metadata/private blocks, malformed Brotli and MIME mismatches fail
+  closed. WOFF1/TTF remain preferred when present; same-origin network and
+  IPC resource quotas remain unchanged. The decoder is a deliberately
+  narrow laboratory subset, not audited or complete WOFF2 conformance.
+  The original synthetic TTF and independently compressed WOFF2 produced
+  identical rendered pixels and differed from the fallback. A second
+  offline optional test using the installed unmodified Liberation Serif
+  Regular (OFL 1.1, SHA-256
+  `350f4ffd773cae53560c63dca3d89a5070595614fde12f772bf43feb63d81064`)
+  also produced identical TTF/WOFF2 pixels, distinct from fallback:
+  393,692-byte TTF, 184,008-byte WOFF2. Reproduce with
+  `SESSION_RENDERER=/path/to/hemato-session-renderer python3 tests/woff2_reference_integration.py /usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf`.
+  Only this optional test uses the host reference Brotli encoder; no font
+  or native codec is included in the product by this test.
+  Live melky.tech/en returned HTTP 200 with one same-origin Manrope variable
+  WOFF2 resource (Cyrillic subset), which has transformed glyf/loca and
+  variable tables; it intentionally falls back. Desktop and narrow
+  captures show the improved flex spacing, not Manrope selection.
+  Next: bounded reverse glyf/loca transforms, hmtx transform, variable
+  glyph/metric interpolation, and CSS unicode-range/weight/source selection.
+  194 Blood tests, 8 verified locked dependencies, three session/link/viewport
+  process suites, seven X11 GUI suites, and the optional real-font test
+  passed on Pop!_OS. No new release published.
