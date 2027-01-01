@@ -315,3 +315,7 @@ Post-alpha.6 Firefox reference milestone: true glyph vertical em, flex
 cross-axis alignment, border-box height limits, positioned-parent padding box,
 numeric shorthand weight and ch/lh/static viewport units. 231 Blood tests
 passed; same-bundle Firefox reference and real renderer frames verified.
+
+Post-alpha.6: three bounded author weight variants (400/550/700), with
+nearest-weight selection and six real-font differential comparisons.
+231 Blood tests and session/viewport/link checks passed.

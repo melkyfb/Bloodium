@@ -280,3 +280,14 @@ variable_doc['html']=variable_doc['html'].replace('font-weight:700','font-weight
 regular_variable=font_frame(woff2_variable(),'font/woff2')
 assert regular_variable!=bold_variable
 print('ok - CSS bold selects the independently validated 700 variable face')
+
+# Intermediate weights must not snap all the way down to regular.
+from fixtures.font_fixture import ttf_variable_550
+variable_doc['html']=variable_doc['html'].replace('font-weight:400','font-weight:550')
+medium_reference=font_frame(ttf_variable_550(),'font/ttf')
+medium_variable=font_frame(woff2_variable(),'font/woff2')
+assert medium_variable==medium_reference
+assert medium_variable!=regular_variable and medium_variable!=bold_variable
+variable_doc['html']=variable_doc['html'].replace('font-weight:550','font-weight:580')
+assert font_frame(woff2_variable(),'font/woff2')==medium_variable
+print('ok - CSS intermediate 550/580 weights select the independently validated 550 face')

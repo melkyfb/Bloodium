@@ -24,7 +24,7 @@ if __name__=='__main__':
             continue
         font.flavor=None
         prev=None
-        for weight in (400,700):
+        for weight in (400,550,700):
             ref=instantiateVariableFont(font,{'wght':weight},inplace=False,optimize=False)
             out=io.BytesIO()
             ref.save(out)

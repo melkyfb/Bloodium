@@ -460,3 +460,21 @@ kerning and grid/replaced-image sizing. 231 Blood tests passed, source
 check and renderer build passed; session, viewport and link integration
 and four independent font differential comparisons passed. Real desktop
 and narrow viewport frames were captured.
+
+### Post-alpha.6: intermediate variable font weight
+
+The variable resource profile now builds up to three instances (400,550,700)
+and selects the closest available CSS weight, consistently for layout and
+painting after each reflow. Static fonts retain a single atlas. Collision and
+reserved-key checks remain in the renderer. Two resource downloads and the
+512 KiB aggregate source budget are unchanged; at most six author atlases
+occupy 8,257,536 bytes of 64x96 coverage data plus metadata. This is still a
+discrete weight profile, not continuous axis rendering.
+
+231 Blood tests passed, including the expanded three-instance synthetic
+font regression. The native session test independently verifies matching
+550 and 580 CSS weight frames and distinct 400/700 frames. Both real
+Instrument Sans and Hanken Grotesk faces were checked at 400,550,700:
+six exact non-fallback reference frame comparisons passed. Session,
+viewport and link checks passed. Real reference-bundle desktop and narrow
+frames captured.

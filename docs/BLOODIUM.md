@@ -101,3 +101,6 @@ A test-only Firefox reference renderer now exercises the exact acquired
 resource bundle with scripts disabled; Bloodium does not depend on it.
 Font vertical metrics, flexible height alignment, positioned padding boxes,
 and font-relative size constraints are implemented in Blood.
+
+Variable author faces now expose a bounded three-weight (400/550/700)
+profile with nearest-weight selection and unchanged resource download quotas.

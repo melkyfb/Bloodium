@@ -189,13 +189,17 @@ fn apply_font_metrics(mut cs:engine.css.ComputedStyles,fonts:Vec<gfx.raster.Font
     // The CSS cascade retains the family key. Resolve the bounded author
     // weight instance here before layout and painting use the same metrics.
     for i in 0u64..cs.entries.len() {
-        if cs.entries[i].style.font_weight>=600u16 && !cs.entries[i].style.font_mono_fallback {
+        let style=cs.entries[i].style
+        if style.font_family!=0u64 && !style.font_mono_fallback {
+            let key=style.font_family
+            let nearest=1001u16
             for f in fonts {
-                if f.family_key==cs.entries[i].style.font_family && f.weight==700u16 {
-                    cs.entries[i].style.font_family=f.key
-                    break
+                if f.family_key==style.font_family {
+                    let distance=if f.weight>=style.font_weight {f.weight-style.font_weight} else {style.font_weight-f.weight}
+                    if distance<nearest {nearest=distance;key=f.key}
                 }
             }
+            cs.entries[i].style.font_family=key
         }
     }
     // Preserve trusted fixture defaults and any actual author-provided face.
