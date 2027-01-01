@@ -738,3 +738,28 @@ The same IANA bundle now places the four header labels at the Firefox
 reference horizontal positions. 260 Blood tests, check, native renderer
 build and session/viewport/link integrations passed. All four earlier
 portfolio/LendLoop PNGs remain byte-identical.
+
+### Float formatting context containment and normal text line height
+
+Float-only groups in normal block flow now expose a bounded float overflow
+extent instead of adding their floated rows to normal block height.
+An enclosing flow-root, float, root, positioned box, inline block or other
+supported independent formatting context contains the extent. Ordinary
+block margins remain in normal flow; mixed inline/float exclusion
+and complete CSS BFC behavior are not implemented.
+
+The author atlas now retains a separate natural line-height ratio from
+font ascent, descent and nonnegative line gap, clamped to a safe range.
+CSS tracks whether line-height is normal or explicitly specified, and
+the session resolves normal using the selected source/weight face after
+font mapping. Explicit unitless, percentage and absolute line heights
+remain unchanged; the bundled fallback keeps its previous 1.25 ratio.
+A font shorthand without a slash resets line-height to normal.
+
+The 1600x900 IANA capture has the header background boundary at y=87
+(Firefox y=88) and the table top border at y=477 (Firefox y=479),
+measured directly from the captured pixels. The four nav labels line up
+horizontally. Complex-script glyphs, exact font weight, table cell
+metrics and broader standards remain open. 262 Blood tests, check,
+native renderer and session/viewport/link integrations passed; all four
+previous portfolio/LendLoop viewports remain byte-identical.

@@ -231,4 +231,17 @@ fn apply_font_metrics(mut cs:engine.css.ComputedStyles,fonts:Vec<gfx.raster.Font
             }
         }
     }
+    // Resolve normal after family/weight selection. Explicit numeric,
+    // percentage and absolute line heights retain their CSS semantics.
+    for i in 0u64..cs.entries.len() {
+        if cs.entries[i].style.line_height_normal {
+            let key=cs.entries[i].style.font_family
+            for f in fonts {
+                if f.key==key && f.normal_em>=0.5 && f.normal_em<=4.0 {
+                    cs.entries[i].style.line_height=f.normal_em
+                    break
+                }
+            }
+        }
+    }
 }

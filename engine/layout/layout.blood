@@ -35,6 +35,7 @@ pub struct LayoutBox {
     pub margin_bottom: f64
     pub margin_left: f64
     pub inline_fragment:bool
+    pub float_extent:f64
     pub text: Vec<TextRun>
     pub children: Vec<LayoutBox>
 }
@@ -101,6 +102,7 @@ fn empty_box(node: engine.dom.NodeId, style: engine.css.Style) -> LayoutBox {
         margin_bottom: 0.0
         margin_left: 0.0
         inline_fragment:false
+        float_extent:0.0
         text: []
         children: []
     }
@@ -1170,7 +1172,11 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
     let preferred_h=std.num.clamp(explicit_h??min_h,min_h,max_h)
 
     let flow_bottom = box.content_y
+    let float_bottom=box.content_y
     let tag = engine.dom.tag_name(doc, node)
+    let contains_floats=tag=="html" || style.flow_root || !(style.float_side is engine.css.FloatSide.None) ||
+        style.overflow_hidden || style.display is engine.css.Display.InlineBlock || style.display is engine.css.Display.Flex ||
+        style.display is engine.css.Display.InlineFlex || style.display is engine.css.Display.Grid || style.display is engine.css.Display.Table || out_of_flow(style)
     if tag=="svg" {
         if explicit_h.is_none() {
             let natural=if engine.css.svg_viewbox(doc,node) is .Some(v) {content_w*v.h/v.w} else {150.0}
@@ -1204,7 +1210,8 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
     } else if style.display is engine.css.Display.Table && tag=="table" && table_rows(doc,cs,node) is .Some(rows) {
         flow_bottom=layout_table_children(mut box,doc,cs,rows)
     } else if float_group(doc,cs,node) is .Some(items) {
-        flow_bottom=layout_float_group(mut box,doc,cs,items)
+        float_bottom=layout_float_group(mut box,doc,cs,items)
+        if contains_floats {flow_bottom=float_bottom}
     } else {
         let kids = engine.dom.children_of(doc, node)
         let cur_y = box.content_y
@@ -1239,6 +1246,7 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
                 }
                 let child = layout_block(doc, cs, c, box.content_x, next_y, box.content_w, 0.0, Option.None)
                 cur_y = child.y + child.h + child.margin_bottom
+                if child.float_extent>0.0 {float_bottom=std.num.max(float_bottom,child.y+child.float_extent)}
                 previous_block=true
                 previous_margin=child.margin_bottom
                 box.children.push(child)
@@ -1252,6 +1260,8 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
         flow_bottom = cur_y
     }
 
+    if contains_floats {flow_bottom=std.num.max(flow_bottom,float_bottom)}
+    else if float_bottom>box.content_y {box.float_extent=std.num.max(0.0,float_bottom-box.y)}
     let auto_h = std.num.max<f64>(0.0, flow_bottom - box.content_y)
     if explicit_h.is_none() && style.aspect_ratio>0.0 {
         let preferred=if style.box_sizing_border {(content_w+hb)/style.aspect_ratio-vb} else {content_w/style.aspect_ratio}
@@ -2446,7 +2456,7 @@ test "float-only groups align physical edges and clear to the next row" {
 }
 
 test "float-only group wraps when the remaining row width is exhausted" {
-    let doc=engine.html.parse("<style>body{margin:0}header{width:100px}div{float:left;width:45px;height:20px}</style><header><div>A</div><div>B</div><div>C</div></header>")
+    let doc=engine.html.parse("<style>body{margin:0}header{display:flow-root;width:100px}div{float:left;width:45px;height:20px}</style><header><div>A</div><div>B</div><div>C</div></header>")
     let cs=engine.css.compute_document_styles(doc,640.0,480.0)
     let res=layout_document(doc,cs,640.0,480.0)
     let h=find_box(res.root,engine.dom.find_first(doc,doc.root,"header"))??res.root
@@ -2471,4 +2481,17 @@ test "decorated single-word inline leaves consume horizontal edges without expan
     assert nav.h==20.0
     assert a.h==30.0
     assert a.y== -5.0 && a.content_y==0.0
+}
+
+test "normal float group exposes overflow to its enclosing formatting context" {
+    let doc=engine.html.parse("<style>body{margin:0}header{display:flow-root;width:300px}nav{float:right;width:150px}ul{margin:10px 0;padding:0}li{float:left;width:40px;height:20px;margin:0}</style><header><nav><ul><li>A</li><li>B</li></ul></nav></header>")
+    let cs=engine.css.compute_document_styles(doc,600.0,400.0)
+    let res=layout_document(doc,cs,600.0,400.0)
+    let list=find_box(res.root,engine.dom.find_first(doc,doc.root,"ul"))??res.root
+    let nav=find_box(res.root,engine.dom.find_first(doc,doc.root,"nav"))??res.root
+    let header=find_box(res.root,engine.dom.find_first(doc,doc.root,"header"))??res.root
+    assert list.h==0.0
+    assert nav.h==30.0
+    assert header.h==30.0
+    assert list.children[0].y==10.0
 }

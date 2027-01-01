@@ -152,3 +152,8 @@ float exclusion around prose remains outside this profile.
 Decorated single-word inline leaves retain width, paint and a real DOM
 hit target while vertical decoration does not expand the parent line.
 General fragmented inline formatting remains outside the profile.
+
+The float-only profile distinguishes normal block height from enclosing
+formatting-context overflow containment. Normal line height resolves
+from the selected author face ascent/descent/line-gap while explicitly
+specified values and bundled fallback metrics remain unchanged.

@@ -61,3 +61,16 @@ test "decorated inline link padding has its own remote hit target" {
     let result=session_click_mode(mut session,5u64,10u64,true)
     assert result is LinkIntent.Href{href:"/next"}
 }
+
+test "normal line height follows actual author face without overriding explicit values" {
+    let raw=std.enc.hex_decode_vec("000100000007004000020030636d6170000c00740000007c0000002c676c796603be067c000000a80000002268656164616b43a1000000cc0000003668686561057a01930000010400000024686d747804b0006400000128000000086c6f63610011000000000130000000066d61787000040006000001380000002000000001000300010000000c00040020000000040004000100000041ffff00000041ffffffc000010000000000010064000001f402bc0003000001010101006401900000fe700000000002bc000000000001000000010000000000005f0f3cf5000003e80000000000000000000000000000000000000000025802bc000000080002000000000000000100000320ff3800000258000000000258000100000000000000000000000000000002025800000258006400000000001100000001000000020004000100000000000200000000000000000000000000000000")?
+    let key=engine.css.font_family_key("fixture")
+    let .Some(font)=gfx.raster.font_atlas(raw,key) else {assert false;return}
+    let s=open_session_resources("<style>body{font-family:fixture;font-size:20px} div{line-height:1.25} span{line-height:normal;font-size:30px}</style><p>A</p><div>A<span>A</span></div>",200u64,200u64,false,[],[],[font])
+    let p=engine.dom.find_first(s.doc,s.doc.root,"p")
+    let d=engine.dom.find_first(s.doc,s.doc.root,"div")
+    let span=engine.dom.find_first(s.doc,s.doc.root,"span")
+    assert engine.css.line_height_px(s.styles.get(p))==20.0
+    assert engine.css.line_height_px(s.styles.get(d))==25.0
+    assert engine.css.line_height_px(s.styles.get(span))==30.0
+}

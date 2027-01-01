@@ -429,6 +429,7 @@ pub fn resolve_dim(d: Dim, base: f64) -> f64 {
 @derive(Copy)
 pub struct Style {
     pub display: Display
+    pub flow_root:bool
     pub float_side: FloatSide
     pub clear_side: ClearSide
     pub position: Position
@@ -498,6 +499,7 @@ pub struct Style {
     pub flex_grow: f64
     pub flex_basis:Dim
     pub line_height: f64
+    pub line_height_normal:bool
     pub line_height_fixed:f64
     pub list_bullet: bool
 }
@@ -505,6 +507,7 @@ pub struct Style {
 pub fn Style.initial() -> Style {
     Style {
         display: Display.Inline
+        flow_root:false
         float_side: FloatSide.None
         clear_side: ClearSide.None
         position: Position.Static
@@ -574,6 +577,7 @@ pub fn Style.initial() -> Style {
         flex_grow: 0.0
         flex_basis:Dim.Auto
         line_height: 1.25
+        line_height_normal:true
         line_height_fixed:-1.0
         list_bullet: false
     }
@@ -598,6 +602,7 @@ pub fn Style.inherited_from(parent: Style) -> Style {
     s.line_through = parent.line_through
     s.visibility = parent.visibility
     s.line_height = parent.line_height
+    s.line_height_normal=parent.line_height_normal
     s.line_height_fixed=parent.line_height_fixed
     s
 }

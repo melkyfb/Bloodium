@@ -372,3 +372,8 @@ Next development branch: bounded decorated single-word inline fragments,
 horizontal margins/padding/borders and link hit boxes without inflated
 line heights. 260 tests passed; IANA header link positions align with
 the static Firefox reference, no prior portfolio/LendLoop regression.
+
+Next development branch: float-only overflow containment at formatting
+contexts and author-font normal line height from real metrics. 262
+tests passed; IANA header and table start within 1 and 2 pixels of
+Firefox respectively; previous four portfolio/LendLoop frames unchanged.

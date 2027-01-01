@@ -229,6 +229,7 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
                     out.push(Declaration { name: "line-height", value: lh, important: important })
                 } else {
                     out.push(Declaration { name: "font-size", value: low, important: important })
+                    out.push(Declaration { name: "line-height", value: "normal", important: important })
                 }
             }
         }
@@ -669,10 +670,10 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             "letter-spacing"=>{s.letter_spacing=src.letter_spacing},
             "font-weight"=>{s.font_weight=src.font_weight},
             "font-style"=>{s.italic=src.italic},
-            "line-height"=>{s.line_height=src.line_height;s.line_height_fixed=src.line_height_fixed},
+            "line-height"=>{s.line_height=src.line_height;s.line_height_normal=src.line_height_normal;s.line_height_fixed=src.line_height_fixed},
             "font"=>{
                 s.font_family=src.font_family;s.font_mono_fallback=src.font_mono_fallback
-                s.font_size=src.font_size;s.font_weight=src.font_weight;s.italic=src.italic;s.line_height=src.line_height;s.line_height_fixed=src.line_height_fixed
+                s.font_size=src.font_size;s.font_weight=src.font_weight;s.italic=src.italic;s.line_height=src.line_height;s.line_height_normal=src.line_height_normal;s.line_height_fixed=src.line_height_fixed
             },
             "text-align"=>{s.text_align=src.text_align},
             "white-space"=>{s.white_space=src.white_space},
@@ -700,6 +701,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         },
         "display" => {
             let low = std.text.ascii_lower_str(v.clone())
+            if low=="block" || low=="flow-root" || low=="inline" || low=="inline-block" || low=="list-item" || low=="none" || low=="flex" || low=="grid" || low=="inline-grid" || low=="table" || low=="inline-flex" || low=="table-row" || low=="table-cell" || low=="table-row-group" || low=="table-header-group" || low=="table-footer-group" {s.flow_root=low=="flow-root"}
             if low == "block" || low=="flow-root" { s.display = Display.Block }
             else if low == "inline" { s.display = Display.Inline }
             else if low == "inline-block" { s.display = Display.InlineBlock }
@@ -1009,11 +1011,11 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         },
         "line-height" => {
             let low=std.text.ascii_lower_str(v)
-            if low=="normal" {s.line_height=Style.initial().line_height;s.line_height_fixed=-1.0}
+            if low=="normal" {s.line_height=Style.initial().line_height;s.line_height_normal=true;s.line_height_fixed=-1.0}
             else {
                 let f:Option<f64>=try std.num.parse_f64(low)
                 if f is .Some(n) && n>=0.0 && !std.f64.is_infinite(n) && !std.f64.is_nan(n) {
-                    s.line_height=std.num.min(n,64.0);s.line_height_fixed=-1.0
+                    s.line_height=std.num.min(n,64.0);s.line_height_normal=false;s.line_height_fixed=-1.0
                 } else {
                     let d=parse_dim(low,fs,root_fs,vw,vh)
                     let px=match d {
@@ -1024,6 +1026,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
                     if px>=0.0 && !std.f64.is_infinite(px) && !std.f64.is_nan(px) {
                         s.line_height_fixed=std.num.min(px,16384.0)
                         s.line_height=s.line_height_fixed/fs
+                        s.line_height_normal=false
                     }
                 }
             }
