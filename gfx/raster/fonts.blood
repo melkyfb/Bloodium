@@ -87,7 +87,10 @@ pub const MAX_AUTHOR_EXTRA_GLYPHS:u64=61u64
 
 fn simple_script_scalar(cp:u32)->bool {
     (cp>=0x100u32 && cp<=0x24fu32) || (cp>=0x370u32 && cp<=0x3ffu32) ||
-    (cp>=0x400u32 && cp<=0x52fu32) || (cp>=0x1f00u32 && cp<=0x1fffu32) ||
+    (cp>=0x400u32 && cp<=0x52fu32) || (cp>=0x1f00u32 && cp<=0x1fffu32) || east_asian_scalar(cp)
+}
+
+fn east_asian_scalar(cp:u32)->bool {
     // BMP Han, compatibility ideographs, precomposed kana/Hangul, and
     // selected East Asian punctuation/fullwidth forms. Do not select
     // combining dakuten/handakuten, Jamo or supplementary ideographs.
@@ -335,6 +338,38 @@ pub fn bundled_fonts()->Vec<FontAtlas> {
     fonts
 }
 
+/// Extend the portable faces only with selected, covered glyphs from a
+/// compile-time, licensed subset. No author-controlled bytes or OS files
+/// can enter this path. The existing total atlas glyph bound is unchanged.
+pub fn bundled_fonts_selected(selected:Vec<u32>)->Vec<FontAtlas> {
+    let fonts=bundled_fonts()
+    let requested:Vec<u32>=[]
+    for cp in selected {
+        if requested.len()>=MAX_SOURCE_GLYPHS {break}
+        if east_asian_scalar(cp) && !requested.contains(cp) {requested.push(cp)}
+    }
+    if requested.is_empty() {return fonts}
+    let encoded=bundled_cjk_source()
+    if encoded.len()>1048576u64 {return fonts}
+    let compressed=try {std.enc.base64_decode_vec(std.bytes.of_str(encoded),.Standard)?} catch {std.Malformed{..}=>return fonts}
+    let opt=std.compress.deflate.Options.default()
+    opt.max_out=1048576u64
+    let .Ok(raw)=try std.compress.deflate.inflate_zlib(compressed,opt) else {return fonts}
+    let .Some(supplement)=font_atlas_profile(raw,BUNDLED_REGULAR_KEY,BUNDLED_W,BUNDLED_H,requested) else {return fonts}
+    for n in 0u64..fonts.len() {
+        for j in 0u64..supplement.extra_codes.len() {
+            let cp=supplement.extra_codes[j]
+            if !requested.contains(cp) || fonts[n].extra_codes.contains(cp) {continue}
+            if fonts[n].extra_codes.len()>=MAX_AUTHOR_EXTRA_GLYPHS {break}
+            let i=BUNDLED_COUNT+j
+            fonts[n].extra_codes.push(cp)
+            fonts[n].advances.push(supplement.advances[i])
+            fonts[n].masks.push(supplement.masks[i].clone())
+        }
+    }
+    fonts
+}
+
 test "bundled sans atlas has proportional Latin-1 metrics and smooth coverage" {
     let fonts=bundled_fonts()
     assert fonts.len()==2u64
@@ -461,4 +496,28 @@ test "source glyph selection accepts BMP East Asian text but not combining marks
     let selected=source_glyphs("日本語 中文 한글 あア Ａ。゙́ا𠀀")
     for cp in [0x65e5u32,0x672cu32,0x8a9eu32,0x4e2du32,0xd55cu32,0x3042u32,0x30a2u32,0xff21u32,0x3002u32] {assert selected.contains(cp)}
     assert !selected.contains(0x3099u32) && !selected.contains(0x301u32) && !selected.contains(0x627u32) && !selected.contains(0x20000u32)
+}
+
+test "trusted portable East Asian fallback covers selected real glyphs and preserves Latin masks" {
+    let base=bundled_fonts()
+    let fonts=bundled_fonts_selected(source_glyphs("日本語 中文 あア Ａ。한"))
+    assert fonts.len()==2u64
+    for n in 0u64..fonts.len() {
+        let atlas=fonts[n]
+        for cp in [0x65e5u32,0x672cu32,0x8a9eu32,0x4e2du32,0x3042u32,0x30a2u32,0xff21u32,0x3002u32] {
+            let i=atlas_index(atlas,cp)
+            assert i<atlas.advances.len()
+            assert atlas.masks[i].ok && atlas.masks[i].coverage.contains(255u8)
+        }
+        assert atlas_index(atlas,0xd55cu32)==atlas.advances.len()
+        assert atlas_index(atlas,0x4e00u32)==atlas.advances.len()
+        assert atlas.extra_codes.len()<=MAX_AUTHOR_EXTRA_GLYPHS
+        assert atlas.masks[33u64].coverage==base[n].masks[33u64].coverage
+        assert atlas.advances[33u64]==base[n].advances[33u64]
+        let question=Image.new(64u64,48u64,0xffffffffu32)
+        let han=Image.new(64u64,48u64,0xffffffffu32)
+        let _=draw_sized_atlas(mut question,atlas,0.0,0.0,"?",0xff000000u32,32.0,false)
+        let w=draw_sized_atlas(mut han,atlas,0.0,0.0,"中",0xff000000u32,32.0,false)
+        assert w>24.0 && question.px!=han.px
+    }
 }

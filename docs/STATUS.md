@@ -414,3 +414,10 @@ Next stage: selected BMP East Asian scalars in author fonts (Han, kana,
 precomposed Hangul and punctuation/forms). 276 tests passed on #12 base;
 real licensed Chinese/Japanese sample rendered and all eight prior
 public-site frames byte-identical. Bundled CJK fallback is pending.
+
+Next stage: on-demand trusted portable East Asian subset with 5,361
+mapped scalars, embedded as a bounded compile-time asset. 277 Blood
+tests passed, native session/viewport/link integrations passed; W3C
+and IANA Chinese/Japanese text renders without site-supplied CJK fonts.
+Four portfolio and LendLoop frames remain byte-identical. No host-font
+file access or author budget changes; Hangul fallback remains pending.
