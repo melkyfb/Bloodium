@@ -238,3 +238,15 @@ parsed DOM is passed to session opening. The 64 KiB source limit,
 remain unchanged. This is an initial-tree selection, not computed
 visibility, CSS generated content, dynamically changing glyph caches
 or general text shaping.
+
+
+### Native page presentation
+
+The laboratory X11 shell maintains a bounded server-side pixmap for
+the validated raster. Uploads target that drawable, never the visible
+window; presentation uses one XCopyArea and redraw fills only uncovered
+margins. The wheel queue coalesces rapid input into an absolute offset
+and can display up to three renderer-validated intermediate steps.
+No renderer authority, protocol limits or sandbox rules changed.
+This is CPU raster presentation with a retained backing drawable, not
+Chromium-style GPU layer composition or incremental tile rasterization.

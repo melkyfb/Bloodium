@@ -85,6 +85,11 @@ fn start_session_mode(renderer:str,epoch:u32,html:str,run_js:bool,remote:bool,st
     .Some(SessionStart { session: LiveSession { child: child, id: 1u32, epoch: epoch,remote:remote,responsive:false,width:frame.width,height:frame.height }, frame: frame })
 }
 
+/// Remaining correlated replies within the existing per-document cap.
+pub fn session_messages_remaining(s:LiveSession)->u32 {
+    bloodium.ipc.SESSION_MAX_MESSAGES-s.id
+}
+
 pub fn session_event(mut s: LiveSession, kind: u8, x: u16, y: u16) -> Option<bloodium.ipc.SessionFrame> needs { std.sys.Clock } {
     if s.id >= bloodium.ipc.SESSION_MAX_MESSAGES { return .None }
     let next = s.id + 1u32
