@@ -2,7 +2,7 @@
 The embedded regular and bold raster atlases are derived from the unmodified
 Liberation Sans TrueType source files in Debian/Ubuntu package fonts-liberation
 1:2.1.5-3build1. No external font library executes in the browser. The offline
-Blood generator `app/font_atlas_tool` converts Latin-1 glyph outlines and
+Blood generator `app/font_atlas_tool` converts Latin-1 and selected Unicode punctuation/symbol glyph outlines and
 advance widths into compressed 32×48 antialiased masks. The generated asset
 is named Bloodium portable sans, not the upstream reserved font name.
 
@@ -23,6 +23,12 @@ blood build --offline --release app.font_atlas_tool.main -o /tmp/hemato-font-atl
 /tmp/hemato-font-atlas-tool /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf regular > gfx/raster/bundled_regular.blood
 /tmp/hemato-font-atlas-tool /usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf bold > gfx/raster/bundled_bold.blood
 ```
+Both fixed input hashes were reverified for the punctuation update. Each generated
+atlas adds 26 supported punctuation/symbol glyphs to the original 224 slots.
+The compressed format keeps the original base records byte-identical, followed
+by bounded, explicitly coded extra records. The reader validates their whitelist,
+length and uniqueness.
+
 The browser does not read these inputs at runtime. Author TrueType remains
 separately bounded. Explicit generic monospace fallback preserves the old
 bitmap profile; arbitrary external font-family hashes cannot override

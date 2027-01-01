@@ -390,3 +390,8 @@ smooth cubic/quadratic commands. 269 tests passed; the W3C search and
 account icons now render while all six prior site viewports are
 byte-identical. SVG transforms, full clipping and anti-aliasing remain
 open.
+
+Next development branch: embedded fallback glyphs for Unicode
+punctuation and symbols. 270 tests passed; W3C dashes render with the
+correct glyphs and original Latin-1 atlas bytes remain identical.
+CJK, bidi and general font fallback remain pending.

@@ -819,3 +819,21 @@ byte-identical. 269 Blood tests, check, native renderer build and
 session/viewport/link integrations passed. Lint still reports existing
 warnings. General SVG transforms, CSS integration, clipping paths and
 anti-aliasing remain incomplete.
+
+### Portable fallback font punctuation
+
+Regenerated both bundled Liberation Sans-derived raster assets from the
+same verified OFL inputs using the Blood generator. Each contains 26
+additional punctuation/symbol glyphs (including en/em dash, typographic
+quotes, ellipsis and euro) with actual proportional advances. The
+original 344,736 decompressed Latin-1 mask/advance bytes in each asset
+are exactly unchanged. Additional records are bounded by a 29-code
+allowlist, validated for size, uniqueness and valid pixel masks.
+No external filesystem or font service is granted to the renderer.
+
+The W3C Standards text now displays its typographic dash characters
+instead of question marks. CJK, bidi, complex-script shaping and
+per-glyph multi-face fallback remain open. 270 Blood tests, check,
+renderer build and native session/viewport/link integrations passed;
+six earlier IANA, portfolio and LendLoop screenshots are byte-identical.
+Lint retains existing warnings.

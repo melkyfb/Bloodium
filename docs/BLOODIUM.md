@@ -168,3 +168,8 @@ The inert SVG path renderer supports reflected smooth cubic/quadratic
 controls and bounded scanline nonzero winding for compound fills. The
 existing point, shape, work and static raster limits remain in force;
 no external references or active SVG constructs are enabled.
+
+The portable sans fallback atlases now include 26 supported Unicode
+punctuation/symbol glyphs each, generated from the original pinned OFL
+inputs. Their bounded extension preserves the base Latin-1 records
+and introduces no runtime font-file access.

@@ -110,6 +110,10 @@ fn author_font_atlas_selected(raw:[u8],key:u64,selected:Vec<u32>)->Option<FontAt
     font_atlas_profile(raw,key,64u64,96u64,selected)
 }
 
+fn common_punctuation_codes()->Vec<u32> {
+    [0x2010u32,0x2011u32,0x2012u32,0x2013u32,0x2014u32,0x2015u32,0x2018u32,0x2019u32,0x201au32,0x201cu32,0x201du32,0x201eu32,0x2022u32,0x2026u32,0x2030u32,0x2032u32,0x2033u32,0x2039u32,0x203au32,0x20acu32,0x2122u32,0x2190u32,0x2191u32,0x2192u32,0x2193u32,0x2212u32,0x2215u32,0x2713u32,0xfffdu32]
+}
+
 fn font_atlas_profile(raw:[u8],key:u64,mw:u64,mh:u64,selected:Vec<u32>)->Option<FontAtlas> {
     if raw.len==0u64 || raw.len>2097152u64 || key==0u64 {return .None}
     if raw.len>524288u64 && std.bytes.load_u32_be(raw,0u64)!=0x00010000u32 {return .None}
@@ -128,8 +132,8 @@ fn font_atlas_profile(raw:[u8],key:u64,mw:u64,mh:u64,selected:Vec<u32>)->Option<
     let codepoints:Vec<u32>=[]
     for cp in 32u32..256u32 {codepoints.push(cp)}
     // Selected punctuation and symbols used by ordinary European text.
-    // The base Latin-1 indices and bundled asset format remain unchanged.
-    for cp in [0x2010u32,0x2011u32,0x2012u32,0x2013u32,0x2014u32,0x2015u32,0x2018u32,0x2019u32,0x201au32,0x201cu32,0x201du32,0x201eu32,0x2022u32,0x2026u32,0x2030u32,0x2032u32,0x2033u32,0x2039u32,0x203au32,0x20acu32,0x2122u32,0x2190u32,0x2191u32,0x2192u32,0x2193u32,0x2212u32,0x2215u32,0x2713u32,0xfffdu32] {codepoints.push(cp)}
+    // The base Latin-1 indices and record layout remain unchanged.
+    for cp in common_punctuation_codes() {codepoints.push(cp)}
     let added=0u64
     for cp in selected {
         if added>=MAX_SOURCE_GLYPHS {break}
@@ -231,7 +235,11 @@ pub const BUNDLED_BOLD_KEY:u64=2u64
 const BUNDLED_W:u64=32u64
 const BUNDLED_H:u64=48u64
 const BUNDLED_COUNT:u64=224u64
-const BUNDLED_BYTES:u64=BUNDLED_COUNT*(3u64+BUNDLED_W*BUNDLED_H)
+const BUNDLED_RECORD:u64=3u64+BUNDLED_W*BUNDLED_H
+const BUNDLED_BYTES:u64=BUNDLED_COUNT*BUNDLED_RECORD
+const BUNDLED_EXTRA_RECORD:u64=4u64+BUNDLED_RECORD
+const BUNDLED_EXTRA_MAX:u64=29u64
+const BUNDLED_MAX_BYTES:u64=BUNDLED_BYTES+BUNDLED_EXTRA_MAX*BUNDLED_EXTRA_RECORD
 
 pub fn bundled_atlas_source(raw:[u8])->Option<str> {
     let .Some(atlas)=font_atlas_profile(raw,BUNDLED_REGULAR_KEY,BUNDLED_W,BUNDLED_H,[]) else {return .None}
@@ -243,17 +251,26 @@ pub fn bundled_atlas_source(raw:[u8])->Option<str> {
         if mask.ok {bytes.push_bytes(mask.coverage.view_of())}
         else {for _ in 0u64..BUNDLED_W*BUNDLED_H {bytes.push_byte(0u8)}}
     }
-    if bytes.len()!=BUNDLED_BYTES {return .None}
+    if bytes.len()!=BUNDLED_BYTES || atlas.extra_codes.len()>BUNDLED_EXTRA_MAX {return .None}
+    for j in 0u64..atlas.extra_codes.len() {
+        let i=BUNDLED_COUNT+j
+        let mask=atlas.masks[i]
+        if !mask.ok || mask.coverage.len()!=BUNDLED_W*BUNDLED_H {return .None}
+        bytes.push_u32_le(atlas.extra_codes[j])
+        bytes.push_u16_le(atlas.advances[i])
+        bytes.push_byte(1u8)
+        bytes.push_bytes(mask.coverage.view_of())
+    }
     .Some(std.enc.base64_str(std.compress.deflate.deflate_zlib_level(bytes.view_of(),6u8),.Standard))
 }
 
 fn decode_bundled_atlas(encoded:str,key:u64)->Option<FontAtlas> {
-    if encoded.len()>BUNDLED_BYTES*2u64 || (key!=BUNDLED_REGULAR_KEY && key!=BUNDLED_BOLD_KEY) {return .None}
+    if encoded.len()>BUNDLED_MAX_BYTES*2u64 || (key!=BUNDLED_REGULAR_KEY && key!=BUNDLED_BOLD_KEY) {return .None}
     let compressed=try {std.enc.base64_decode_vec(std.bytes.of_str(encoded),.Standard)?} catch {std.Malformed{..}=>return .None}
     let opt=std.compress.deflate.Options.default()
-    opt.max_out=BUNDLED_BYTES
+    opt.max_out=BUNDLED_MAX_BYTES
     let bytes=try {std.compress.deflate.inflate_zlib(compressed,opt)?} catch {_=>return .None}
-    if bytes.len()!=BUNDLED_BYTES {return .None}
+    if bytes.len()<BUNDLED_BYTES || bytes.len()>BUNDLED_MAX_BYTES || (bytes.len()-BUNDLED_BYTES)%BUNDLED_EXTRA_RECORD!=0u64 {return .None}
     let masks:Vec<Mask>=[]
     let advances:Vec<u16>=[]
     for i in 0u64..BUNDLED_COUNT {
@@ -264,7 +281,19 @@ fn decode_bundled_atlas(encoded:str,key:u64)->Option<FontAtlas> {
         advances.push(adv)
         masks.push(if flag==1u8 {Mask{ok:true,coverage:bytes[offset+3u64..offset+3u64+BUNDLED_W*BUNDLED_H].to_vec()}} else {no_mask()})
     }
-    .Some(FontAtlas{key:key,family_key:key,weight:400u16,vertical_em:2288.0/2048.0,normal_em:1.25,extra_codes:[],advances:advances,masks:masks,mask_w:BUNDLED_W,mask_h:BUNDLED_H})
+    let extra_codes:Vec<u32>=[]
+    let allowed=common_punctuation_codes()
+    for j in 0u64..(bytes.len()-BUNDLED_BYTES)/BUNDLED_EXTRA_RECORD {
+        let offset=BUNDLED_BYTES+j*BUNDLED_EXTRA_RECORD
+        let cp=std.bytes.load_u32_le(bytes,offset)
+        if !allowed.contains(cp) || extra_codes.contains(cp) {return .None}
+        let adv=bytes[offset+4u64].to_u16()|(bytes[offset+5u64].to_u16()<<8u16)
+        if adv>4096u16 || bytes[offset+6u64]!=1u8 {return .None}
+        extra_codes.push(cp)
+        advances.push(adv)
+        masks.push(Mask{ok:true,coverage:bytes[offset+7u64..offset+BUNDLED_EXTRA_RECORD].to_vec()})
+    }
+    .Some(FontAtlas{key:key,family_key:key,weight:400u16,vertical_em:2288.0/2048.0,normal_em:1.25,extra_codes:extra_codes,advances:advances,masks:masks,mask_w:BUNDLED_W,mask_h:BUNDLED_H})
 }
 
 /// Only these compile-time assets can own the internal fallback keys.
@@ -374,4 +403,24 @@ test "source glyph selection is deduplicated restricted and capped" {
     assert !codes.contains(0x4e2du32) && !codes.contains(0x627u32)
     assert source_glyphs("АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежз").len()==MAX_SOURCE_GLYPHS
     assert source_glyphs(std.text.repeat("δ",40000u64)).len()==0u64
+}
+
+test "bundled sans atlas includes real punctuation glyphs and proportional advances" {
+    let fonts=bundled_fonts()
+    assert fonts.len()==2u64
+    for atlas in fonts {
+        for cp in [0x2013u32,0x2014u32,0x2019u32,0x2026u32,0x20acu32] {
+            let idx=atlas.advances.len()
+            for i in 0u64..atlas.extra_codes.len() {if atlas.extra_codes[i]==cp {idx=224u64+i;break}}
+            assert idx<atlas.advances.len()
+            assert atlas.masks[idx].ok
+            assert atlas.masks[idx].coverage.len()==1536u64
+            assert atlas.masks[idx].coverage.contains(255u8)
+        }
+        let question=Image.new(64u64,48u64,0xffffffffu32)
+        let dash=Image.new(64u64,48u64,0xffffffffu32)
+        let _=draw_sized_atlas(mut question,atlas,0.0,0.0,"?",0xff000000u32,32.0,false)
+        let _=draw_sized_atlas(mut dash,atlas,0.0,0.0,"–",0xff000000u32,32.0,false)
+        assert question.px!=dash.px
+    }
 }
