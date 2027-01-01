@@ -13,6 +13,7 @@ pub struct TextRun {
     pub font_size: f64
     pub letter_spacing:f64
     pub font_family:u64
+    pub font_fallback:u64
     pub bold: bool
     pub italic: bool
     pub underline: bool
@@ -46,6 +47,22 @@ pub struct LayoutResult {
     pub height: f64
     pub box_count: u64
     pub text_count: u64
+}
+
+@derive(Copy)
+pub struct OverflowClip {pub x:f64,pub y:f64,pub w:f64,pub h:f64,pub radius:f64}
+
+/// The bounded overflow profile clips ordinary represented descendants at
+/// the padding edge. Circular rounding is supported for uniform borders.
+pub fn overflow_clip(b:LayoutBox)->Option<OverflowClip> {
+    if !b.style.overflow_hidden {return .None}
+    let s=b.style
+    let w=std.num.max(0.0,b.w-s.border_left_width-s.border_right_width)
+    let h=std.num.max(0.0,b.h-s.border_top_width-s.border_bottom_width)
+    let outer=std.num.clamp(engine.css.resolve_dim(s.corner_radius,std.num.min(b.w,b.h)),0.0,std.num.max(0.0,std.num.min(b.w,b.h)*0.5))
+    let uniform=s.border_top_width==s.border_right_width && s.border_top_width==s.border_bottom_width && s.border_top_width==s.border_left_width
+    let radius=if uniform {std.num.clamp(outer-s.border_top_width,0.0,std.num.min(w,h)*0.5)} else {0.0}
+    .Some(OverflowClip{x:b.x+s.border_left_width,y:b.y+s.border_top_width,w:w,h:h,radius:radius})
 }
 
 @derive(Copy)
@@ -847,6 +864,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
                         font_size: item.style.font_size
                         letter_spacing:item.style.letter_spacing
                         font_family:item.style.font_family
+                        font_fallback:engine.css.font_fallback_key(item.style)
                         bold: item.style.font_weight >= 600u16
                         italic: item.style.italic
                         underline: item.style.underline
@@ -2085,7 +2103,7 @@ test "proportional font advances control both width and wrap opportunity" {
     let widths=Vec.filled(224u64,512u16)
     widths[(87u32-32u32).to_u64()]=1024u16
     widths[(105u32-32u32).to_u64()]=256u16
-    cs.font_metrics.push(engine.css.FontMetrics{key:engine.css.font_family_key("Demo"),vertical_em:1.0,extra_codes:[],advances:widths})
+    cs.font_metrics.push(engine.css.FontMetrics{key:engine.css.font_family_key("Demo"),vertical_em:1.0,extra_codes:[],advances:widths,covered:Vec.filled(224u64,true)})
     let b=find_box(layout_document(doc,cs,200.0,100.0).root,engine.dom.find_first(doc,doc.root,"p")) ?? layout_document(doc,cs,200.0,100.0).root
     assert b.text.len()==2u64
     assert b.text[0].text=="WWW" && b.text[0].w==48.0
@@ -2334,7 +2352,7 @@ test "ch sizes use selected zero advance and lh sizes use final line height" {
     let cs=engine.css.compute_document_styles(doc,400.0,200.0)
     let widths=Vec.filled(224u64,512u16)
     widths[16u64]=768u16
-    cs.font_metrics.push(engine.css.FontMetrics{key:engine.css.font_family_key("Demo"),vertical_em:1.0,extra_codes:[],advances:widths})
+    cs.font_metrics.push(engine.css.FontMetrics{key:engine.css.font_family_key("Demo"),vertical_em:1.0,extra_codes:[],advances:widths,covered:Vec.filled(224u64,true)})
     let r=layout_document(doc,cs,400.0,200.0)
     let p=find_box(r.root,engine.dom.find_first(doc,doc.root,"p"))??r.root
     assert p.w==150.0 && p.h==90.0

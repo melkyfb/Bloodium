@@ -173,3 +173,20 @@ The portable sans fallback atlases now include 26 supported Unicode
 punctuation/symbol glyphs each, generated from the original pinned OFL
 inputs. Their bounded extension preserves the base Latin-1 records
 and introduces no runtime font-file access.
+
+Uniform circular corner geometry is shared by the bounded background,
+solid uniform border ring and direct replaced-image mask. Elliptical
+and per-corner radii, mixed-width borders and ancestor overflow
+clipping remain outside this profile.
+
+Ordinary represented overflow-clipping boxes now establish bounded
+nested padding-edge paint and descendant hit-test regions, with
+circular corner masks for uniform borders and cumulative viewport
+bounds. Independent scrolling, positioned escape and full transform/
+overflow-axis semantics are not yet implemented.
+
+Author face coverage now participates in both layout and painting.
+Missing scalars use the corresponding trusted bundled regular/bold face
+when covered and proportional fallback is requested. Explicit monospace
+and uncovered replacements retain their previous profile; no font-file
+authority or general script shaping has been added.

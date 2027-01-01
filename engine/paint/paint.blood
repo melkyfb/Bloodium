@@ -1,10 +1,9 @@
 /// Paints a layout tree onto a `gfx.raster.Image`.
 ///
-/// Supported paint operations: solid background colors, solid borders (all four sides),
-/// text runs with the embedded bitmap font, underline and line-through decorations, and
-/// canvas background propagation from `html`/`body`, bounded raster images. Not supported yet: SVG,
-/// border radii, shadows, gradients, clipping for `overflow: hidden`, transforms, opacity
-/// groups (opacity is approximated as visibility at 0).
+/// Supported paint operations include bounded static SVG, solid and gradient
+/// backgrounds, uniform rounded borders and image masks, text runs and simple
+/// quarter turns, and bounded ancestor overflow clipping. Full corner
+/// geometry, positioned escape rules, shadows and opacity groups remain open.
 namespace engine.paint
 
 pub struct ExternalImage {pub src:str,pub image:gfx.raster.Image}
@@ -103,32 +102,52 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
             return
         }
     }
+    let overflow=engine.layout.overflow_clip(b)
+    let clipped=false
     if !(s.visibility is engine.css.Visibility.Hidden) {
         let opacity_visible = s.opacity > 0.0
         if opacity_visible {
             let bg=if b.node.index==propagated_index {0u32} else {s.background_color}
             paint_background(mut img,b.x,b.y-scroll,b.w,b.h,bg,s.gradient,s.corner_radius)
-            if s.border_top_width > 0.0 {
-                gfx.raster.fill_rect(mut img, b.x, b.y - scroll, b.w, s.border_top_width, s.border_top_color)
+            let rad=std.num.clamp(engine.css.resolve_dim(s.corner_radius,std.num.min(b.w,b.h)),0.0,std.num.max(0.0,std.num.min(b.w,b.h)*0.5))
+            if rad>0.0 && s.border_top_width>0.0 &&
+                s.border_top_width==s.border_bottom_width && s.border_top_width==s.border_left_width && s.border_top_width==s.border_right_width &&
+                s.border_top_color==s.border_bottom_color && s.border_top_color==s.border_left_color && s.border_top_color==s.border_right_color {
+                paint_uniform_rounded_border(mut img,b.x,b.y-scroll,b.w,b.h,rad,s.border_top_width,s.border_top_color)
+            } else {
+                if s.border_top_width > 0.0 {
+                    gfx.raster.fill_rect(mut img, b.x, b.y - scroll, b.w, s.border_top_width, s.border_top_color)
+                }
+                if s.border_bottom_width > 0.0 {
+                    gfx.raster.fill_rect(mut img, b.x, b.y - scroll + b.h - s.border_bottom_width, b.w, s.border_bottom_width, s.border_bottom_color)
+                }
+                if s.border_left_width > 0.0 {
+                    gfx.raster.fill_rect(mut img, b.x, b.y - scroll, s.border_left_width, b.h, s.border_left_color)
+                }
+                if s.border_right_width > 0.0 {
+                    gfx.raster.fill_rect(mut img, b.x + b.w - s.border_right_width, b.y - scroll, s.border_right_width, b.h, s.border_right_color)
+                }
             }
-            if s.border_bottom_width > 0.0 {
-                gfx.raster.fill_rect(mut img, b.x, b.y - scroll + b.h - s.border_bottom_width, b.w, s.border_bottom_width, s.border_bottom_color)
-            }
-            if s.border_left_width > 0.0 {
-                gfx.raster.fill_rect(mut img, b.x, b.y - scroll, s.border_left_width, b.h, s.border_left_color)
-            }
-            if s.border_right_width > 0.0 {
-                gfx.raster.fill_rect(mut img, b.x + b.w - s.border_right_width, b.y - scroll, s.border_right_width, b.h, s.border_right_color)
+            if overflow is .Some(c) {
+                if !gfx.raster.push_paint_clip(mut img,c.x,c.y-scroll,c.w,c.h,c.radius) {return}
+                clipped=true
             }
             if engine.dom.tag_name(doc,b.node)=="svg" {
                 paint_svg(mut img,doc,cs,fonts,b.node,b.content_x,b.content_y-scroll,b.content_w,b.content_h)
+                if clipped {gfx.raster.pop_paint_clip(mut img)}
                 return
             }
             if engine.dom.tag_name(doc,b.node)=="img" {
                 if engine.dom.get_attr(doc,b.node,"src") is .Some(src) {
                     for resource in images {
                         if resource.src==src {
-                            gfx.raster.blit_scaled(mut img,resource.image,b.content_x,b.content_y-scroll,b.content_w,b.content_h)
+                            // Uniform padding/border inset preserves a circular
+                            // content radius. Other box geometries stay rectangular.
+                            let inset=b.content_x-b.x
+                            let uniform=inset>=0.0 && std.f64.abs(b.content_y-b.y-inset)<0.01 &&
+                                std.f64.abs(b.w-b.content_w-2.0*inset)<0.01 && std.f64.abs(b.h-b.content_h-2.0*inset)<0.01
+                            let content_rad=if uniform {std.num.max(0.0,rad-inset)} else {0.0}
+                            gfx.raster.blit_scaled_rounded(mut img,resource.image,b.content_x,b.content_y-scroll,b.content_w,b.content_h,content_rad)
                             break
                         }
                     }
@@ -141,7 +160,16 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
                 if run.font_family!=0u64 {
                     for font in fonts {
                         if font.key==run.font_family {
-                            let _=gfx.raster.draw_spaced_atlas(mut img,font,run.x,run.y-scroll,run.text,run.color,gh,run.bold,run.letter_spacing)
+                            if run.font_fallback!=0u64 && run.font_fallback!=font.key {
+                                for fallback in fonts {
+                                    if fallback.key==run.font_fallback {
+                                        let _=gfx.raster.draw_spaced_atlas_with_fallback(mut img,font,fallback,run.x,run.y-scroll,run.text,run.color,gh,run.bold,run.letter_spacing)
+                                        used=true
+                                        break
+                                    }
+                                }
+                            }
+                            if !used {let _=gfx.raster.draw_spaced_atlas(mut img,font,run.x,run.y-scroll,run.text,run.color,gh,run.bold,run.letter_spacing)}
                             used=true
                             break
                         }
@@ -157,9 +185,14 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
             }
         }
     }
+    if !clipped && overflow is .Some(c) {
+        if !gfx.raster.push_paint_clip(mut img,c.x,c.y-scroll,c.w,c.h,c.radius) {return}
+        clipped=true
+    }
     for c in b.children {
         paint_box(mut img, doc, cs, c, propagated_index, depth + 1u64, scroll,images,fonts)
     }
+    if clipped {gfx.raster.pop_paint_clip(mut img)}
 }
 
 test "paints background, border and text" {
@@ -259,4 +292,27 @@ test "quarter turn rotates a bounded leaf around its center without changing flo
     assert img.px[red]==255u8 && img.px[red+1u64]==0u8
     assert img.px[white]==255u8 && img.px[white+1u64]==255u8
     assert img.px[blue]==0u8 && img.px[blue+2u64]==255u8
+}
+
+test "uniform rounded border preserves transparent outer corners and the inner background" {
+    let doc=engine.html.parse("<style>body{margin:0;background:white}div{width:40px;height:40px;border:3px solid blue;border-radius:50%;background:red}</style><div></div>")
+    let cs=engine.css.compute_document_styles(doc,60.0,60.0)
+    let res=engine.layout.layout_document(doc,cs,60.0,60.0)
+    let img=paint_viewport(doc,cs,res,60u64)
+    assert img.px[0u64]==255u8 && img.px[1u64]==255u8 && img.px[2u64]==255u8
+    let top=23u64*4u64
+    assert img.px[top]==0u8 && img.px[top+2u64]==255u8
+    let center=(23u64*60u64+23u64)*4u64
+    assert img.px[center]==255u8 && img.px[center+2u64]==0u8
+}
+
+test "rounded external image clips corner pixels without changing content geometry" {
+    let doc=engine.html.parse("<style>body{margin:0;background:white}img{display:block;width:40px;height:40px;border-radius:50%;border:2px solid blue}</style><img src='avatar.png'>")
+    let cs=engine.css.compute_document_styles(doc,60.0,60.0)
+    let res=engine.layout.layout_document(doc,cs,60.0,60.0)
+    let img=paint_scrolled_resources(doc,cs,res,60u64,0u64,[ExternalImage{src:"avatar.png",image:gfx.raster.Image.new(8u64,8u64,0xff00ff00u32)}],[])
+    let corner=(3u64*60u64+3u64)*4u64
+    assert img.px[corner]==255u8 && img.px[corner+1u64]==255u8 && img.px[corner+2u64]==255u8
+    let center=(22u64*60u64+22u64)*4u64
+    assert img.px[center]==0u8 && img.px[center+1u64]==255u8 && img.px[center+2u64]==0u8
 }
