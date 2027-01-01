@@ -595,6 +595,16 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             else if low == "left" || low == "start" { s.text_align = TextAlign.Left }
             else if low == "end" { s.text_align = TextAlign.Right }
         },
+        "overflow-wrap" | "word-wrap" => {
+            let low=std.text.ascii_lower_str(value.trim())
+            if low=="break-word" || low=="anywhere" {s.overflow_wrap=true}
+            else if low=="normal" {s.overflow_wrap=false}
+        }
+        "word-break" => {
+            let low=std.text.ascii_lower_str(value.trim())
+            if low=="break-all" {s.word_break_all=true}
+            else if low=="normal" || low=="keep-all" {s.word_break_all=false}
+        }
         "white-space" => {
             let low = std.text.ascii_lower_str(v.clone())
             if low == "pre" || low == "pre-wrap" || low == "break-spaces" { s.white_space = WhiteSpace.Pre }

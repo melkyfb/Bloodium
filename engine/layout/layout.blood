@@ -508,7 +508,9 @@ fn layout_inline_tokens(mut box: LayoutBox, tokens: Vec<InlineToken>, content_x:
             line_text_style = st
             continue
         }
-        // Word token: possibly split across lines.
+        // Prefer a whitespace/atomic-element wrap opportunity. Normal
+        // Latin words must not be split just to fill the remaining space;
+        // explicit CSS break controls permit emergency scalar splits.
         let cw = style_char_w(st)
         let remaining = tok.text.clone()
         while remaining.len() > 0 {
@@ -521,7 +523,10 @@ fn layout_inline_tokens(mut box: LayoutBox, tokens: Vec<InlineToken>, content_x:
             } else {
                 total
             };
-            if wrap_allowed && fit_chars == 0u64 && cur_x > 0.0 {
+            let legal_boundary=has_pending_space || (items.len()>0u64 && items[items.len()-1u64].kind==1u8)
+            let can_split=wrap_allowed && (st.word_break_all || (st.overflow_wrap && avail_w>0.0 && total.to_f64()*cw>avail_w))
+            if wrap_allowed && cur_x>0.0 && fit_chars<total &&
+                (if st.word_break_all {fit_chars==0u64} else {legal_boundary || (can_split && fit_chars==0u64)}) {
                 let h = if line_max_h > 0.0 { line_max_h } else { line_height(line_text_style) }
                 lines.push(Line { items: items.clone(), width: cur_x, height: h })
                 items.clear()
@@ -531,7 +536,7 @@ fn layout_inline_tokens(mut box: LayoutBox, tokens: Vec<InlineToken>, content_x:
                 line_max_h = 0.0
                 continue
             }
-            let take: u64 = if wrap_allowed && fit_chars < total {
+            let take: u64 = if can_split && fit_chars < total {
                 if fit_chars == 0u64 { 1u64 } else { fit_chars }
             } else { total }
             // Split off `take` scalar characters.
@@ -1092,4 +1097,44 @@ test "absolute child uses parent offsets and does not push normal content" {
     let p=engine.css.query_selector(doc,doc.root,"div.portrait")
     let a=find_box(res.root,p)??res.root
     assert b.content_h==200.0 && a.x==210.0 && a.y==80.0
+}
+
+test "normal text moves a whole word to the next line instead of splitting it" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{width:80px;margin:0}</style><p>alpha bravo charlie</p>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let result=layout_document(doc,cs,400.0,300.0)
+    let p=engine.dom.find_first(doc,doc.root,"p")
+    let b=find_box(result.root,p) ?? result.root
+    assert b.text.len()==3u64
+    assert b.text[0].text=="alpha" && b.text[1].text=="bravo" && b.text[2].text=="charlie"
+    assert b.text[1].y>b.text[0].y && b.text[2].y>b.text[1].y
+}
+
+test "normal long word is unbroken even when wider than the line" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{width:40px;margin:0}</style><p>abcdefgh</p>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let result=layout_document(doc,cs,400.0,300.0)
+    let b=find_box(result.root,engine.dom.find_first(doc,doc.root,"p")) ?? result.root
+    assert b.text.len()==1u64 && b.text[0].text=="abcdefgh" && b.text[0].w==64.0
+}
+
+test "overflow-wrap break-word is inherited and only splits oversized words" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{width:80px;margin:0;overflow-wrap:break-word}</style><p>alpha <span>bravo</span> abcdefghijkl</p>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let result=layout_document(doc,cs,400.0,300.0)
+    let b=find_box(result.root,engine.dom.find_first(doc,doc.root,"p")) ?? result.root
+    assert b.text.len()==4u64
+    assert b.text[0].text=="alpha" && b.text[1].text=="bravo"
+    assert b.text[2].text=="abcdefghij" && b.text[3].text=="kl"
+    assert b.text[1].y>b.text[0].y && b.text[2].y>b.text[1].y
+}
+
+test "word-break break-all permits splitting while nowrap suppresses it" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{width:80px;margin:0;word-break:break-all}#nowrap{white-space:nowrap}</style><p>alpha bravo</p><p id=nowrap>alpha bravo</p>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let result=layout_document(doc,cs,400.0,300.0)
+    let b=find_box(result.root,engine.dom.find_first(doc,doc.root,"p")) ?? result.root
+    let n=find_box(result.root,engine.css.query_selector(doc,doc.root,"#nowrap")) ?? result.root
+    assert b.text.len()==3u64 && b.text[1].text=="brav" && b.text[2].text=="o"
+    assert n.text.len()==2u64 && n.text[1].text=="bravo" && n.text[1].y==n.text[0].y
 }
