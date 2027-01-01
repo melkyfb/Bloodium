@@ -594,3 +594,31 @@ All four previous portfolio/LendLoop captures at desktop/mobile
 are byte-identical after the table change. 244 Blood tests, check,
 native renderer build and session/viewport/link integrations passed;
 repository-wide lint still reports existing warnings.
+
+### Post-alpha.6: IANA CSS arithmetic, reverse flex and color
+
+CSS arithmetic now supports bounded whitespace-separated scalar multiplication
+and division with precedence over addition/subtraction, rejecting dimension
+multiplication, unitless final results and division by zero. The older
+viewport-based mixed percentage calculation profile remains unchanged.
+
+Row-reverse flex positions the source-first item at main-axis start on the
+right, preserving source/paint order, physical margins and wrapping.
+A bounded min-content approximation for items with definite pixel width
+and a distinct flex basis now accounts for fixed-width descendants and
+unbreakable text, capped by the preferred width; full flex intrinsic
+sizing and column-reverse remain incomplete.
+
+In-gamut OKLCH color conversion follows the [CSS Color 4 specification](https://www.w3.org/TR/css-color-4/)
+with rounded 8-bit sRGB output and slash alpha; out-of-gamut colors use
+channel clipping rather than perceptual gamut mapping. Space-separated RGB
+with optional slash alpha is supported as well.
+
+The IANA reference now aligns the sidebar at x=250 and main article at
+x=500, with the table at x=500 and width 850 pixels at 1600x900; the
+heading, body colors and header background are much closer. The header
+float/spacing profile, missing image alternative, typography, complex
+Unicode glyphs and vertical spacing still differ. All four prior
+portfolio/LendLoop PNGs are byte-identical. 249 Blood tests, check,
+native renderer build and session/viewport/link integrations passed.
+Repository lint still reports pre-existing warnings.

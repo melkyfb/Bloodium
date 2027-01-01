@@ -124,3 +124,8 @@ pseudo-element boxes and transform composition remain future work.
 Native rectangular HTML tables use bounded shared column sizing and
 row/group layout; spans, captions and full table sizing/border rules
 are outside this first profile.
+
+CSS math supports bounded scalar products/division before sums. Flex
+row-reverse preserves source order and improves the automatic minimum
+for definite preferred widths. OKLCH uses clipped 8-bit sRGB conversion
+and modern RGB accepts slash alpha. Full standards coverage remains open.

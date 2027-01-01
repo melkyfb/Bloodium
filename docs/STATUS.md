@@ -342,3 +342,8 @@ Post-alpha.6: independent HTTPS IANA page validates a bounded rectangular
 native table profile with shared columns and row groups. 244 tests and
 session/viewport/link checks passed. Previous four reference captures
 are unchanged; IANA still exposes modern CSS and Unicode gaps.
+
+Post-alpha.6: typed CSS calc scalar products, row-reverse Flexbox,
+bounded preferred-width automatic flex minimum, OKLCH and modern RGB.
+249 tests and local native integrations passed; IANA content/sidebar
+now align horizontally with the Firefox reference.

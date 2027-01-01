@@ -918,7 +918,8 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         "flex-direction" => {
             let low = std.text.ascii_lower_str(v.clone())
             if low == "column" || low == "column-reverse" { s.flex_direction = FlexDirection.Column }
-            else if low == "row" || low == "row-reverse" { s.flex_direction = FlexDirection.Row }
+            else if low == "row" { s.flex_direction = FlexDirection.Row }
+            else if low == "row-reverse" { s.flex_direction = FlexDirection.RowReverse }
         },
         "justify-content" => {
             let low = std.text.ascii_lower_str(v.clone())

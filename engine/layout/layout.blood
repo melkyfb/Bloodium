@@ -162,7 +162,7 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
             let w=if engine.dom.kind(doc,c) is engine.dom.NodeKind.Text {
                 collapsed_width(cs,child,engine.dom.text_data(doc,c))
             } else {box_outer_intrinsic(doc,cs,c,child)}
-            if style.flex_direction is engine.css.FlexDirection.Row {
+            if !(style.flex_direction is engine.css.FlexDirection.Column) {
                 if n>0u64 {width+=style.column_gap}
                 width+=w
             } else {width=std.num.max(width,w)}
@@ -1429,6 +1429,41 @@ fn layout_flex_item(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:en
     box
 }
 
+// Bounded min-content approximation for a flex item with a separate
+// definite preferred width. Fixed-width descendants contribute their
+// outer widths; ordinary text contributes its longest unbreakable word.
+fn flex_min_content(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:engine.dom.NodeId,style:engine.css.Style,depth:u64)->f64 {
+    if depth>=32u64 {return 0.0}
+    if engine.dom.kind(doc,node) is engine.dom.NodeKind.Text {
+        let value=engine.dom.text_data(doc,node)
+        if style.white_space is engine.css.WhiteSpace.NoWrap || style.white_space is engine.css.WhiteSpace.Pre {return collapsed_width(cs,style,value)}
+        let w:f64=0.0
+        let current:f64=0.0
+        let i=0u64
+        while i<value.len() {
+            let d=std.text.decode_char(value,i)
+            let cp:u32=d.c
+            if cp==32u32 || cp==9u32 || cp==10u32 || cp==13u32 || cp==12u32 {w=std.num.max(w,current);current=0.0}
+            else {current+=engine.css.glyph_width(cs,style,cp)}
+            i+=d.len
+        }
+        return std.num.max(w,current)
+    }
+    let width=0.0
+    for c in engine.dom.children_of(doc,node) {
+        if engine.dom.kind(doc,c) is engine.dom.NodeKind.Text {width=std.num.max(width,flex_min_content(doc,cs,c,style,depth+1u64));continue}
+        if !(engine.dom.kind(doc,c) is engine.dom.NodeKind.Element) {continue}
+        let st=cs.get(c)
+        if st.display is engine.css.Display.None || out_of_flow(st) {continue}
+        let e=edges_of(st,0.0)
+        let pb=e.pl+e.pr+e.bl+e.br
+        let natural=if st.width is engine.css.Dim.Px{v} {if st.box_sizing_border {std.num.max(0.0,v-pb)} else {v}}
+            else {flex_min_content(doc,cs,c,st,depth+1u64)}
+        width=std.num.max(width,natural+pb+e.ml+e.mr)
+    }
+    width
+}
+
 fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.css.ComputedStyles,preferred_h:f64) -> f64 {
     let items=ordered_layout_nodes(doc,cs,box.node,true)
     if items.len() == 0 { return box.content_y }
@@ -1481,6 +1516,10 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
         if !(cst.min_width is engine.css.Dim.Auto) {
             let v=engine.css.resolve_dim(cst.min_width,box.content_w)
             minimum=std.num.max(pb,if cst.box_sizing_border {v} else {v+pb})+margins
+        } else if !cst.overflow_hidden && !(cst.flex_basis is engine.css.Dim.Auto) && cst.width is engine.css.Dim.Px{v} {
+            let preferred=if cst.box_sizing_border {std.num.max(0.0,v-pb)} else {std.num.max(0.0,v)}
+            let natural=flex_min_content(doc,cs,c,cst,0u64)
+            minimum=std.num.max(minimum,std.num.min(preferred,natural)+pb+margins)
         } else if !cst.overflow_hidden && cst.white_space is engine.css.WhiteSpace.NoWrap {
             // A nonwrapping item cannot narrow below its text width; a
             // definite preferred width caps the automatic minimum.
@@ -1565,7 +1604,8 @@ fn layout_flex_row(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.Compu
         else if box.style.justify_content is engine.css.Justify.End { offset = free_after }
         else if box.style.justify_content is engine.css.Justify.SpaceBetween && n > 1 { extra_gap = free_after / (n - 1).to_f64() }
     }
-    let x = box.content_x + offset
+    let reverse=box.style.flex_direction is engine.css.FlexDirection.RowReverse
+    let x = if reverse {box.content_x+box.content_w-offset} else {box.content_x+offset}
     let row_h: f64 = 0.0
     // Lay out items with provisional y; vertically center/align after measuring row height.
     let placed: Vec<LayoutBox> = []
@@ -1578,12 +1618,17 @@ fn layout_flex_row(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.Compu
         let cw = std.num.max<f64>(0.0, target[i] - pb - ce.ml - ce.mr)
         let auto_left=if ce.ml_auto {auto_share} else {0.0}
         let auto_right=if ce.mr_auto {auto_share} else {0.0}
-        let cb = layout_flex_item(doc,cs,c,box.style,x+auto_left,y,box.content_w,Option.Some(cw))
+        let cb = layout_flex_item(doc,cs,c,box.style,if reverse {0.0} else {x+auto_left},y,box.content_w,Option.Some(cw))
         cb.margin_left+=auto_left
         cb.margin_right+=auto_right
         let outer = cb.h + ce.mt + ce.mb
         if outer > max_h { max_h = outer }
-        x = x + std.num.max(target[i]+auto_left+auto_right,cb.w+cb.margin_left+cb.margin_right) + gap + extra_gap
+        let step=std.num.max(target[i]+auto_left+auto_right,cb.w+cb.margin_left+cb.margin_right)+gap+extra_gap
+        if reverse {
+            let dx=x-cb.margin_right-cb.w-cb.x
+            translate_box(mut cb,dx,0.0)
+            x-=step
+        } else {x+=step}
         placed.push(cb)
     }
     let line_h=std.num.max(max_h,preferred_h)
@@ -2213,4 +2258,28 @@ test "table profile excludes spans and ignores hidden rows" {
     let unsupported=engine.html.parse("<table><tr><td colspan='2'>A</td></tr><tr><td>B</td><td>C</td></tr></table>")
     let ucs=engine.css.compute_document_styles(unsupported,500.0,400.0)
     assert table_rows(unsupported,ucs,engine.dom.find_first(unsupported,unsupported.root,"table")).is_none()
+}
+
+test "row reverse places source-first flex item at main-axis start" {
+    let doc=engine.html.parse("<style>body{margin:0}section{display:flex;flex-direction:row-reverse;width:300px;gap:10px}div{width:40px;height:20px;margin-left:3px;margin-right:7px}</style><section><div>A</div><div>B</div></section>")
+    let cs=engine.css.compute_document_styles(doc,640.0,480.0)
+    let result=layout_document(doc,cs,640.0,480.0)
+    let row=find_box(result.root,engine.dom.find_first(doc,doc.root,"section"))??result.root
+    assert row.children.len()==2u64
+    assert row.children[0].x==253.0
+    assert row.children[1].x==193.0
+    assert row.children[0].w==40.0
+    assert row.children[1].w==40.0
+}
+
+test "flex basis zero retains bounded intrinsic minimum capped by preferred width" {
+    let doc=engine.html.parse("<style>body{margin:0}section{display:flex;flex-direction:row-reverse;width:600px}main{flex-grow:1;flex-basis:0;min-width:0}nav{width:180px;flex-basis:0}aside{width:160px;margin-right:20px}</style><section><main>Content</main><nav><aside>Menu</aside></nav></section>")
+    let cs=engine.css.compute_document_styles(doc,800.0,600.0)
+    let res=layout_document(doc,cs,800.0,600.0)
+    let main=find_box(res.root,engine.dom.find_first(doc,doc.root,"main"))??res.root
+    let nav=find_box(res.root,engine.dom.find_first(doc,doc.root,"nav"))??res.root
+    assert nav.w==180.0
+    assert nav.x==0.0
+    assert main.x==180.0
+    assert main.w==420.0
 }

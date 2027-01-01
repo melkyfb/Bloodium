@@ -71,11 +71,13 @@ pub fn parse_color(raw: str) -> Option<u32> {
         }
         return .None
     }
+    if s.starts_with("oklch(") && s.ends_with(")") {return parse_oklch(s[6u64..s.len()-1u64])}
     if s.starts_with("rgb(") || s.starts_with("rgba(") {
         let open = find_char(s, '(')
         let close = find_char(s, ')')
         if open >= s.len() || close >= s.len() || close <= open + 1 { return .None }
         let inner: str = s[open + 1..close].clone()
+        if !inner.contains(",") && close==s.len()-1u64 {return parse_modern_rgb(inner)}
         let parts = inner.split(",")
         if parts.len() < 3 { return .None }
         let pr = parse_channel(parts[0])
@@ -98,6 +100,76 @@ pub fn parse_color(raw: str) -> Option<u32> {
         return .Some(rgba(r, g, b, a))
     }
     named_color(std.text.ascii_lower_str(s))
+}
+
+// Numeric CSS components are bounded and finite before any transfer
+// function or conversion to integer channels.
+fn color_component(raw:str,percent_scale:f64)->Option<f64> {
+    let text=raw.trim()
+    if text.len()==0u64 || text.len()>48u64 {return .None}
+    let is_percent=text.ends_with("%")
+    let value=if is_percent {text[0u64..text.len()-1u64].clone()} else {text.clone()}
+    let n=try {std.num.parse_f64(value)?} catch {std.Malformed{..}=>return .None}
+    if std.f64.is_nan(n) || std.f64.is_infinite(n) || n>1000000.0 || n< -1000000.0 {return .None}
+    .Some(if is_percent {n*percent_scale/100.0} else {n})
+}
+
+fn rounded_channel(v:f64)->u8 {clamp_channel(v+0.5)}
+
+fn modern_color_parts(raw:str)->Option<(Vec<str>,u8)> {
+    if raw.len()>256u64 {return .None}
+    let segments=raw.split("/")
+    if segments.len()==0u64 || segments.len()>2u64 {return .None}
+    let parts=split_tokens(segments[0])
+    if parts.len()!=3u64 {return .None}
+    let alpha=255u8
+    if segments.len()==2u64 {
+        let .Some(a)=color_component(segments[1],1.0) else {return .None}
+        alpha=rounded_channel(std.num.clamp(a,0.0,1.0)*255.0)
+    }
+    .Some((parts,alpha))
+}
+
+fn parse_modern_rgb(raw:str)->Option<u32> {
+    let .Some((parts,a))=modern_color_parts(raw) else {return .None}
+    let .Some(r)=color_component(parts[0],255.0) else {return .None}
+    let .Some(g)=color_component(parts[1],255.0) else {return .None}
+    let .Some(b)=color_component(parts[2],255.0) else {return .None}
+    .Some(rgba(rounded_channel(r),rounded_channel(g),rounded_channel(b),a))
+}
+
+fn linear_to_srgb_channel(v:f64)->u8 {
+    let n=std.num.clamp(v,0.0,1.0)
+    let encoded=if n<=0.0031308 {12.92*n} else {1.055*std.f64.pow(n,1.0/2.4)-0.055}
+    rounded_channel(encoded*255.0)
+}
+
+// CSS Color 4 (https://www.w3.org/TR/css-color-4/): polar OKLCH to
+// Oklab, then inverse LMS transform to linear sRGB and transfer function.
+// The current 8-bit raster clips out-of-gamut channels; it does not yet
+// implement the CSS perceptual gamut-mapping algorithm.
+fn parse_oklch(raw:str)->Option<u32> {
+    let .Some((parts,alpha))=modern_color_parts(raw) else {return .None}
+    let .Some(light)=color_component(parts[0],1.0) else {return .None}
+    let .Some(chroma)=color_component(parts[1],0.4) else {return .None}
+    let hue=if parts[2].ends_with("deg") {parts[2][0u64..parts[2].len()-3u64].clone()} else {parts[2].clone()}
+    if hue.ends_with("%") {return .None}
+    let .Some(angle)=color_component(hue,1.0) else {return .None}
+    let L=std.num.clamp(light,0.0,1.0)
+    let C=std.num.clamp(chroma,0.0,4.0)
+    let rad=angle*0.017453292519943295
+    let a=C*std.f64.cos(rad)
+    let b=C*std.f64.sin(rad)
+    let lp=L+0.3963377774*a+0.2158037573*b
+    let mp=L-0.1055613458*a-0.0638541728*b
+    let sp=L-0.0894841775*a-1.291485548*b
+    let l=lp*lp*lp
+    let m=mp*mp*mp
+    let q=sp*sp*sp
+    let r=4.0767416621*l-3.3077115913*m+0.2309699292*q
+    let g= -1.2684380046*l+2.6097574011*m-0.3413193965*q
+    let blue= -0.0041960863*l-0.7034186147*m+1.707614701*q
+    .Some(rgba(linear_to_srgb_channel(r),linear_to_srgb_channel(g),linear_to_srgb_channel(blue),alpha))
 }
 
 fn hex_nibble(b: u8) -> Option<u8> {
@@ -191,7 +263,7 @@ pub enum WhiteSpace { Normal, Pre, NoWrap }
 pub enum Visibility { Visible, Hidden }
 
 @derive(Copy, Eq, Show)
-pub enum FlexDirection { Row, Column }
+pub enum FlexDirection { Row, RowReverse, Column }
 
 @derive(Copy, Eq, Show)
 pub enum Justify { Start, Center, End, SpaceBetween }
@@ -247,19 +319,41 @@ fn parse_dim_depth(raw:str,font_size:f64,root_font_size:f64,vw:f64,vh:f64,depth:
     let terms=split_tokens(s)
     if terms.len()>1u64 {
         if terms.len()>9u64 || terms.len()%2u64==0u64 {return .None}
+        // Products are evaluated before sums. Only scalar*length,
+        // length*scalar and length/scalar are allowed in dimensional terms.
+        // Existing mixed percentage expressions keep the viewport basis.
         let total=0.0
         let positive=true
-        for i in 0u64..terms.len() {
-            if i%2u64==1u64 {
+        let i=0u64
+        while i<terms.len() {
+            let .Some(first)=math_operand(terms[i],font_size,root_font_size,vw,vh,depth+1u64) else {return .None}
+            let (number,scalar)=first
+            i+=1u64
+            while i+1u64<terms.len() && (terms[i]=="*" || terms[i]=="/") {
+                let op=terms[i]
+                let .Some(rhs)=math_operand(terms[i+1u64],font_size,root_font_size,vw,vh,depth+1u64) else {return .None}
+                let (factor,is_scalar)=rhs
+                if op=="*" {
+                    if !scalar && !is_scalar {return .None}
+                    number*=factor
+                    scalar=scalar && is_scalar
+                } else {
+                    if !is_scalar || factor==0.0 {return .None}
+                    number/=factor
+                }
+                if std.f64.is_nan(number) || std.f64.is_infinite(number) || number>1000000000.0 || number< -1000000000.0 {return .None}
+                i+=2u64
+            }
+            if scalar {return .None}
+            total+=if positive {number} else {-number}
+            if i<terms.len() {
                 if terms[i]=="+" {positive=true}
                 else if terms[i]=="-" {positive=false}
                 else {return .None}
-            } else {
-                let q=parse_dim_depth(terms[i],font_size,root_font_size,vw,vh,depth+1u64)
-                let n=match q {.Some(Dim.Px{v})=>v,.Some(Dim.Percent{v})=>v*vw/100.0,_=>return .None}
-                total+=if positive {n} else {-n}
+                i+=1u64
             }
         }
+        if std.f64.is_nan(total) || std.f64.is_infinite(total) || total>1000000000.0 || total< -1000000000.0 {return .None}
         return .Some(Dim.Px{v:total})
     }
     if s == "auto" { return .Some(Dim.Auto) }
@@ -292,6 +386,24 @@ fn parse_dim_depth(raw:str,font_size:f64,root_font_size:f64,vw:f64,vh:f64,depth:
     if unit == "vmax" { return .Some(Dim.Px { v: num * std.num.max<f64>(vw, vh) / 100.0 }) }
     if unit == "%" { return .Some(Dim.Percent { v: num }) }
     .None
+}
+
+fn math_operand(raw:str,fs:f64,root:f64,vw:f64,vh:f64,depth:u64)->Option<(f64,bool)> {
+    if raw.len()==0u64 || raw.len()>128u64 {return .None}
+    let is_number=true
+    for i in 0u64..raw.len() {
+        let b=raw.byte(i)
+        if !(b>='0' && b<='9') && b!='.' && !(i==0u64 && (b=='+' || b=='-')) {is_number=false;break}
+    }
+    if is_number {
+        let n=try {std.num.parse_f64(raw)?} catch {std.Malformed{..}=>return .None}
+        if std.f64.is_nan(n) || std.f64.is_infinite(n) || n>1000000000.0 || n< -1000000000.0 {return .None}
+        return .Some((n,true))
+    }
+    let d=parse_dim_depth(raw,fs,root,vw,vh,depth)
+    let n=match d {.Some(Dim.Px{v})=>v,.Some(Dim.Percent{v})=>v*vw/100.0,_=>return .None}
+    if std.f64.is_nan(n) || std.f64.is_infinite(n) || n>1000000000.0 || n< -1000000000.0 {return .None}
+    .Some((n,false))
 }
 
 /// Resolves `Dim` against a containing block dimension. `base` is ignored for Auto (0).
@@ -511,4 +623,28 @@ test "bounded CSS math resolves viewport units and clamp" {
     assert parse_dim("calc(95vw + 325px)",16.0,16.0,800.0,600.0)==.Some(Dim.Px{v:1085.0})
     assert parse_dim("min(875px,95vw + 335px)",16.0,16.0,800.0,600.0)==.Some(Dim.Px{v:875.0})
     assert parse_dim("clamp(17px,1.42vw,24px)",16.0,16.0,800.0,600.0)==.Some(Dim.Px{v:17.0})
+}
+
+test "CSS calc resolves scalar multiplication and division before addition" {
+    assert parse_dim("calc(1200px - 50px * 2)",16.0,16.0,1600.0,900.0)==.Some(Dim.Px{v:1100.0})
+    assert parse_dim("calc(16px * 1.8)",16.0,16.0,1600.0,900.0)==.Some(Dim.Px{v:28.8})
+    assert parse_dim("calc(2 * 40px / 4 + 5px)",16.0,16.0,1600.0,900.0)==.Some(Dim.Px{v:25.0})
+    assert parse_dim("calc(2px * 3px)",16.0,16.0,1600.0,900.0).is_none()
+    assert parse_dim("calc(20px / 0)",16.0,16.0,1600.0,900.0).is_none()
+    assert parse_dim("calc(2 * 3)",16.0,16.0,1600.0,900.0).is_none()
+    assert parse_dim("calc(2 + 3px)",16.0,16.0,1600.0,900.0).is_none()
+}
+
+test "OKLCH converts in-gamut CSS colors to rounded sRGB and accepts alpha" {
+    assert parse_color("oklch(0.95 0.005 220)")==.Some(rgba(235,239,241,255))
+    assert parse_color("oklch(0.45 0.01 107)")==.Some(rgba(86,86,79,255))
+    assert parse_color("oklch(50% 0 0 / 50%)")==.Some(rgba(99,99,99,128))
+    assert parse_color("oklch(garbage 0 0)").is_none()
+    assert parse_color("oklch(0.5 0 0 / x)").is_none()
+}
+
+test "modern space separated RGB accepts optional slash alpha" {
+    assert parse_color("rgb(46 83 105)")==.Some(rgba(46,83,105,255))
+    assert parse_color("rgb(100% 0% 50% / 0.5)")==.Some(rgba(255,0,128,128))
+    assert parse_color("rgb(46 83 105 0.5)").is_none()
 }
