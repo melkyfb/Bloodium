@@ -320,4 +320,9 @@ test "variable WOFF2 synthetic one-axis instance matches independently generated
     assert a.masks[33u64].ok && a.masks[33u64].coverage==b.masks[33u64].coverage
     assert sfnt_checksum(instance)==0xb1b0afbau32
     assert decode_woff2_static(raw).is_none()
+    let variants=decode_font_variants(raw,"font/woff2",10u64)
+    assert variants.len()==3u64
+    assert variants[0u64].weight==400u16 && variants[1u64].weight==550u16 && variants[2u64].weight==700u16
+    assert variants[0u64].key!=variants[1u64].key && variants[1u64].key!=variants[2u64].key
+    assert variants[1u64].family_key==10u64 && variants[2u64].family_key==10u64
 }

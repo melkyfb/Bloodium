@@ -253,3 +253,11 @@ shaping/kerning, font hinting, bidi, or complete Unicode support. An original
 minimal fixture verifies pixel differences, and a disposable local real
 TrueType file changes painted pixels versus fallback. No font bytes or keys
 from the local font installation are included in the repository.
+
+Post-alpha.6 resource-budget revision: direct single-face TrueType may
+use up to 2 MiB per resource and the two-font aggregate is capped at
+2.5 MiB. WOFF/WOFF2 remain 512 KiB per input/reconstruction; bytes above
+that threshold require a matching raw TrueType MIME and SFNT signature.
+BLS2, worker and broker use the same bounded bundle policy. Resource
+deadlines, CPU/address-space caps and same-origin redirect rules remain
+unchanged.

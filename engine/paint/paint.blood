@@ -75,6 +75,34 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
     let s = b.style
     let scroll=if s.position is engine.css.Position.Fixed {0.0} else {document_scroll}
     if s.display is engine.css.Display.None { return }
+    if !(s.visibility is engine.css.Visibility.Hidden) && s.opacity>0.0 {
+        if engine.layout.quarter_turn_bounds(b) is .Some((ox,oy,w,h)) {
+            let cx=b.x+b.w/2.0
+            let cy=b.y+b.h/2.0-scroll
+            let radius=w.to_f64()+h.to_f64()+b.w+b.h
+            if cx+radius<0.0 || cy+radius<0.0 || cx-radius>=img.w.to_f64() || cy-radius>=img.h.to_f64() {return}
+            let local=b.clone()
+            engine.layout.translate_box(mut local,-ox,-oy)
+            local.style.quarter_turn=0u8
+            let layer=gfx.raster.Image.new(w,h,0u32)
+            paint_box(mut layer,doc,cs,local,propagated_index,depth+1u64,0.0,images,fonts)
+            for yy in 0u64..h {
+                for xx in 0u64..w {
+                    let off=(yy*w+xx)*4u64
+                    if layer.px[off+3u64]==0u8 {continue}
+                    let dx=ox+xx.to_f64()+0.5-cx
+                    let dy=oy-scroll+yy.to_f64()+0.5-cy
+                    let (rx,ry)=match s.quarter_turn {1u8=>(-dy,dx),2u8=>(-dx,-dy),_=>(dy,-dx)}
+                    let x=cx+rx
+                    let y=cy+ry
+                    if x>=0.0 && y>=0.0 && x<img.w.to_f64() && y<img.h.to_f64() {
+                        gfx.raster.blend_pixel(mut img,x.to_i64(),y.to_i64(),layer.px[off],layer.px[off+1u64],layer.px[off+2u64],layer.px[off+3u64])
+                    }
+                }
+            }
+            return
+        }
+    }
     if !(s.visibility is engine.css.Visibility.Hidden) {
         let opacity_visible = s.opacity > 0.0
         if opacity_visible {
@@ -113,13 +141,13 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
                 if run.font_family!=0u64 {
                     for font in fonts {
                         if font.key==run.font_family {
-                            let _=gfx.raster.draw_sized_atlas(mut img,font,run.x,run.y-scroll,run.text,run.color,gh,run.bold)
+                            let _=gfx.raster.draw_spaced_atlas(mut img,font,run.x,run.y-scroll,run.text,run.color,gh,run.bold,run.letter_spacing)
                             used=true
                             break
                         }
                     }
                 }
-                if !used {let _=gfx.raster.draw_sized_text(mut img,run.x,run.y-scroll,run.text.clone(),run.color,gh,run.bold)}
+                if !used {let _=gfx.raster.draw_spaced_text(mut img,run.x,run.y-scroll,run.text.clone(),run.color,gh,run.bold,run.letter_spacing)}
                 if run.underline {
                     gfx.raster.fill_rect(mut img, run.x, run.y - scroll + gh - stroke, run.w, stroke, run.color)
                 }
@@ -198,4 +226,37 @@ test "CSS linear gradient and rounded background paint distinct colors and clipp
     let b=(25u64*120u64+90u64)*4u64
     assert img.px[a]>img.px[a+2u64] && img.px[b+2u64]>img.px[b]
     assert img.px[0u64]==255u8 && img.px[1u64]==255u8 && img.px[2u64]==255u8
+}
+
+test "letter spacing moves glyph positions without stretching their ink" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:20px;letter-spacing:10px;background:white;color:black}</style>AA")
+    let cs=engine.css.compute_document_styles(doc,80.0,40.0)
+    let res=engine.layout.layout_document(doc,cs,80.0,40.0)
+    let img=paint_viewport(doc,cs,res,40u64)
+    let first=0u64
+    let gap=0u64
+    let second=0u64
+    for y in 0u64..40u64 {
+        for x in 0u64..30u64 {
+            if img.px[(y*80u64+x)*4u64]<200u8 {
+                if x<10u64 {first+=1u64}
+                else if x<20u64 {gap+=1u64}
+                else {second+=1u64}
+            }
+        }
+    }
+    assert first>0u64 && gap==0u64 && first==second
+}
+
+test "quarter turn rotates a bounded leaf around its center without changing flow" {
+    let doc=engine.html.parse("<style>body{margin:20px;background:white}.rot{width:40px;height:20px;background:red;transform:rotate(90deg)}.next{width:10px;height:10px;background:blue}</style><div class=rot></div><div class=next></div>")
+    let cs=engine.css.compute_document_styles(doc,100.0,100.0)
+    let res=engine.layout.layout_document(doc,cs,100.0,100.0)
+    let img=paint_viewport(doc,cs,res,100u64)
+    let red=(12u64*100u64+40u64)*4u64
+    let white=(22u64*100u64+22u64)*4u64
+    let blue=(44u64*100u64+24u64)*4u64
+    assert img.px[red]==255u8 && img.px[red+1u64]==0u8
+    assert img.px[white]==255u8 && img.px[white+1u64]==255u8
+    assert img.px[blue]==0u8 && img.px[blue+2u64]==255u8
 }

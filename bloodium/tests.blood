@@ -49,3 +49,9 @@ test "session viewport reflow preserves script state without replay and clamps s
     assert !session_resize(mut s,0u64,100u64)
     assert session_raster(s).w==700u64
 }
+
+test "rotated leaf links hit only their transformed visual rectangle" {
+    let s=open_session("<style>body{margin:20px}a{display:block;width:40px;height:20px;background:red;transform:rotate(90deg)}</style><a href='about:demo'></a>",100u64,100u64,false)
+    assert session_click(mut s,40u64,12u64) is LinkIntent.Demo
+    assert session_click(mut s,22u64,22u64) is LinkIntent.Noop
+}

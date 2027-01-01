@@ -200,19 +200,48 @@ fn sized_cell(mut img:Image,mask:[u8],x:f64,y:f64,size:f64,color:u32) {
     sized_mask(mut img,mask,8u64,16u64,x,y,h*0.5,h,color)
 }
 
+// Small original fallback masks for the four basic arrows. They are
+// used only when a selected font lacks the corresponding scalar.
+fn arrow_scalar(cp:u32)->bool {cp>=0x2190u32 && cp<=0x2193u32}
+fn fallback_base(cp:u32,h:f64)->f64 {h*if arrow_scalar(cp) {0.75} else {0.5}}
+fn fallback_mask(cp:u32,bold:bool)->Vec<u8> {
+    if !arrow_scalar(cp) {
+        let glyph=if cp>=32u32 && cp<=126u32 {(cp-32u32).to_u64()} else {31u64}
+        return bitmap_mask(glyph,bold)
+    }
+    let pixels=Vec.filled(128u64,0u8)
+    for y in 0u64..16u64 {
+        for x in 0u64..8u64 {
+            let sx=if cp==0x2190u32 {7u64-x} else {x}
+            let horizontal=(y==7u64 || y==8u64) && sx>=1u64
+            let diagonal=sx>=4u64 && (y==sx || y==15u64-sx)
+            let vy=if cp==0x2193u32 {15u64-y} else {y}
+            let vertical=(x==3u64 || x==4u64) && vy>=1u64 && vy<=14u64
+            let tip=(vy>=2u64 && vy<=5u64) && (x==5u64-vy || x==2u64+vy)
+            let ink=if cp==0x2190u32 || cp==0x2192u32 {horizontal || diagonal} else {vertical || tip}
+            if ink {pixels[y*8u64+x]=255u8}
+        }
+    }
+    pixels
+}
+
 pub fn draw_sized_text(mut img:Image,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool) -> f64 {
+    draw_spaced_text(mut img,x,y,value,color,size,bold,0.0)
+}
+
+pub fn draw_spaced_text(mut img:Image,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool,spacing:f64) -> f64 {
     let h=std.num.clamp(size,4.0,256.0)
     let pen=x
     let i=0u64
     while i<value.len() {
         let d=std.text.decode_char(value,i)
         let cp:u32=d.c
+        let advance=fallback_base(cp,h)
         if pen>=img.w.to_f64() {break}
-        if pen+h*0.5>0.0 && y+h>0.0 && y<img.h.to_f64() {
-            let glyph=if cp>=32u32 && cp<=126u32 {(cp-32u32).to_u64()} else {31u64}
-            sized_cell(mut img,bitmap_mask(glyph,bold).view_of(),pen,y,h,color)
+        if pen+advance>0.0 && y+h>0.0 && y<img.h.to_f64() {
+            sized_mask(mut img,fallback_mask(cp,bold).view_of(),8u64,16u64,pen,y,advance,h,color)
         }
-        pen+=h*0.5
+        pen+=std.num.max(advance*0.25,advance+spacing)
         i+=d.len
     }
     pen-x
@@ -398,4 +427,16 @@ test "bounded 64 by 96 author masks paint large glyphs" {
     sized_mask(mut img,mask.view_of(),64u64,96u64,2.0,2.0,64.0,96.0,0xff000000u32)
     assert img.px[(50u64*70u64+32u64)*4u64]==0u8
     assert img.px[0u64]==255u8
+}
+
+test "fallback arrow has directional ink and a consistent typographic advance" {
+    let right=Image.new(24u64,24u64,0xffffffffu32)
+    let left=Image.new(24u64,24u64,0xffffffffu32)
+    let unknown=Image.new(24u64,24u64,0xffffffffu32)
+    let rw=draw_spaced_text(mut right,0.0,0.0,"→",0xff000000u32,16.0,false,0.0)
+    let lw=draw_spaced_text(mut left,0.0,0.0,"←",0xff000000u32,16.0,false,0.0)
+    let _=draw_spaced_text(mut unknown,0.0,0.0,"?",0xff000000u32,16.0,false,0.0)
+    assert rw==12.0 && lw==12.0
+    assert right.px!=left.px && right.px!=unknown.px
+    assert right.px[(7u64*24u64+8u64)*4u64]<200u8
 }

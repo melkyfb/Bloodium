@@ -80,7 +80,18 @@ fn hit(b: engine.layout.LayoutBox, x: f64, document_y: f64, document_scroll:f64,
         if !n.is_none() { return n }
     }
     if b.style.visibility is engine.css.Visibility.Hidden || b.style.opacity <= 0.0 { return engine.dom.NodeId.none() }
-    if x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h { return b.node }
+    let hx=x
+    let hy=y
+    if engine.layout.quarter_turn_bounds(b).is_some() {
+        let cx=b.x+b.w/2.0
+        let cy=b.y+b.h/2.0
+        let dx=x-cx
+        let dy=y-cy
+        let (rx,ry)=match b.style.quarter_turn {1u8=>(dy,-dx),2u8=>(-dx,-dy),_=>(-dy,dx)}
+        hx=cx+rx
+        hy=cy+ry
+    }
+    if hx >= b.x && hy >= b.y && hx < b.x + b.w && hy < b.y + b.h { return b.node }
     engine.dom.NodeId.none()
 }
 
@@ -180,8 +191,8 @@ fn apply_font_metrics(mut cs:engine.css.ComputedStyles,fonts:Vec<gfx.raster.Font
     let regular=false
     let bold=false
     for f in fonts {
-        if f.advances.len()==224u64 {
-            cs.font_metrics.push(engine.css.FontMetrics{key:f.key,advances:f.advances.clone()})
+        if f.extra_codes.len()<=gfx.raster.MAX_AUTHOR_EXTRA_GLYPHS && f.advances.len()==224u64+f.extra_codes.len() {
+            cs.font_metrics.push(engine.css.FontMetrics{key:f.key,vertical_em:f.vertical_em,extra_codes:f.extra_codes.clone(),advances:f.advances.clone()})
             if f.key==gfx.raster.BUNDLED_REGULAR_KEY {regular=true}
             if f.key==gfx.raster.BUNDLED_BOLD_KEY {bold=true}
         }
@@ -189,13 +200,17 @@ fn apply_font_metrics(mut cs:engine.css.ComputedStyles,fonts:Vec<gfx.raster.Font
     // The CSS cascade retains the family key. Resolve the bounded author
     // weight instance here before layout and painting use the same metrics.
     for i in 0u64..cs.entries.len() {
-        if cs.entries[i].style.font_weight>=600u16 && !cs.entries[i].style.font_mono_fallback {
+        let style=cs.entries[i].style
+        if style.font_family!=0u64 && !style.font_mono_fallback {
+            let key=style.font_family
+            let nearest=1001u16
             for f in fonts {
-                if f.family_key==cs.entries[i].style.font_family && f.weight==700u16 {
-                    cs.entries[i].style.font_family=f.key
-                    break
+                if f.family_key==style.font_family {
+                    let distance=if f.weight>=style.font_weight {f.weight-style.font_weight} else {style.font_weight-f.weight}
+                    if distance<nearest {nearest=distance;key=f.key}
                 }
             }
+            cs.entries[i].style.font_family=key
         }
     }
     // Preserve trusted fixture defaults and any actual author-provided face.

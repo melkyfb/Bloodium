@@ -302,3 +302,57 @@ Post-alpha.5 development: visual author-font priority within the existing
 two-font budget, 64x96 external glyph coverage, atomic inline margin boxes
 and exact-fit rounding tolerance. 218 Blood tests and local session, resize,
 link and public web checks passed. See [rendering fidelity](RENDERING_FIDELITY.md).
+
+Post-alpha.6: bounded CSS letter-spacing flows from computed style into
+intrinsic/line layout and glyph placement without scaling ink. 222 Blood
+tests and local session, viewport, link and font reference checks passed.
+
+Post-alpha.6: short plain text can use bounded balanced wrapping with a
+dynamic-programming line plan. 225 Blood tests and local session, viewport,
+link and variable-font differential checks passed.
+
+Post-alpha.6 Firefox reference milestone: true glyph vertical em, flex
+cross-axis alignment, border-box height limits, positioned-parent padding box,
+numeric shorthand weight and ch/lh/static viewport units. 231 Blood tests
+passed; same-bundle Firefox reference and real renderer frames verified.
+
+Post-alpha.6: three bounded author weight variants (400/550/700), with
+nearest-weight selection and six real-font differential comparisons.
+231 Blood tests and session/viewport/link checks passed.
+
+Post-alpha.6: flex auto margins and basis, mixed auto/fr grid tracks,
+anonymous text and bounded row spans. 234 Blood tests and local native
+session/viewport/link/font reference checks passed; credentials render
+with their labels and placeholders.
+
+Post-alpha.6: geometry and line-height resolve after the final font size,
+including inherited absolute line heights. 235 Blood tests pass, and
+same-bundle Firefox/Bloodium desktop/mobile first-fold geometry is close.
+
+Post-alpha.6: second public-page Firefox comparison (LendLoop case study),
+block auto margin centering, adjacent sibling margin collapse, and 29
+bounded author punctuation/symbol candidates. 237 Blood tests passed.
+
+Post-alpha.6: bounded pseudo-element strings, directional arrow fallback,
+column flex cross-axis alignment and leaf-only quarter-turn painting
+with matching inverse hit testing. 242 Blood tests passed; LendLoop's
+mobile flow diagram now closely matches the static Firefox reference.
+
+Post-alpha.6: independent HTTPS IANA page validates a bounded rectangular
+native table profile with shared columns and row groups. 244 tests and
+session/viewport/link checks passed. Previous four reference captures
+are unchanged; IANA still exposes modern CSS and Unicode gaps.
+
+Post-alpha.6: typed CSS calc scalar products, row-reverse Flexbox,
+bounded preferred-width automatic flex minimum, OKLCH and modern RGB.
+249 tests and local native integrations passed; IANA content/sidebar
+now align horizontally with the Firefox reference.
+
+Post-alpha.6: unsized missing image alt text and equal-coverage upright
+author font priority. 251 tests passed; fresh IANA HTTPS acquisition and
+all four previous screenshots verified. Resource limits are unchanged.
+
+Post-alpha.6: bounded larger raw TrueType acquisition, two-font aggregate
+2.5 MiB, unchanged WOFF/WOFF2 caps and up to 32 source-selected simple-script
+glyphs. 253 tests passed; IANA Noto and IBM Plex Mono fetched/rendered,
+Russian and Greek label glyphs now visible; complex scripts remain pending.

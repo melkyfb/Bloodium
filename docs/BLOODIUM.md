@@ -87,3 +87,55 @@ wrapping the same MSI. The [update architecture](UPDATES.md) keeps release
 discovery separate from privileged installation and prohibits unsigned
 automatic execution. The engine remains independent of GitHub, package
 managers and native installer tooling.
+
+The post-alpha.6 typography milestone adds bounded inherited CSS
+letter-spacing resolved with the final font size, sharing the measured
+advance with raster placement. Full shaping and line balancing remain
+future work.
+
+Balanced text wrapping preserves greedy line count and containing-block
+alignment while optimizing legal whitespace breaks within fixed word and
+line budgets; other inline formatting contexts retain ordinary wrapping.
+
+A test-only Firefox reference renderer now exercises the exact acquired
+resource bundle with scripts disabled; Bloodium does not depend on it.
+Font vertical metrics, flexible height alignment, positioned padding boxes,
+and font-relative size constraints are implemented in Blood.
+
+Variable author faces now expose a bounded three-weight (400/550/700)
+profile with nearest-weight selection and unchanged resource download quotas.
+
+The layout engine now supports positive main-axis flex auto margins and
+bounded flex basis, plus short mixed intrinsic/fractional grids with
+anonymous text and auto-placed row spans.
+
+Font-dependent CSS lengths are resolved after the cascade determines
+font size; computed absolute line height remains fixed when inherited.
+
+Block auto margins and adjacent sibling margin collapse improve internal
+article layout; a bounded author glyph extension renders up to 29 common
+Unicode punctuation/symbol characters beyond Latin-1 when present.
+
+Generated literal before/after content is isolated from the DOM and
+cascade-limited. Arrow fallback masks, column flex alignment and bounded
+leaf quarter-turn transforms improve responsive content; general
+pseudo-element boxes and transform composition remain future work.
+
+Native rectangular HTML tables use bounded shared column sizing and
+row/group layout; spans, captions and full table sizing/border rules
+are outside this first profile.
+
+CSS math supports bounded scalar products/division before sums. Flex
+row-reverse preserves source order and improves the automatic minimum
+for definite preferred widths. OKLCH uses clipped 8-bit sRGB conversion
+and modern RGB accepts slash alpha. Full standards coverage remains open.
+
+The bounded font-source selector prefers upright faces on equal
+coverage, and an unsized unavailable image can render its HTML alt
+text. Full font-style matching, complex-script shaping and external SVG
+remain outside this profile.
+
+The raw TrueType input cap is 2 MiB, with 2.5 MiB aggregate and two
+resources; compressed WOFF profiles retain 512 KiB reconstructed caps.
+Up to 32 source-selected simple-script scalars supplement the existing
+fixed glyph set. No change to process authority or sandbox limits.

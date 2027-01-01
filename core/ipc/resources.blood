@@ -9,8 +9,10 @@ pub const MAX_IMAGES:u64=4u64
 pub const MAX_IMAGE_BYTES:u64=131072u64
 pub const MAX_IMAGES_TOTAL:u64=262144u64
 pub const MAX_FONTS:u64=2u64
-pub const MAX_FONT_BYTES:u64=524288u64
-pub const MAX_FONTS_TOTAL:u64=524288u64
+// Only uncompressed, single-face TrueType receives the larger byte budget.
+pub const MAX_COMPRESSED_FONT_BYTES:u64=524288u64
+pub const MAX_FONT_BYTES:u64=2097152u64
+pub const MAX_FONTS_TOTAL:u64=2621440u64
 pub const MAX_PUBLIC_BUNDLE:u64=(MAX_REQUEST+MAX_STYLES_TOTAL+(MAX_STYLESHEETS+MAX_IMAGES)*4096u64)*6u64+MAX_IMAGES_TOTAL*2u64+MAX_FONTS_TOTAL*2u64+MAX_FONTS*4096u64*6u64+4096u64
 
 @derive(std.Json)
@@ -63,16 +65,30 @@ pub fn images_valid(images:Vec<ImageResource>)->bool {
     true
 }
 
+pub fn font_mime_cap(mime:str)->u64 {
+    if mime=="font/ttf" || mime=="font/sfnt" || mime=="application/x-font-ttf" {return MAX_FONT_BYTES}
+    if mime=="font/woff" || mime=="application/font-woff" || mime=="font/woff2" {return MAX_COMPRESSED_FONT_BYTES}
+    0u64
+}
+
+pub fn font_bytes_valid(bytes:[u8],mime:str)->bool {
+    if bytes.len==0u64 || bytes.len>font_mime_cap(mime) {return false}
+    // Prevent a compressed, collection or CFF resource from borrowing
+    // the expanded raw-SFNT budget through forged content type metadata.
+    if bytes.len>MAX_COMPRESSED_FONT_BYTES && std.bytes.load_u32_be(bytes,0u64)!=0x00010000u32 {return false}
+    true
+}
+
 pub fn fonts_valid(fonts:Vec<FontResource>)->bool {
     if fonts.len()>MAX_FONTS {return false}
     let total=0u64
     let seen:Vec<str>=[]
     for font in fonts {
         if font.family.len()==0u64 || font.family.len()>128u64 || font.base.len()==0u64 || font.base.len()>2048u64 || font.href.len()==0u64 || font.href.len()>2048u64 || font.url.len()==0u64 || font.url.len()>2048u64 || seen.contains(font.family) {return false}
-        if font.mime!="font/ttf" && font.mime!="font/sfnt" && font.mime!="application/x-font-ttf" && font.mime!="font/woff" && font.mime!="application/font-woff" && font.mime!="font/woff2" {return false}
-        if font.data.len()==0u64 || font.data.len()>((MAX_FONT_BYTES+2u64)/3u64)*4u64 {return false}
+        let limit=font_mime_cap(font.mime)
+        if limit==0u64 || font.data.len()==0u64 || font.data.len()>((limit+2u64)/3u64)*4u64 {return false}
         let bytes=try {std.enc.base64_decode_vec(std.bytes.of_str(font.data),.Standard)?} catch {std.Malformed{..}=>return false}
-        if bytes.len()==0u64 || bytes.len()>MAX_FONT_BYTES || std.enc.base64_str(bytes,.Standard)!=font.data {return false}
+        if !font_bytes_valid(bytes,font.mime) || std.enc.base64_str(bytes,.Standard)!=font.data {return false}
         total+=bytes.len()
         if total>MAX_FONTS_TOTAL {return false}
         seen.push(font.family.clone())
@@ -82,4 +98,29 @@ pub fn fonts_valid(fonts:Vec<FontResource>)->bool {
 
 pub fn public_document_valid(doc:PublicDocument)->bool {
     doc.html.len()<=MAX_REQUEST && styles_valid(doc.styles) && images_valid(doc.images) && fonts_valid(doc.fonts)
+}
+
+test "larger raw TrueType font remains bounded by MIME and aggregate caps" {
+    let raw=Vec.filled(600000u64,0u8)
+    raw[1u64]=1u8
+    let large=FontResource{family:"test",base:"https://example.com/",href:"/f.ttf",url:"https://example.com/f.ttf",mime:"font/ttf",data:std.enc.base64_str(raw,.Standard)}
+    assert fonts_valid([large.clone()])
+    let compressed=large.clone()
+    compressed.mime="font/woff2"
+    assert !fonts_valid([compressed])
+    let forged=large.clone()
+    forged.data=std.enc.base64_str(Vec.filled(600000u64,0u8),.Standard)
+    assert !fonts_valid([forged])
+    let bigger=Vec.filled(1500000u64,0u8)
+    bigger[1u64]=1u8
+    let a=large.clone()
+    a.data=std.enc.base64_str(bigger,.Standard)
+    let b=a.clone()
+    b.family="second"
+    assert !fonts_valid([a,b])
+    let oversized=Vec.filled(2097153u64,0u8)
+    oversized[1u64]=1u8
+    let c=large.clone()
+    c.data=std.enc.base64_str(oversized,.Standard)
+    assert !fonts_valid([c])
 }

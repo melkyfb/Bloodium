@@ -374,3 +374,301 @@ CSS fidelity target.
 218 Blood tests passed, with no failures or refusals. Session, viewport,
 link and public web integration passed. The native Windows GUI and latest
 branch's full GUI CI suite remain unverified.
+
+### Post-alpha.6: CSS letter spacing
+
+The renderer now resolves inherited `letter-spacing` as a computed CSS
+length after the final font size, including px/em/rem and viewport units,
+`normal`, `inherit`, `initial` and `unset`. The same scalar advance
+is used for wrapping, intrinsic sizing, line placement and raster painting.
+Positive spacing moves the next glyph without stretching its mask;
+negative spacing tightens the run. For defensive bounds the accepted length
+is clamped to [-64,128] CSS px and a nonzero original advance cannot fall
+below one quarter of its width. This remains a simple per-scalar profile
+(including the final scalar), not full CSS Text shaping, grapheme clusters,
+ kerning, ligatures or balanced text wrapping.
+
+222 permanent Blood tests passed, including final-font-size resolution,
+inheritance, exact layout placement, an independent bitmap pixel position
+test and extreme negative spacing limits. Session, viewport and link
+integration and all four real-font reference comparisons passed. Actual
+desktop and narrow frames using the previously verified HTTPS resource
+bundle were captured after applying the site's negative heading spacing.
+
+### Post-alpha.6: bounded balanced text wrapping
+
+The text layout supports a laboratory subset of `text-wrap: balance` and
+`text-wrap-style: balance` for short normal-whitespace text. It retains
+the number of lines from greedy wrapping, then searches legal whitespace
+breaks with a dynamic program minimizing squared line-width deviations
+and a small penalty for a short isolated final word. The wrapping plan
+does not change the containing box, alignment, glyph advances or text
+content. Work is bounded to 128 tokens, 4,096 text bytes and six lines.
+Atomic inline boxes, hard line breaks, nowrap/pre, adjacent styled
+mid-word segments, oversized words, break-all and longer paragraphs
+retain ordinary wrapping; pretty/stable are not implemented.
+
+225 Blood tests passed, including exact line count, alignment, guarded
+fallbacks and a case where minimizing the widest line alone leaves an
+orphaned final word. Session, viewport and link integrations and all four
+real-font differential comparisons passed. Actual cached-HTTPS bundle
+frames of melky.tech/en at 1600x900 and 480x800 now end the heading with
+"and rework?" instead of an isolated last word. This is not full CSS Text
+conformance or shaping.
+
+### Post-alpha.6: Firefox differential geometry pass
+
+A test-only Firefox headless reference loads the same previously acquired
+HTML, CSS, images and two fonts from a loopback-only server, with all
+scripts and unrelated resources forbidden by CSP. Reproduce using
+`python3 tests/reference_bundle_capture.py /path/to/broker.json /path/to/output`.
+Browsers are never embedded in the product. A live Brave headless reference
+attempt timed out; no Chrome/Chromium comparison is claimed.
+
+- Author masks use the font's actual hhea ascender-minus-descender span in
+  em units instead of compressing that entire span into one CSS em.
+  The bundled source hashes match the pinned Liberation Sans regular/bold
+  inputs, both ascender 1854, descender -434, units per em 2048. Horizontal
+  advances remain unchanged, HTML layout and paint share the new span, and
+  legacy SVG mask rendering retains its original profile. Full mixed-face
+  baseline alignment, hinting and shaping remain pending.
+- Single nonwrapping flex rows now center/end-align against definite or
+  minimum content height rather than only their tallest item. Border-box
+  min/max height subtract padding/border, minimum wins, and percentages
+  with unresolved containing height are deferred.
+- Direct-parent absolute layout uses the padding box, including margin
+  offsets for insets. General containing-block ancestry remains pending.
+- Numeric font shorthand weight, max-width/max-height none, static
+  svh/lvh/dvh and svw/lvw/dvw, and plain ch/lh size constraints are supported.
+  The latter resolve after the selected font's zero advance and final line
+  height are known; ch ignores letter spacing. Static viewport units share
+  the current viewport, not a mobile browser's changing chrome.
+
+Measured at 1600x900, identical cached resource bundle (simple dark/blue
+pixel regions; not a general similarity or compliance benchmark):
+
+| Region | Firefox | Before | After |
+|---|---:|---:|---:|
+| Logo top pixel y | 31 | 7 | 31 |
+| Portrait top y | 83 | 160 | 75 |
+| CTA blue height | 66 | 78 | 66 |
+| Full-width credentials band top y | 784 | absent | 792 |
+
+The actual body paragraph now wraps like the Firefox reference. Remaining
+differences include CTA vertical position, exact font weight selection,
+kerning and grid/replaced-image sizing. 231 Blood tests passed, source
+check and renderer build passed; session, viewport and link integration
+and four independent font differential comparisons passed. Real desktop
+and narrow viewport frames were captured.
+
+### Post-alpha.6: intermediate variable font weight
+
+The variable resource profile now builds up to three instances (400,550,700)
+and selects the closest available CSS weight, consistently for layout and
+painting after each reflow. Static fonts retain a single atlas. Collision and
+reserved-key checks remain in the renderer. Two resource downloads and the
+512 KiB aggregate source budget are unchanged; at most six author atlases
+occupy 8,257,536 bytes of 64x96 coverage data plus metadata. This is still a
+discrete weight profile, not continuous axis rendering.
+
+231 Blood tests passed, including the expanded three-instance synthetic
+font regression. The native session test independently verifies matching
+550 and 580 CSS weight frames and distinct 400/700 frames. Both real
+Instrument Sans and Hanken Grotesk faces were checked at 400,550,700:
+six exact non-fallback reference frame comparisons passed. Session,
+viewport and link checks passed. Real reference-bundle desktop and narrow
+frames captured.
+
+### Post-alpha.6: flex auto margins and mixed grid tracks
+
+- Positive main-axis free space in row flex layout is consumed equally by
+  auto margin sides before justify-content. Numeric flex shorthand resolves
+  a zero-percent basis; explicit flex-basis, numeric 2/3-value shorthand,
+  auto and none are supported within the bounded row profile. The main
+  navigation now positions its links after the logo's auto right margin.
+- A short-grid path supports auto intrinsic columns alongside fractional
+  tracks, anonymous text grid items, auto-placed column spans and row spans
+  up to eight. Placement uses at most 128 items, 256 rows and eight columns;
+  non-spanning row heights are measured first, followed by spanning-item
+  deficits. Larger/unsupported cases retain the prior row-major fallback.
+  General CSS track sizing, dense placement, named lines and percentage
+  track constraints are not claimed.
+- Missing-image placeholder boxes with explicit aspect ratio keep that
+  ratio instead of incorrectly taking a larger HTML height attribute.
+
+234 Blood tests passed, including auto-margin allocation, equal flex:1
+card widths and mixed-grid/anonymous-text/row-span placement. Native
+session, viewport and link checks passed, as did all six independent
+variable-font comparisons. The same static melky.tech bundle now renders
+its complete credential labels beside correctly sized circular placeholders;
+third-party badge image fetching remains prohibited by the same-origin
+laboratory resource policy. The desktop menu positions are visibly much
+closer to the Firefox reference. No full standards or production browsing
+claim.
+
+### Post-alpha.6: final font-size-dependent cascade
+
+Geometry declarations whose lengths can use em are now applied in their
+sorted cascade order after the final font size. This includes margins,
+padding, dimensions, border widths, flexible basis, insets and gaps.
+Relative and unitless line heights are resolved after font size; absolute
+lengths and percentages retain a computed pixel value when inherited.
+CSS-wide font shorthand retains the order of its line-height reset.
+This fixes a general dependency-order bug rather than adapting to a
+particular website.
+
+The same static melky.tech resource bundle now places the hero label,
+button and full-width credentials band at the Firefox reference heights
+at 1600x900. At 480x800 the navigation, label, four-line heading, button
+and portrait placement are closely aligned; glyph weights, line breaks,
+antialiasing and some spacing still differ. 235 Blood tests passed,
+session/viewport/link integrations and all six independent font frame
+comparisons passed. Actual renderer frames captured at both viewport sizes.
+
+### Post-alpha.6: second real-page differential validation
+
+Fresh HTTPS 200 was obtained from melky.tech/en/projects/lendloop/ using
+the current network worker. The same bounded resource bundle was rendered
+in Bloodium and the offline Firefox reference at 1600x900 and 480x800.
+The initial discrepancy was a left-aligned article because auto margins
+did not distribute residual width after max-width constrained an auto-width
+box. Block auto margins now account for fixed margins and center such boxes.
+Adjacent in-flow block sibling margins collapse using the largest positive
+plus most negative margin; collapsible whitespace alone between block
+siblings no longer produces a line. Parent-child and through-empty-block
+margin collapse are still outside this profile.
+
+The article's major headings, centered column, text paragraphs and flow
+panel align closely with the reference after the fix. The previously
+validated portfolio first fold did not regress. A bounded set of 29
+additional punctuation/symbol codepoints can now use an author's actual
+glyph outline and advance when present; Latin-1 indices and bundled
+asset format are unchanged. At most six author atlases each contain
+253 masks, or 9,326,592 bytes of coverage in the worst case plus metadata.
+Unsupported glyphs still fall back to the bitmap profile; generated CSS
+pseudo-element arrows and full Unicode font fallback are still missing.
+
+237 Blood tests passed; native session tests independently verify an extra
+Unicode glyph with identical reference outline/advance and all six real
+variable-font differential checks pass. Viewport and link checks passed.
+Actual captures exist for both public pages and both viewport sizes.
+
+### Post-alpha.6: generated content and mobile diagram fidelity
+
+Bounded literal `::before` and `::after` content participates in the
+cascade and intrinsic/inline layout without introducing DOM nodes. The
+profile accepts one quoted string of at most 128 bytes or none/normal;
+pseudo-specific geometry, counters, escape sequences and generated flex
+or grid items remain outside this profile. Four directional arrow masks
+provide a measured fallback when author glyphs are absent. Column flex
+cross-axis alignment now honors center, end and stretch for auto widths.
+A bounded leaf-only quarter-turn paint and inverse hit-test profile
+supports multiples of 90 degrees; arbitrary angles, transform lists and
+transform origins are not yet supported.
+
+Both LendLoop viewport captures now show their flow arrows. At 480x800,
+the LendLoop article's title, paragraph, panel and centered vertical flow
+closely match the exact-bundle Firefox reference. The arrow shapes and
+font rasterization differ. The portfolio first fold remains close in
+both tested viewports. 242 Blood tests passed, and local session,
+viewport and link integrations passed. These are static rendering
+comparisons, not general web compatibility or security certification.
+
+### Post-alpha.6: independent real-domain table validation
+
+The IANA reserved domains page returned HTTPS 200 with 8,583 HTML bytes,
+one 123,634-byte stylesheet and one acquired font. Its same-bundle Firefox
+reference exposed a major generic defect: inline cells flowed horizontally
+across unrelated rows. Native rectangular HTML tables now use a bounded
+shared intrinsic column plan (up to 16 columns, 128 rows and 512 cells),
+with row/group boxes, equal cell row heights and aligned edges. Spans,
+captions, irregular grids, CSS border collapse/spacing and full table
+intrinsic sizing are not yet supported; unsupported structures retain
+the previous flow behavior.
+
+IANA now shows four aligned columns and eleven distinct data rows.
+Page-wide layout remains substantially different from Firefox: typed
+CSS calc multiplication, reverse flex direction, floats, OKLCH colors,
+font acquisition/fallback and complex-script shaping are gaps.
+All four previous portfolio/LendLoop captures at desktop/mobile
+are byte-identical after the table change. 244 Blood tests, check,
+native renderer build and session/viewport/link integrations passed;
+repository-wide lint still reports existing warnings.
+
+### Post-alpha.6: IANA CSS arithmetic, reverse flex and color
+
+CSS arithmetic now supports bounded whitespace-separated scalar multiplication
+and division with precedence over addition/subtraction, rejecting dimension
+multiplication, unitless final results and division by zero. The older
+viewport-based mixed percentage calculation profile remains unchanged.
+
+Row-reverse flex positions the source-first item at main-axis start on the
+right, preserving source/paint order, physical margins and wrapping.
+A bounded min-content approximation for items with definite pixel width
+and a distinct flex basis now accounts for fixed-width descendants and
+unbreakable text, capped by the preferred width; full flex intrinsic
+sizing and column-reverse remain incomplete.
+
+In-gamut OKLCH color conversion follows the [CSS Color 4 specification](https://www.w3.org/TR/css-color-4/)
+with rounded 8-bit sRGB output and slash alpha; out-of-gamut colors use
+channel clipping rather than perceptual gamut mapping. Space-separated RGB
+with optional slash alpha is supported as well.
+
+The IANA reference now aligns the sidebar at x=250 and main article at
+x=500, with the table at x=500 and width 850 pixels at 1600x900; the
+heading, body colors and header background are much closer. The header
+float/spacing profile, missing image alternative, typography, complex
+Unicode glyphs and vertical spacing still differ. All four prior
+portfolio/LendLoop PNGs are byte-identical. 249 Blood tests, check,
+native renderer build and session/viewport/link integrations passed.
+Repository lint still reports pre-existing warnings.
+
+### Post-alpha.6: unavailable image alternatives and upright font source
+
+An unsized unavailable image can now contribute its bounded HTML alt
+text to intrinsic width and inline layout without creating DOM nodes.
+Existing decoded resources and explicitly sized placeholders retain
+their existing path. The same-family equal-coverage font candidate now
+prefers a normal/upright face over an italic source (within the existing
+two-face/512 KiB budget), both inside a stylesheet and across sheets.
+IANA's regular IBM Plex Mono is now acquired; the primary Noto Sans
+files are approximately 2.04 and 2.30 MB, exceeding the current budget.
+Full multilingual glyph fallback, shaping, bidirectional text, larger
+font acquisition and external SVG image decoding remain separate work.
+
+Fresh IANA HTTPS acquisition, renderer and broker/worker builds passed,
+with the Homepage alternative and upright domain label visible. 251
+Blood tests, check, native session/viewport/link and public-web policy
+integrations passed. The four prior portfolio/LendLoop PNGs remain
+byte-identical.
+
+### Post-alpha.6: bounded large raw TrueType and source-selected glyphs
+
+The uncompressed single-face TrueType profile permits up to 2 MiB per
+resource, with a 2.5 MiB combined source budget and two attempts. Larger
+raw inputs require the TrueType SFNT signature. Compressed WOFF/WOFF2
+retain the 512 KiB per-source and reconstructed SFNT limits. Worker, IPC
+and broker share the MIME-specific validation; BLS2's maximum canonical
+bundle is 7,983,104 bytes (1,961 chunks), comfortably below the u16 chunk
+index limit. The same 2.5-second resource phase, 12-second broker
+deadline, 512 MiB address space, 15-second CPU limit, seccomp and
+per-glyph outline limits remain unchanged. The pinned text.font parser
+has its own parse-work limit. No new host dependencies or authority.
+
+Each author atlas can add up to 32 unique source-selected Latin extended,
+Greek and Cyrillic scalars to its 29 fixed supplemental candidates. At
+most 285 masks per atlas, or 10,506,240 bytes for six 64x96 author atlases,
+plus metadata. Only present glyphs with accepted outlines are kept.
+Source selection scans bounded HTML, not a shaping engine; escaped
+characters, complex scripts, bidirectional text and unsupplied fonts
+remain work. The synthetic Greek fixture maps delta and A to the same
+outline and verifies identical renderer pixels. The larger TTF fixture
+also renders byte-identically to its original smaller input.
+
+Fresh IANA HTTPS returned both the 2,044,548-byte Noto Sans and 135,580-byte
+IBM Plex Mono. The live renderer now shows Russian and Greek domain
+labels using Noto's glyphs, and curly quotes render correctly. Arabic,
+Hebrew, Indic and East Asian scripts still fall back. All four earlier
+portfolio/LendLoop desktop/mobile PNGs remain byte-identical.
+253 Blood tests, check, native worker/broker/renderer builds and
+session/viewport/link/public-web integrations passed locally.

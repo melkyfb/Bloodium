@@ -24,7 +24,7 @@ fn fetch_font(raw:str,cap:u64,started:u64)->Option<(str,str,str)> needs {http.Cl
         if res.status!=200u16 || res.body.len()==0u64 || res.body.len()>cap || res.headers.len()>128u64 || res.headers.get_all("content-type").len()!=1u64 {return .None}
         let .Some(ty)=res.headers.get("content-type") else {return .None}
         let mime=std.text.ascii_lower_str(ty.trim())
-        if mime!="font/ttf" && mime!="font/sfnt" && mime!="application/x-font-ttf" && mime!="font/woff" && mime!="application/font-woff" && mime!="font/woff2" {return .None}
+        if !bloodium.ipc.font_bytes_valid(res.body,mime) {return .None}
         if res.headers.contains("content-encoding") && (res.headers.get_all("content-encoding").len()!=1u64 || res.headers.get("content-encoding")!=.Some("identity")) {return .None}
         break .Some((target,mime,std.enc.base64_str(res.body,.Standard)))
     }
@@ -34,7 +34,7 @@ fn prefer_font_candidate(mut sources:Vec<(str,engine.css.FontSource)>,origin:str
     if engine.url.public_link_target(origin,source.href).is_none() {return}
     for i in 0u64..sources.len() {
         if sources[i].1.family==source.family {
-            if source.coverage>=sources[i].1.coverage {sources[i]=(origin.clone(),source.clone())}
+            if source.coverage>sources[i].1.coverage || (source.coverage==sources[i].1.coverage && (source.upright || !sources[i].1.upright)) {sources[i]=(origin.clone(),source.clone())}
             return
         }
     }

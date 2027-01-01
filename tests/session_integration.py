@@ -268,7 +268,7 @@ def font_frame(raw,mime):
     variable_doc['fonts']=[{'family':'referenceface','base':'https://example.com/','href':'/font','url':'https://example.com/font','mime':mime,'data':base64.b64encode(raw).decode()}]
     p=start()
     try:
-        send(p,stream_load(json.dumps(variable_doc,separators=(',',':')).encode(),flags=3))
+        send(p,stream_load(json.dumps(variable_doc,ensure_ascii=False,separators=(',',':')).encode(),flags=3))
         _,_,pixels=reply(p,1,21)
         p.stdin.close();assert p.wait(timeout=5)==0
         return pixels
@@ -280,3 +280,42 @@ variable_doc['html']=variable_doc['html'].replace('font-weight:700','font-weight
 regular_variable=font_frame(woff2_variable(),'font/woff2')
 assert regular_variable!=bold_variable
 print('ok - CSS bold selects the independently validated 700 variable face')
+
+# Intermediate weights must not snap all the way down to regular.
+from fixtures.font_fixture import ttf_variable_550
+variable_doc['html']=variable_doc['html'].replace('font-weight:400','font-weight:550')
+medium_reference=font_frame(ttf_variable_550(),'font/ttf')
+medium_variable=font_frame(woff2_variable(),'font/woff2')
+assert medium_variable==medium_reference
+assert medium_variable!=regular_variable and medium_variable!=bold_variable
+variable_doc['html']=variable_doc['html'].replace('font-weight:550','font-weight:580')
+assert font_frame(woff2_variable(),'font/woff2')==medium_variable
+print('ok - CSS intermediate 550/580 weights select the independently validated 550 face')
+
+# Author-provided punctuation outside Latin-1 uses the real glyph and
+# advance instead of collapsing to the bitmap question-mark fallback.
+from fixtures.font_fixture import ttf_extra_punctuation
+variable_doc['html']=variable_doc['html'].replace('font-weight:580','font-weight:400')
+latin=font_frame(ttf_extra_punctuation(),'font/ttf')
+variable_doc['html']=variable_doc['html'].replace('AAAA','‹‹‹‹')
+punctuation=font_frame(ttf_extra_punctuation(),'font/ttf')
+assert punctuation==latin
+print('ok - author Unicode punctuation uses its exact glyph and advance')
+
+# A raw TTF above the former 512 KiB limit still paints the original
+# glyph in the sandbox. The compressed path must retain its smaller cap.
+variable_doc['html']=variable_doc['html'].replace('‹‹‹‹','AAAA')
+raw=ttf()
+large=raw+b'\0'*(600000-len(raw))
+assert font_frame(large,'font/ttf')==font_frame(raw,'font/ttf')
+print('ok - larger raw TrueType renders identical glyph pixels')
+
+# A source-selected Greek glyph must use the exact original outline and
+# advance; the fixed supplemental punctuation set did not cover delta.
+from fixtures.font_fixture import ttf_extra_greek
+variable_doc['html']=variable_doc['html'].replace('‹‹‹‹','AAAA')
+latin=font_frame(ttf_extra_greek(),'font/ttf')
+variable_doc['html']=variable_doc['html'].replace('AAAA','δδδδ')
+greek=font_frame(ttf_extra_greek(),'font/ttf')
+assert greek==latin
+print('ok - selected Greek glyph uses matching original pixels')
