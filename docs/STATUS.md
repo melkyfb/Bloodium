@@ -367,3 +367,8 @@ left/right placement, clear, row wrapping, intrinsic width and height.
 258 tests passed; IANA header is closer to Firefox without changing
 the four previous portfolio/LendLoop screenshots. Mixed text floats
 remain pending.
+
+Next development branch: bounded decorated single-word inline fragments,
+horizontal margins/padding/borders and link hit boxes without inflated
+line heights. 260 tests passed; IANA header link positions align with
+the static Firefox reference, no prior portfolio/LendLoop regression.

@@ -723,3 +723,18 @@ the reference. Inline link decoration spacing and vertical margins
 still differ. 258 Blood tests, check, renderer build and native
 session/viewport/link integrations passed. The four portfolio/LendLoop
 desktop/mobile PNGs are byte-identical.
+
+### Decorated single-word inline fragments
+
+A bounded inline leaf containing one unbroken text word now retains a
+real border box when horizontal decoration is present. Margin, padding
+and borders contribute to intrinsic and line width; vertical decoration
+paints outside the text line without expanding its line height. The box
+keeps the originating DOM node, so padding on the link is clickable.
+Multi-word and nested inline fragments, split inline backgrounds and
+general baseline alignment are still pending.
+
+The same IANA bundle now places the four header labels at the Firefox
+reference horizontal positions. 260 Blood tests, check, native renderer
+build and session/viewport/link integrations passed. All four earlier
+portfolio/LendLoop PNGs remain byte-identical.

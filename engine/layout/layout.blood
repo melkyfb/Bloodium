@@ -34,6 +34,7 @@ pub struct LayoutBox {
     pub margin_right: f64
     pub margin_bottom: f64
     pub margin_left: f64
+    pub inline_fragment:bool
     pub text: Vec<TextRun>
     pub children: Vec<LayoutBox>
 }
@@ -99,6 +100,7 @@ fn empty_box(node: engine.dom.NodeId, style: engine.css.Style) -> LayoutBox {
         margin_right: 0.0
         margin_bottom: 0.0
         margin_left: 0.0
+        inline_fragment:false
         text: []
         children: []
     }
@@ -270,7 +272,32 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
     width
 }
 
+// Single unbroken textual inline leaves can retain their decorated
+// border box and DOM hit target without adding vertical padding to
+// the containing line height. Multi-word and mixed inline fragments
+// still use the existing flattening profile.
+fn decorated_inline_leaf(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:engine.dom.NodeId,style:engine.css.Style)->Option<str> {
+    if !(style.display is engine.css.Display.Inline) || out_of_flow(style) ||
+        !(style.width is engine.css.Dim.Auto) || !(style.height is engine.css.Dim.Auto) ||
+        !(style.min_width is engine.css.Dim.Auto) || !(style.max_width is engine.css.Dim.Auto) ||
+        !(style.min_height is engine.css.Dim.Auto) || !(style.max_height is engine.css.Dim.Auto) ||
+        style.quarter_turn!=0u8 || style.aspect_ratio>0.0 {return .None}
+    let e=edges_of(style,0.0)
+    if e.ml<0.0 || e.mr<0.0 || e.ml+e.mr+e.pl+e.pr+e.bl+e.br<=0.0 {return .None}
+    let (before,after)=engine.css.generated_text(cs,node)
+    if before.len()>0u64 || after.len()>0u64 {return .None}
+    let children=engine.dom.children_of(doc,node)
+    if children.len()!=1u64 || !(engine.dom.kind(doc,children[0]) is engine.dom.NodeKind.Text) {return .None}
+    let text=engine.dom.text_data(doc,children[0])
+    if text.len()==0u64 || text.len()>128u64 || count_nonspace(text)!=text.len() {return .None}
+    .Some(text)
+}
+
 fn inline_intrinsic(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: engine.dom.NodeId, style: engine.css.Style) -> f64 {
+    if decorated_inline_leaf(doc,cs,node,style) is .Some(text) {
+        let e=edges_of(style,0.0)
+        return engine.css.text_advance(cs,style,text)+e.ml+e.mr+e.pl+e.pr+e.bl+e.br
+    }
     let (before,after)=engine.css.generated_text(cs,node)
     let total: f64 = collapsed_width(cs,style,before)+collapsed_width(cs,style,after)
     for c in engine.dom.children_of(doc, node) {
@@ -432,6 +459,13 @@ fn collect_inline(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node:
     }
     let self_style = cs.get(node)
     if self_style.display is engine.css.Display.None { return }
+    if decorated_inline_leaf(doc,cs,node,self_style) is .Some(text) {
+        let width=engine.css.text_advance(cs,self_style,text)
+        let leaf=layout_block(doc,cs,node,0.0,0.0,cb_w,0.0,.Some(width))
+        leaf.inline_fragment=true
+        tokens.push(InlineToken{kind:TokenKind.Box,text:"",style:self_style,box:leaf})
+        return
+    }
     let (before,after)=engine.css.generated_text(cs,node)
     if before.len()>0u64 {push_text_tokens(mut tokens,before,self_style)}
     for c in engine.dom.children_of(doc, node) {
@@ -681,7 +715,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
         }
         if tok.kind is TokenKind.Box {
             let bw = tok.box.w + tok.box.margin_left + tok.box.margin_right
-            let bh = tok.box.h + tok.box.margin_top + tok.box.margin_bottom
+            let bh = if tok.box.inline_fragment {tok.box.content_h} else {tok.box.h + tok.box.margin_top + tok.box.margin_bottom}
             let pending_w=if has_pending_space && cur_x>0.0 {engine.css.glyph_width(cs,pending_style,32u32)} else {0.0}
             if wrap_allowed && cur_x > 0.0 && cur_x + pending_w + bw > avail_w+fit_epsilon {
                 let h = if line_max_h > 0.0 { line_max_h } else { line_height(line_text_style) }
@@ -822,7 +856,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
                 let old_x = b.x
                 let old_y = b.y
                 let new_x = content_x + shift + item.x + b.margin_left
-                let new_y = y + std.num.max<f64>(0.0, (line.height - b.h - b.margin_top - b.margin_bottom) / 2.0) + b.margin_top
+                let new_y = if b.inline_fragment {y+(line.height-b.content_h)/2.0-(b.content_y-b.y)} else {y + std.num.max<f64>(0.0, (line.height - b.h - b.margin_top - b.margin_bottom) / 2.0) + b.margin_top}
                 translate_box(mut b, new_x - old_x, new_y - old_y)
                 box.children.push(b)
             }
@@ -2420,4 +2454,21 @@ test "float-only group wraps when the remaining row width is exhausted" {
     assert h.children[1].x==45.0 && h.children[1].y==0.0
     assert h.children[2].x==0.0 && h.children[2].y==20.0
     assert h.h==40.0
+}
+
+test "decorated single-word inline leaves consume horizontal edges without expanding line height" {
+    let doc=engine.html.parse("<style>body{margin:0}nav{font-size:16px;line-height:20px}a{margin-left:4px;padding:4px 6px;border:1px solid red}</style><nav><a href='/a'>A</a><a href='/b'>B</a></nav><div>After</div>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let res=layout_document(doc,cs,400.0,300.0)
+    let nav=find_box(res.root,engine.dom.find_first(doc,doc.root,"nav"))??res.root
+    assert nav.children.len()==2u64
+    let a=nav.children[0]
+    let b=nav.children[1]
+    let aw=engine.css.text_advance(cs,a.style,"A")
+    assert a.x==4.0 && a.content_x==11.0
+    assert a.w==aw+14.0
+    assert b.x==aw+22.0
+    assert nav.h==20.0
+    assert a.h==30.0
+    assert a.y== -5.0 && a.content_y==0.0
 }

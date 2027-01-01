@@ -55,3 +55,9 @@ test "rotated leaf links hit only their transformed visual rectangle" {
     assert session_click(mut s,40u64,12u64) is LinkIntent.Demo
     assert session_click(mut s,22u64,22u64) is LinkIntent.Noop
 }
+
+test "decorated inline link padding has its own remote hit target" {
+    let session=open_session("<style>body{margin:0}nav{line-height:20px}a{padding:4px 12px;margin-left:4px}</style><nav><a href='/next'>Go</a></nav>",200u64,100u64,false)
+    let result=session_click_mode(mut session,5u64,10u64,true)
+    assert result is LinkIntent.Href{href:"/next"}
+}

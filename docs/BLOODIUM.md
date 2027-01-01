@@ -148,3 +148,7 @@ references, expand entities or process DTDs.
 A bounded float-only row formatting profile supports physical
 left/right, clear and wrapping for groups of floated siblings; full
 float exclusion around prose remains outside this profile.
+
+Decorated single-word inline leaves retain width, paint and a real DOM
+hit target while vertical decoration does not expand the parent line.
+General fragmented inline formatting remains outside the profile.
