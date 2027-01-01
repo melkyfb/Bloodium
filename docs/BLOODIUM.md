@@ -184,3 +184,9 @@ nested padding-edge paint and descendant hit-test regions, with
 circular corner masks for uniform borders and cumulative viewport
 bounds. Independent scrolling, positioned escape and full transform/
 overflow-axis semantics are not yet implemented.
+
+Author face coverage now participates in both layout and painting.
+Missing scalars use the corresponding trusted bundled regular/bold face
+when covered and proportional fallback is requested. Explicit monospace
+and uncovered replacements retain their previous profile; no font-file
+authority or general script shaping has been added.

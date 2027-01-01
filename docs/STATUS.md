@@ -404,3 +404,8 @@ After PR #11: bounded nested overflow clipping of pixels and link
 targets at the padding edge, including uniform circular corners and
 sibling scope restoration. 274 tests passed; W3C avatar renders in its
 circular frame. General overflow/scroll/positioned semantics remain open.
+
+After PR #11: per-glyph proportional fallback from missing author glyphs
+to the bundled regular/bold face with shared coverage and metrics.
+275 tests passed; LendLoop arrows use actual fallback glyphs. General
+font stacks, CJK face coverage and shaping remain pending.

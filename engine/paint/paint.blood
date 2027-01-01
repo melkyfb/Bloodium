@@ -160,7 +160,16 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
                 if run.font_family!=0u64 {
                     for font in fonts {
                         if font.key==run.font_family {
-                            let _=gfx.raster.draw_spaced_atlas(mut img,font,run.x,run.y-scroll,run.text,run.color,gh,run.bold,run.letter_spacing)
+                            if run.font_fallback!=0u64 && run.font_fallback!=font.key {
+                                for fallback in fonts {
+                                    if fallback.key==run.font_fallback {
+                                        let _=gfx.raster.draw_spaced_atlas_with_fallback(mut img,font,fallback,run.x,run.y-scroll,run.text,run.color,gh,run.bold,run.letter_spacing)
+                                        used=true
+                                        break
+                                    }
+                                }
+                            }
+                            if !used {let _=gfx.raster.draw_spaced_atlas(mut img,font,run.x,run.y-scroll,run.text,run.color,gh,run.bold,run.letter_spacing)}
                             used=true
                             break
                         }

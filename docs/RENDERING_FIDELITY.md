@@ -885,3 +885,29 @@ This is a bounded ordinary represented-box profile: independent
 scroll containers, overflow-axis distinctions, root overflow propagation,
 positioned-descendant escape rules, nonuniform corner radii and
 transformed ancestor clipping semantics remain unimplemented.
+
+### Shared per-glyph fallback for author fonts
+
+Computed font metrics now retain a coverage bit matching each glyph
+advance and mask. If a selected author face lacks a scalar, the
+bounded proportional fallback selects the corresponding bundled
+regular or bold face, if available, for both layout advance and pixel
+painting. The author face retains precedence for covered scalars.
+Explicit monospace fallback and the original bitmap replacement for
+still-uncovered characters remain unchanged. The fallback mask is
+vertically centered within the primary face's line box. This is not
+general font-family list resolution, shaping, language-dependent
+fallback or a full baseline model; SVG text retains its prior profile.
+
+A synthetic author font that contains A but omits B now produces the
+same B width and pixels as the trusted bundled sans reference, while
+its own A stays distinct; explicitly requesting monospace preserves
+the legacy missing-glyph width. 275 tests, offline check, renderer
+build and native session/viewport/link integrations passed.
+
+Six earlier W3C, IANA and portfolio desktop/narrow captures are
+byte-identical. LendLoop's loan-lifecycle arrows now use the actual
+bundled arrow glyph and advance instead of the bitmap replacement;
+both desktop and narrow renders were checked. This foundation permits
+additional bounded script fallback faces later without granting the
+sandbox access to host font files or network sources.

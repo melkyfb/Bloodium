@@ -121,3 +121,26 @@ test "nested overflow intersects padding bounds and restores the next sibling pa
     assert session_click(mut s,60u64,10u64) is LinkIntent.Noop
     assert session_click(mut s,30u64,10u64) is LinkIntent.Demo
 }
+
+
+test "missing author glyph uses the bundled face for both layout and paint" {
+    let bytes=std.enc.hex_decode_vec("000100000007004000020030636d6170000c00740000007c0000002c676c796603be067c000000a80000002268656164616b43a1000000cc0000003668686561057a01930000010400000024686d747804b0006400000128000000086c6f63610011000000000130000000066d61787000040006000001380000002000000001000300010000000c00040020000000040004000100000041ffff00000041ffffffc000010000000000010064000001f402bc0003000001010101006401900000fe700000000002bc000000000001000000010000000000005f0f3cf5000003e80000000000000000000000000000000000000000025802bc000000080002000000000000000100000320ff3800000258000000000258000100000000000000000000000000000002025800000258006400000000001100000001000000020004000100000000000200000000000000000000000000000000")?
+    let .Some(author)=gfx.raster.font_atlas(bytes,engine.css.font_family_key("fixture")) else {assert false;return}
+    let fallback=gfx.raster.bundled_fonts()
+    assert fallback.len()==2u64
+    let fonts=fallback.clone()
+    fonts.push(author)
+    let html="<style>body{margin:0;background:white}p{font-size:20px;line-height:1.5;margin:0;font-family:fixture;color:black}</style><p>B</p>"
+    let missing=open_session_resources(html,120u64,60u64,false,[],[],fonts)
+    let ordinary=open_session_resources(html.replace("font-family:fixture","font-family:sans-serif"),120u64,60u64,false,[],[],fallback)
+    let m=missing.styles.get(engine.dom.find_first(missing.doc,missing.doc.root,"p"))
+    let f=ordinary.styles.get(engine.dom.find_first(ordinary.doc,ordinary.doc.root,"p"))
+    assert engine.css.text_advance(missing.styles,m,"B")==engine.css.text_advance(ordinary.styles,f,"B")
+    assert session_raster(missing).px==session_raster(ordinary).px
+    let mono=open_session_resources(html.replace("font-family:fixture","font-family:fixture, monospace"),120u64,60u64,false,[],[],fonts)
+    let monostyle=mono.styles.get(engine.dom.find_first(mono.doc,mono.doc.root,"p"))
+    assert engine.css.text_advance(mono.styles,monostyle,"B")==10.0
+    let present=open_session_resources(html.replace(">B<",">A<"),120u64,60u64,false,[],[],fonts)
+    let plain=open_session_resources(html.replace("font-family:fixture","font-family:sans-serif").replace(">B<",">A<"),120u64,60u64,false,[],[],fallback)
+    assert session_raster(present).px!=session_raster(plain).px
+}

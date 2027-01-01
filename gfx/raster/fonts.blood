@@ -193,14 +193,32 @@ test "synthetic TrueType glyph is parsed and rasterized" {
 }
 
 pub fn draw_sized_atlas(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool)->f64 {
-    draw_atlas_mask_profile(mut img,atlas,x,y,value,color,size,bold,0.0,1.0)
+    draw_atlas_mask_profile(mut img,atlas,atlas,false,x,y,value,color,size,bold,0.0,1.0)
 }
 
 pub fn draw_spaced_atlas(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool,spacing:f64)->f64 {
-    draw_atlas_mask_profile(mut img,atlas,x,y,value,color,size,bold,spacing,atlas.vertical_em)
+    draw_atlas_mask_profile(mut img,atlas,atlas,false,x,y,value,color,size,bold,spacing,atlas.vertical_em)
 }
 
-fn draw_atlas_mask_profile(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool,spacing:f64,vertical_em:f64)->f64 {
+pub fn font_coverage(atlas:FontAtlas)->Vec<bool> {
+    let covered:Vec<bool>=[]
+    for mask in atlas.masks {covered.push(mask.ok)}
+    covered
+}
+
+fn atlas_index(atlas:FontAtlas,cp:u32)->u64 {
+    if cp>=32u32 && cp<256u32 {return (cp-32u32).to_u64()}
+    for j in 0u64..atlas.extra_codes.len() {if atlas.extra_codes[j]==cp {return 224u64+j}}
+    atlas.advances.len()
+}
+
+/// A second trusted face contributes only scalars not covered by the
+/// selected author face. Keep the selected face's line box.
+pub fn draw_spaced_atlas_with_fallback(mut img:Image,atlas:FontAtlas,fallback:FontAtlas,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool,spacing:f64)->f64 {
+    draw_atlas_mask_profile(mut img,atlas,fallback,true,x,y,value,color,size,bold,spacing,atlas.vertical_em)
+}
+
+priv fn draw_atlas_mask_profile(mut img:Image,atlas:FontAtlas,fallback:FontAtlas,allow_fallback:bool,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool,spacing:f64,vertical_em:f64)->f64 {
     let h=std.num.clamp(size,4.0,256.0)
     let mask_h=h*vertical_em
     let pen=x
@@ -208,17 +226,20 @@ fn draw_atlas_mask_profile(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,c
     while i<value.len() {
         let d=std.text.decode_char(value,i)
         let cp:u32=d.c
-        let idx=atlas.advances.len()
-        if cp>=32u32 && cp<256u32 {idx=(cp-32u32).to_u64()}
-        else {
-            for j in 0u64..atlas.extra_codes.len() {if atlas.extra_codes[j]==cp {idx=224u64+j;break}}
-        }
-        let in_range=idx<atlas.advances.len()
-        let advance=if in_range {h*atlas.advances[idx].to_f64()/1024.0} else {fallback_base(cp,h)}
-        if pen<img.w.to_f64() && pen+advance>0.0 && y+mask_h>0.0 && y<img.h.to_f64() {
-            let mask=if in_range {atlas.masks[idx].clone()} else {no_mask()}
-            if mask.ok {sized_mask(mut img,mask.coverage.view_of(),atlas.mask_w,atlas.mask_h,pen,y,advance,mask_h,color)}
-            else {
+        let idx=atlas_index(atlas,cp)
+        let in_range=idx<atlas.advances.len() && idx<atlas.masks.len()
+        let covered=in_range && atlas.masks[idx].ok
+        let fidx=if allow_fallback && !covered {atlas_index(fallback,cp)} else {fallback.advances.len()}
+        let use_fallback=fidx<fallback.advances.len() && fidx<fallback.masks.len() && fallback.masks[fidx].ok
+        let advance=if use_fallback {h*fallback.advances[fidx].to_f64()/1024.0} else if in_range {h*atlas.advances[idx].to_f64()/1024.0} else {fallback_base(cp,h)}
+        let chosen_h=if use_fallback {h*fallback.vertical_em} else {mask_h}
+        let chosen_y=y+(mask_h-chosen_h)/2.0
+        if pen<img.w.to_f64() && pen+advance>0.0 && chosen_y+chosen_h>0.0 && chosen_y<img.h.to_f64() {
+            if use_fallback {
+                sized_mask(mut img,fallback.masks[fidx].coverage.view_of(),fallback.mask_w,fallback.mask_h,pen,chosen_y,advance,chosen_h,color)
+            } else if covered {
+                sized_mask(mut img,atlas.masks[idx].coverage.view_of(),atlas.mask_w,atlas.mask_h,pen,y,advance,mask_h,color)
+            } else {
                 sized_mask(mut img,fallback_mask(cp,bold).view_of(),8u64,16u64,pen,y+(mask_h-h)/2.0,advance,h,color)
             }
         }
