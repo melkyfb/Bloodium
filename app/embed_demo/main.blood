@@ -1,0 +1,81 @@
+/// Native example consumer of the separate BEF package. All input is a
+/// trusted local fixture; this deliberately implements no URL loader.
+namespace app.embed_demo
+
+fn reject_name(reason:bloodium.embed.Rejection)->str {
+    match reason {
+        .InvalidInput=>"invalid-input",
+        .NoDocument=>"no-document",
+        .StaleFrame=>"stale-frame",
+        .MessageLimit=>"message-limit",
+        .EpochLimit=>"epoch-limit"
+    }
+}
+
+fn line(text:str) needs {std.sys.Stdio} fails {std.sys.IoError} {
+    std.sys.Stdio.write_out("$text\n")?
+}
+
+fn emit(label:str,move outcome:bloodium.embed.Outcome)->Option<bloodium.embed.FrameToken> needs {std.sys.Stdio} fails {std.sys.IoError} {
+    match move outcome {
+        .Frame{frame}=>{
+            let pixel=std.enc.hex_str(frame.pixels[0u64..4u64])
+            let t=frame.token
+            line("$label frame ${t.generation} ${t.sequence} ${frame.width} ${frame.height} ${frame.scroll} ${frame.max_scroll} ${frame.pixels.len()} $pixel ${frame.navigation_blocked}")?
+            .Some(t)
+        },
+        .Rejected{reason}=>{line("$label rejected ${reject_name(reason)}")?;.None},
+        .LoadFailed=>{line("$label load-failed")?;.None},
+        .RendererLost=>{line("$label renderer-lost")?;.None}
+    }
+}
+
+fn run_demo(mut session:bloodium.embed.Session,html:str) needs {std.sys.Stdio,std.sys.Process,std.sys.Clock} fails {std.sys.IoError} {
+    let click=bloodium.embed.Command.Click{x:10u16,y:10u16}
+    let zero=bloodium.embed.FrameToken{generation:0u32,sequence:0u32}
+    let _=emit("empty",bloodium.embed.dispatch(mut session,zero,click))?
+    let .Some(initial)=emit("load",bloodium.embed.load_trusted(mut session,html))? else {return}
+    let resized=emit("resize",bloodium.embed.dispatch(mut session,initial,.Resize{width:320u16,height:240u16}))?
+    let .Some(current)=resized else {
+        let _=emit("after-loss",bloodium.embed.dispatch(mut session,initial,click))?
+        if (emit("recover",bloodium.embed.load_trusted(mut session,html))?).is_some() {
+            let _=emit("recovery-stale",bloodium.embed.dispatch(mut session,initial,click))?
+        }
+        return
+    }
+    let _=emit("stale",bloodium.embed.dispatch(mut session,initial,click))?
+    let _=emit("bounds",bloodium.embed.dispatch(mut session,current,.Click{x:320u16,y:10u16}))?
+    let _=emit("bad-resize",bloodium.embed.dispatch(mut session,current,.Resize{width:0u16,height:240u16}))?
+    let _=emit("bad-scroll",bloodium.embed.dispatch(mut session,current,.Scroll{offset:16385u16}))?
+    let .Some(scrolled)=emit("scroll",bloodium.embed.dispatch(mut session,current,.Scroll{offset:100u16}))? else {return}
+    let .Some(clicked)=emit("click",bloodium.embed.dispatch(mut session,scrolled,click))? else {return}
+    let replacement=emit("replace",bloodium.embed.load_trusted(mut session,html))?
+    if replacement is .Some(next) {
+        let _=emit("old-document",bloodium.embed.dispatch(mut session,clicked,click))?
+        let wrong_generation=bloodium.embed.FrameToken{generation:clicked.generation,sequence:next.sequence}
+        let _=emit("old-generation",bloodium.embed.dispatch(mut session,wrong_generation,click))?
+        let _=emit("retained",bloodium.embed.dispatch(mut session,next,.Scroll{offset:0u16}))?
+    } else {
+        let retained=emit("retained",bloodium.embed.dispatch(mut session,clicked,.Scroll{offset:0u16}))?
+        if retained is .Some(old) {
+            if (emit("retry",bloodium.embed.load_trusted(mut session,html))?).is_some() {
+                let _=emit("retry-stale",bloodium.embed.dispatch(mut session,old,click))?
+            }
+        }
+    }
+}
+
+pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env,std.sys.Process,std.sys.Clock} {
+    let args=std.os.args()
+    if args.len()!=2u64 || args[0]!="--trusted-local" {
+        std.sys.Stdio.eprintln("usage: bloodium-embed-demo --trusted-local /absolute/session-renderer < fixture.html")
+        return 2u8
+    }
+    let data=try {std.sys.Stdio.read_all_bytes(bloodium.embed.MAX_HTML_BYTES)?} catch {std.sys.IoError{..}=>return 2u8}
+    let html=try {data.to_str()?} catch {std.Malformed{..}=>return 2u8}
+    let session=bloodium.embed.open(args[1])
+    let ok=try {run_demo(mut session,html)?;true} catch {std.sys.IoError{..}=>false}
+    bloodium.embed.close(move session)
+    if !ok {return 1u8}
+    try {line("closed")?;0u8} catch {std.sys.IoError{..}=>1u8}
+}

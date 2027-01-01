@@ -586,3 +586,26 @@ layout; the pre-change alpha.1 binary failed these positions. No new
 rendering or IPC capabilities were granted. Vertical flex grow/shrink,
 column wrapping, full logical writing modes, and unsafe overflow alignment
 remain outside this bounded profile. This is not a Flexbox conformance claim.
+
+
+## Bloodium Embedded Framework v1
+
+The experimental trusted host facade `bloodium.embed` owns a linear
+single-session handle and consuming close. A successful initial frame
+from a candidate renderer commits a fresh generation; a malformed
+candidate is reaped without altering the previous active session. Typed
+click, absolute scroll and resize require the newest generation/sequence
+token and existing viewport/scroll/message bounds before broker IPC.
+A malformed/stale response retires the child; explicit local load is
+required to recover. The caller owns the returned validated raster, not
+the subprocess or wire protocol. A blocked navigation signal never
+triggers navigation itself. Scripts are disabled; no network/files or
+window-system capabilities added.
+
+The independent Linux native example `bloodium-embed-demo` demonstrates
+the facade. Native integration verifies actual renderer RGBA and inert
+scripts, stale token and bounds rejection, successful/failed replacement,
+monotonic attempted epochs, child reaping, forged epoch/sequence/dimensions
+and explicit recovery. See [API and limits](EMBEDDED_FRAMEWORK.md).
+The pure engine and direct broker contracts remain unchanged. This is
+not a CEF-compatible binary ABI or a production security claim.

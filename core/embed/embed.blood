@@ -1,0 +1,150 @@
+/// Bloodium Embedded Framework: trusted, static local document sessions.
+/// Host configuration supplies the installed renderer; page content cannot
+/// select an executable, acquire URLs, or request application navigation.
+namespace bloodium.embed
+
+pub const MAX_HTML_BYTES:u64=bloodium.ipc.MAX_REQUEST
+pub const MAX_VIEWPORT_WIDTH:u16=bloodium.ipc.SESSION_MAX_WIDTH
+pub const MAX_VIEWPORT_HEIGHT:u16=bloodium.ipc.SESSION_MAX_HEIGHT
+pub const MAX_SCROLL_OFFSET:u16=bloodium.ipc.SESSION_MAX_SCROLL
+pub const MAX_MESSAGES:u32=bloodium.ipc.SESSION_MAX_MESSAGES
+
+@derive(Copy, Eq)
+pub enum State { Empty, Ready, Lost }
+
+@derive(Copy, Eq)
+pub struct FrameToken {
+    pub generation:u32
+    pub sequence:u32
+}
+
+@derive(Copy, Eq)
+pub enum Command {
+    Click{x:u16,y:u16}
+    Scroll{offset:u16}
+    Resize{width:u16,height:u16}
+}
+
+@derive(Copy, Eq)
+pub enum Rejection {
+    InvalidInput
+    NoDocument
+    StaleFrame
+    MessageLimit
+    EpochLimit
+}
+
+pub struct Frame {
+    pub token:FrameToken
+    pub width:u16
+    pub height:u16
+    pub scroll:u16
+    pub max_scroll:u16
+    pub pixels:Vec<u8>
+    pub navigation_blocked:bool
+}
+
+pub enum Outcome {
+    Frame{frame:Frame}
+    Rejected{reason:Rejection}
+    LoadFailed
+    RendererLost
+}
+
+/// Unique handle; only the home package constructs or consumes it.
+/// The host must call close once, even after rejected input or renderer loss.
+pub linear struct Session {
+    renderer:str
+    live:Option<bloodium.broker.LiveSession>
+    attempted:u32
+    token:FrameToken
+    state:State
+    width:u16
+    height:u16
+}
+
+pub fn open(renderer:str)->Session {
+    Session{renderer:renderer.clone(),live:.None,attempted:0u32,
+        token:FrameToken{generation:0u32,sequence:0u32},state:State.Empty,width:0u16,height:0u16}
+}
+
+pub fn state(session:Session)->State {
+    session.state
+}
+
+fn retire(mut session:Session) needs {std.sys.Process} {
+    if std.mem.replace(mut session.live,.None) is .Some(old) {bloodium.broker.close_session(move old)}
+}
+
+pub fn close(move session:Session) needs {std.sys.Process} {
+    let Session{renderer:_,live,attempted:_,token:_,state:_,width:_,height:_}=move session
+    if move live is .Some(old) {bloodium.broker.close_session(move old)}
+}
+
+fn commit_frame(mut session:Session,move raw:bloodium.ipc.SessionFrame)->Frame {
+    let bloodium.ipc.SessionFrame{link,id,epoch,scroll,max_scroll,pixels,width,height}=move raw
+    let token=FrameToken{generation:epoch,sequence:id}
+    session.token=token
+    session.width=width
+    session.height=height
+    session.state=State.Ready
+    Frame{token:token,width:width,height:height,scroll:scroll,max_scroll:max_scroll,
+        pixels:pixels,navigation_blocked:link!=bloodium.ipc.LinkIntent.Noop}
+}
+
+/// Transactional replacement: failed candidate loads never commit new
+/// state or retire the existing document. Attempted epochs never repeat.
+pub fn load_trusted(mut session:Session,html:str)->Outcome needs {std.sys.Process,std.sys.Clock} {
+    if !session.renderer.starts_with("/") || session.renderer.len()>4096u64 || html.len()>MAX_HTML_BYTES {
+        return .Rejected{reason:Rejection.InvalidInput}
+    }
+    if session.attempted==0xffffffffu32 {return .Rejected{reason:Rejection.EpochLimit}}
+    session.attempted+=1u32
+    let .Some(start)=bloodium.broker.start_session(session.renderer,session.attempted,html,false) else {return .LoadFailed}
+    let bloodium.broker.SessionStart{session:next,frame}=move start
+    retire(mut session)
+    if std.mem.replace(mut session.live,.Some(move next)) is .Some(old) {bloodium.broker.close_session(move old)}
+    .Frame{frame:commit_frame(mut session,move frame)}
+}
+
+fn command_fields(command:Command,w:u16,h:u16)->Option<(u8,u16,u16)> {
+    match command {
+        .Click{x,y}=>if x<w && y<h {.Some((2u8,x,y))} else {.None},
+        .Scroll{offset}=>if offset<=MAX_SCROLL_OFFSET {.Some((bloodium.ipc.SCROLL_PATCH_COMMAND,0u16,offset))} else {.None},
+        .Resize{width,height}=>if bloodium.ipc.viewport_valid(width,height) {.Some((6u8,width,height))} else {.None}
+    }
+}
+
+/// Reject stale caller events and invalid bounds before writing to the
+/// child. Once an accepted IPC command fails, retire its transport.
+pub fn dispatch(mut session:Session,token:FrameToken,command:Command)->Outcome needs {std.sys.Process,std.sys.Clock} {
+    if session.state!=State.Ready || session.live.is_none() {return .Rejected{reason:Rejection.NoDocument}}
+    if token!=session.token {return .Rejected{reason:Rejection.StaleFrame}}
+    let .Some(fields)=command_fields(command,session.width,session.height) else {return .Rejected{reason:Rejection.InvalidInput}}
+    let .Some(conn)=std.mem.replace(mut session.live,.None) else {return .Rejected{reason:Rejection.NoDocument}}
+    if bloodium.broker.session_messages_remaining(conn)==0u32 {
+        if std.mem.replace(mut session.live,.Some(move conn)) is .Some(old) {bloodium.broker.close_session(move old)}
+        return .Rejected{reason:Rejection.MessageLimit}
+    }
+    let (kind,x,y)=fields
+    let reply=bloodium.broker.session_event(mut conn,kind,x,y)
+    if reply is .None {
+        bloodium.broker.close_session(move conn)
+        session.state=State.Lost
+        return .RendererLost
+    }
+    if std.mem.replace(mut session.live,.Some(move conn)) is .Some(old) {bloodium.broker.close_session(move old)}
+    let .Some(frame)=move reply else {return .RendererLost}
+    .Frame{frame:commit_frame(mut session,move frame)}
+}
+
+test "embed command bounds reject before transport" {
+    assert command_fields(Command.Click{x:319u16,y:239u16},320u16,240u16).is_some()
+    assert command_fields(Command.Click{x:320u16,y:239u16},320u16,240u16).is_none()
+    assert command_fields(Command.Click{x:319u16,y:240u16},320u16,240u16).is_none()
+    assert command_fields(Command.Resize{width:0u16,height:240u16},320u16,240u16).is_none()
+    assert command_fields(Command.Resize{width:1920u16,height:1200u16},320u16,240u16).is_some()
+    assert command_fields(Command.Resize{width:1921u16,height:1200u16},320u16,240u16).is_none()
+    assert command_fields(Command.Scroll{offset:16384u16},320u16,240u16).is_some()
+    assert command_fields(Command.Scroll{offset:16385u16},320u16,240u16).is_none()
+}
