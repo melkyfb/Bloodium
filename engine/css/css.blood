@@ -313,6 +313,8 @@ pub struct Style {
     pub inset_right:Dim
     pub inset_bottom:Dim
     pub inset_left:Dim
+    pub translate_x:Dim
+    pub translate_y:Dim
     pub color: u32
     pub background_color: u32
     pub gradient:LinearGradient
@@ -357,6 +359,8 @@ pub struct Style {
     pub grid_tracks:GridTracks
     pub grid_span:u64
     pub flex_direction: FlexDirection
+    pub flex_wrap:bool
+    pub item_order:i64
     pub justify_content: Justify
     pub align_items: Align
     pub gap: f64
@@ -373,6 +377,8 @@ pub fn Style.initial() -> Style {
         inset_right:Dim.Auto
         inset_bottom:Dim.Auto
         inset_left:Dim.Auto
+        translate_x:Dim.Px{v:0.0}
+        translate_y:Dim.Px{v:0.0}
         color: COLOR_BLACK
         background_color: COLOR_TRANSPARENT
         gradient:LinearGradient.initial()
@@ -417,6 +423,8 @@ pub fn Style.initial() -> Style {
         grid_tracks:GridTracks.initial()
         grid_span:1u64
         flex_direction: FlexDirection.Row
+        flex_wrap:false
+        item_order:0i64
         justify_content: Justify.Start
         align_items: Align.Stretch
         gap: 0.0

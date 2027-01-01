@@ -97,3 +97,12 @@ test results, not compatibility percentages. Extension work remains deferred.
   Session integration passed; actual melky.tech shows rounded CTA and
   visible LendLoop/Robot Fleet gradient artwork. This is a separate post-release
   development branch, not the alpha.4 artifact.
+- Bounded stable CSS `order` for flex/grid children and row `flex-wrap: wrap`
+  with line-local grow/shrink, gaps and positioning; column wrapping,
+  wrap-reverse, flex basis/shrink factors and full automatic minimum size
+  behavior remain incomplete. Single translateX/translateY/translate
+  applied only to positioned boxes, using their own percentage basis;
+  flow is unchanged. Real melky.tech shows ordered separate navigation row
+  and skip link correctly translated away while unfocused; header sizing,
+  word spacing and viewport reflow still incomplete. 178 Blood tests and
+  session/link integration passed; real screenshot verified.

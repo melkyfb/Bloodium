@@ -588,6 +588,23 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             else if low == "table-cell" { s.display = Display.InlineBlock }
             else if low == "inline-flex" { s.display = Display.InlineFlex }
         },
+        "transform" => {
+            let low=std.text.ascii_lower_str(v)
+            if low=="none" {s.translate_x=Dim.Px{v:0.0};s.translate_y=Dim.Px{v:0.0}}
+            else if low.starts_with("translatex(") && low.ends_with(")") {
+                if parse_dim(low[11u64..low.len()-1u64],fs,root_fs,vw,vh) is .Some(d) {s.translate_x=d;s.translate_y=Dim.Px{v:0.0}}
+            } else if low.starts_with("translatey(") && low.ends_with(")") {
+                if parse_dim(low[11u64..low.len()-1u64],fs,root_fs,vw,vh) is .Some(d) {s.translate_y=d;s.translate_x=Dim.Px{v:0.0}}
+            } else if low.starts_with("translate(") && low.ends_with(")") {
+                let args=top_level_split(low[10u64..low.len()-1u64],44u8)
+                if args.len()==1u64 || args.len()==2u64 {
+                    if parse_dim(args[0u64],fs,root_fs,vw,vh) is .Some(x) {
+                        if args.len()==1u64 {s.translate_x=x;s.translate_y=Dim.Px{v:0.0}}
+                        else if parse_dim(args[1u64],fs,root_fs,vw,vh) is .Some(y) {s.translate_x=x;s.translate_y=y}
+                    }
+                }
+            }
+        }
         "position" => {
             let low = std.text.ascii_lower_str(v.clone())
             if low == "relative" { s.position = Position.Relative }
@@ -737,6 +754,14 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             if low == "border-box" { s.box_sizing_border = true }
             else if low == "content-box" { s.box_sizing_border = false }
         },
+        "flex-wrap" => {
+            if v=="wrap" {s.flex_wrap=true}
+            else if v=="nowrap" {s.flex_wrap=false}
+        }
+        "order" => {
+            let n:Option<i64>=try std.num.parse_i64(v)
+            if n is .Some(order) {s.item_order=std.num.clamp(order,-1000i64,1000i64)}
+        }
         "flex-direction" => {
             let low = std.text.ascii_lower_str(v.clone())
             if low == "column" || low == "column-reverse" { s.flex_direction = FlexDirection.Column }

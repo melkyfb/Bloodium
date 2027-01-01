@@ -825,11 +825,36 @@ fn layout_positioned_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engin
                 else if !(st.inset_right is engine.css.Dim.Auto) {x+=box.content_w-child.w-engine.css.resolve_dim(st.inset_right,box.content_w)}
                 if !(st.inset_top is engine.css.Dim.Auto) {y+=engine.css.resolve_dim(st.inset_top,box.content_h)}
                 else if !(st.inset_bottom is engine.css.Dim.Auto) {y+=box.content_h-child.h-engine.css.resolve_dim(st.inset_bottom,box.content_h)}
+                x+=engine.css.resolve_dim(st.translate_x,child.w)
+                y+=engine.css.resolve_dim(st.translate_y,child.h)
                 translate_box(mut child,x-child.x,y-child.y)
                 box.children.push(child)
             }
         }
     }
+}
+
+struct OrderedLayoutNode {node:engine.dom.NodeId,key:i64}
+
+fn ordered_layout_nodes(doc:engine.dom.Document,cs:engine.css.ComputedStyles,parent:engine.dom.NodeId,include_text:bool)->Vec<engine.dom.NodeId> {
+    let entries:Vec<OrderedLayoutNode>=[]
+    let i=0i64
+    for c in engine.dom.children_of(doc,parent) {
+        let k=engine.dom.kind(doc,c)
+        if k is engine.dom.NodeKind.Element {
+            let style=cs.get(c)
+            if !(style.display is engine.css.Display.None) && !out_of_flow(style) {
+                entries.push(OrderedLayoutNode{node:c,key:style.item_order*1000000i64+i})
+            }
+        } else if include_text && k is engine.dom.NodeKind.Text && count_nonspace(engine.dom.text_data(doc,c))>0u64 {
+            entries.push(OrderedLayoutNode{node:c,key:i})
+        }
+        i+=1i64
+    }
+    entries.sort_by {a,b=>if a.key<b.key {std.Ordering.Less} else if a.key>b.key {std.Ordering.Greater} else {std.Ordering.Equal}}
+    let nodes:Vec<engine.dom.NodeId>=[]
+    for e in entries {nodes.push(e.node)}
+    nodes
 }
 
 /// Equal or weighted fractional explicit tracks, row-major auto placement.
@@ -846,8 +871,8 @@ fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
     let y=box.content_y
     let row_h=0.0
     let bottom=y
-    for node in engine.dom.children_of(doc,box.node) {
-        if engine.dom.kind(doc,node) is engine.dom.NodeKind.Element && !(cs.get(node).display is engine.css.Display.None) && !out_of_flow(cs.get(node)) {
+    for node in ordered_layout_nodes(doc,cs,box.node,false) {
+        if engine.dom.kind(doc,node) is engine.dom.NodeKind.Element {
             let st=cs.get(node)
             let span=if st.grid_span==0u64 {n} else {std.num.clamp(st.grid_span,1u64,n)}
             if col+span>n {col=0u64;x=box.content_x;y+=row_h+gap;row_h=0.0}
@@ -889,13 +914,7 @@ fn layout_flex_item(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:en
 }
 
 fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.css.ComputedStyles) -> f64 {
-    let items: Vec<engine.dom.NodeId> = []
-    for c in engine.dom.children_of(doc, box.node) {
-        if engine.dom.kind(doc, c) is engine.dom.NodeKind.Element {
-            let cst = flex_item_style(doc,cs,c,box.style)
-            if !(cst.display is engine.css.Display.None) && !out_of_flow(cst) { items.push(c) }
-        } else if engine.dom.kind(doc,c) is engine.dom.NodeKind.Text && count_nonspace(engine.dom.text_data(doc,c))>0u64 {items.push(c)}
-    }
+    let items=ordered_layout_nodes(doc,cs,box.node,true)
     if items.len() == 0 { return box.content_y }
     let gap = box.style.gap
     let n = items.len()
@@ -926,11 +945,11 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
         let basis: f64 = 0.0
         match cst.width {
             engine.css.Dim.Px { v } => {
-                if cst.box_sizing_border { basis = v } else { basis = v + pb }
+                if cst.box_sizing_border { basis = v } else { basis = v + pb };basis+=ce.ml+ce.mr
             },
             engine.css.Dim.Percent { v } => {
                 basis = box.content_w * v / 100.0
-                if !cst.box_sizing_border { basis = basis + pb }
+                if !cst.box_sizing_border { basis = basis + pb };basis+=ce.ml+ce.mr
             },
             engine.css.Dim.Auto => {
                 basis = shrink_content_width(doc, cs, c, cst, box.content_w) + pb + ce.ml + ce.mr
@@ -941,6 +960,29 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
         grows.push(cst.flex_grow)
         total = total + basis
     }
+    let row_start=0u64
+    let y=box.content_y
+    while row_start<n {
+        let row_end=row_start+1u64
+        if box.style.flex_wrap {
+            let used=bases[row_start]
+            while row_end<n && used+gap+bases[row_end]<=box.content_w {
+                used+=gap+bases[row_end]
+                row_end+=1u64
+            }
+        } else {row_end=n}
+        y=layout_flex_row(mut box,doc,cs,items[row_start..row_end],bases[row_start..row_end],grows[row_start..row_end],y)
+        row_start=row_end
+        if row_start<n {y+=gap}
+    }
+    y
+}
+
+fn layout_flex_row(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles,items:[engine.dom.NodeId],bases:[f64],grows:[f64],y:f64)->f64 {
+    let n=items.len
+    let total=0.0
+    for basis in bases {total+=basis}
+    let gap=box.style.gap
     let gaps_total = gap * (n - 1).to_f64()
     let free = box.content_w - total - gaps_total
     let target: Vec<f64> = []
@@ -980,7 +1022,7 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
         let ce = edges_of(cst, box.content_w)
         let pb = ce.pl + ce.pr + ce.bl + ce.br
         let cw = std.num.max<f64>(0.0, target[i] - pb - ce.ml - ce.mr)
-        let cb = layout_flex_item(doc,cs,c,box.style,x+ce.ml,box.content_y,box.content_w,Option.Some(cw))
+        let cb = layout_flex_item(doc,cs,c,box.style,x,y,box.content_w,Option.Some(cw))
         let outer = cb.h + ce.mt + ce.mb
         if outer > max_h { max_h = outer }
         x = x + target[i] + gap + extra_gap
@@ -993,7 +1035,7 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
         else if box.style.align_items is engine.css.Align.End { translate_box(mut cb, 0.0, extra) }
         box.children.push(cb)
     }
-    box.content_y + max_h
+    y+max_h
 }
 
 // ---------------------------------------------------------------------------
@@ -1205,4 +1247,29 @@ test "grid full-row and bounded span reserve tracks before auto placement" {
     assert b.children[1u64].x==0.0 && b.children[1u64].y==30.0
     assert b.children[2u64].x==110.0 && b.children[2u64].y==30.0
     assert b.children[3u64].w==210.0 && b.children[3u64].y==60.0
+}
+
+test "wrapped flex rows respect stable order and reserve a full-width item" {
+    let doc=engine.html.parse("<style>body{margin:0}.nav{display:flex;flex-wrap:wrap;gap:5px;width:100px}.nav div{width:40px;height:10px}#links{order:3;width:100%}</style><div class=nav><div id=logo></div><div id=links></div><div id=lang></div></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,100.0)
+    let r=layout_document(doc,cs,200.0,100.0)
+    let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".nav"))??r.root
+    let logo=b.children[0u64]
+    let lang=b.children[1u64]
+    let links=b.children[2u64]
+    assert logo.node.index==engine.css.query_selector(doc,doc.root,"#logo").index
+    assert lang.node.index==engine.css.query_selector(doc,doc.root,"#lang").index
+    assert links.node.index==engine.css.query_selector(doc,doc.root,"#links").index
+    assert logo.x==0.0 && lang.x==45.0 && lang.y==0.0
+    assert links.x==0.0 && links.y==15.0 && links.w==100.0
+}
+
+test "positioned translate percentages use the element box without changing sibling flow" {
+    let doc=engine.html.parse("<style>body{margin:0}.skip{position:absolute;top:10px;left:10px;width:20px;height:20px;transform:translateY(-150%)}p{margin:0;height:30px}</style><div class=skip></div><p>normal</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,100.0)
+    let r=layout_document(doc,cs,200.0,100.0)
+    let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".skip"))??r.root
+    let p=find_box(r.root,engine.dom.find_first(doc,doc.root,"p"))??r.root
+    assert b.x==10.0 && b.y==-20.0
+    assert p.y==0.0
 }
