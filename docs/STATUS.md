@@ -7,12 +7,12 @@ Scope: trusted local/loopback laboratory plus explicit static public HTTPS CLI e
 | Feature | Current scope | Missing or blocked |
 | --- | --- | --- |
 | HTML/DOM | Tolerant tokenizer, implied tags, common entities, arena IDs with generations, DOM mutations | Full WHATWG insertion modes, streaming, Encoding Standard, WPT |
-| CSS | Subset of selectors, shorthands, cascade, inline styles and UA defaults | Complete CSS syntax and CSSOM, dynamic pseudo-classes, external styles, broader properties |
-| Layout/paint | Blocks, inlines, wrapping, simple flex, CPU text/background/border | Grid, tables, floats, margin collapse, images, Unicode shaping, transforms, compositor |
+| CSS | Subset of selectors, shorthands, cascade, inline styles, linked CSS, inherited custom properties, partial media queries and UA defaults | Complete CSS syntax and CSSOM, dynamic pseudo-classes, broader properties |
+| Layout/paint | Blocks, inlines, wrapping, simple flex and fractional grid, CPU text/background/border, bounded PNG/JPEG/WebP and direct TrueType | Comprehensive grid, tables, floats, margin collapse, SVG, WOFF2, Unicode shaping, transforms, compositor |
 | JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
 | Network | HTTP/1.1 GET, strict framing, 32 KiB headers, 16 MiB decompression cap, bounded loopback worker with five-second broker deadline and same-origin redirects; experimental HTTPS CLI using pinned unaudited Blood TLS 1.3, no remote JS | HTTP/2/3, full Fetch policies and streams, kernel network isolation, deadlines in legacy direct headless mode, cookies/cache |
-| Browser UI | Real fixed 800×600 X11/XWayland viewport; internal address field, bounded history, reload, page clicks, typed internal link navigation and vertical wheel scroll; persistent one-document sandboxed child; experimental static HTTPS address entry with validated final URL and cancellable acquisition | Native Wayland/Windows adapters, general URL navigation, tabs, async renderer, resize/reflow, keyboard input, complete hit testing |
+| Browser UI | Fixed verified 800×600 X11/XWayland content with adaptive public chrome, separate navigation status, standard keyboard shortcuts, bounded history, page clicks/scroll, experimental static HTTPS with cancellable acquisition and same-origin link/resource policy | Native Wayland/Windows adapters, general URL navigation, tabs, async renderer, viewport reflow, complete hit testing |
 | Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp and per-process CPU/address-space/core limits with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
 | Release | Linux X11 and Windows headless pre-alpha artifact CI | Windows GUI, dependency/SBOM audit, signed distribution and updates |
 

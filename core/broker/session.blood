@@ -73,6 +73,7 @@ fn start_session_mode(renderer:str,epoch:u32,html:str,run_js:bool,remote:bool,st
     cmd.timeout_ns = SESSION_LIFETIME_NS
     let options = std.sys.SpawnOptions.piped()
     options.stderr = .Null
+    options.own_group = true
     let child = try { std.sys.spawn_io(cmd, options)? } catch { std.sys.IoError { .. } => return .None }
     let sent = send_bounded(mut child,request)
     if !sent { child.abort(); return .None }
@@ -90,7 +91,11 @@ pub fn session_event(mut s: LiveSession, kind: u8, x: u16, y: u16) -> Option<blo
     if !sent { return .None }
     let .Some(frame) = receive_frame(mut s.child, next, s.epoch) else { return .None }
     if kind != 2u8 && frame.link != bloodium.ipc.LinkIntent.Noop { return .None }
+    // Capabilities are known by the broker, not by renderer-provided flags.
+    // In particular, a compromised remote renderer must not make its forged
+    // native/local-page intent visible or replace the committed pixels.
     if frame.link is .Href{..} && !s.remote {return .None}
+    if s.remote && (frame.link is .Home || frame.link is .Demo) {return .None}
     s.id = next
     .Some(frame)
 }

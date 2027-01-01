@@ -74,6 +74,7 @@ try:
     def key(k):event(2,1,key=x.XKeysymToKeycode(d,k))
     wait_color(0x123456)
     active=children();assert len(active)==1
+    assert os.getpgid(active[0])==active[0], "renderer must own its process group"
     event(4,4,80,99,5)
     for _ in range(70):
         if not Path(f'/proc/{active[0]}').exists():break
