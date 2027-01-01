@@ -28,8 +28,10 @@ claim of completion.
    metadata and remote static GUI navigation (implemented). Bounded nonblocking
    acquisition, explicit cancel and worker reaping are now implemented in the
    Linux lab; BLS2 raises static HTML to 64 KiB with correlated chunks.
-   Streaming external resources, asynchronous rendering and deterministic TLS
-   fixtures remain.
+   The deterministic offline TLS 1.3 identity, trust and validity tests
+   are now implemented, including default DNS private-address denial.
+   External resource streaming, asynchronous rendering, broader PKI/revocation
+   policy and independent cryptographic review remain.
    Broaden HTTP semantics only
    under explicit policy. Prohibit remote scripting until isolation is proven.
 2. **Web compatibility in vertical slices:** compare reproducible local and
