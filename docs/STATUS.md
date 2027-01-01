@@ -435,3 +435,26 @@ session/viewport/link tests passed, including equal literal and
 character-reference frames. All eight W3C/IANA/portfolio/LendLoop
 captures are byte-identical to PR #14. Computed visibility and dynamic
 font selection remain pending.
+
+
+## Native scroll presentation
+
+The Linux X11/XWayland shell uploads validated viewport pixels to a
+server-side pixmap with dimensions bounded by the existing 1920×1200
+viewport limit. A single XCopyArea presents the complete page region;
+only uncovered window margins are filled separately. Expose/chrome
+updates reuse the backing pixels instead of re-uploading the image.
+Wheel input preserves its 120-pixel travel and drains queued input
+into one target with at most three progressive, correlated scroll
+frames. Slow renderer replies or an approaching IPC message cap reduce
+the remaining animation steps; clicks, key input and viewport changes
+discard pending motion. The renderer still paints a full viewport for
+each committed step; tile cache, damage tracking, native touchpad
+smooth-scroll events, GPU acceleration and asynchronous compositing
+remain future work.
+
+An X11 integration regression deliberately delays XPutImage after
+flushing earlier drawing requests. It verifies the previous page
+remains visible, the upload destination is offscreen, intermediate
+document offsets are visible, reverse scrolling restores the original
+position, and scrolling does not fetch the page again.
