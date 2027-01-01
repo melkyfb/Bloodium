@@ -40,22 +40,32 @@ fn no_mask()->Mask {Mask{ok:false,coverage:[]}}
 fn outline_mask(edges:Vec<Segment>,advance:f64,ascent:f64,descent:f64)->Mask {
     outline_mask_profile(edges,advance,ascent,descent,8u64,16u64)
 }
+@derive(Copy)
+struct GlyphCrossing {x:f64,step:i64}
 fn outline_mask_profile(edges:Vec<Segment>,advance:f64,ascent:f64,descent:f64,mw:u64,mh:u64)->Mask {
     if advance<=0.0 || ascent<=descent {return no_mask()}
     let pixels=Vec.filled(mw*mh,0u8)
-    // 2x2 supersampling, mapping the actual advance and font vertical metrics
-    // into the existing 8x16 layout cell. Winding rule handles glyph holes.
+    // Compute edge intersections once per subpixel row rather than once
+    // for every sample. Sweep left to right with the same nonzero winding
+    // rule (edges exactly on the sample are not counted to its right).
+    let crossings:Vec<GlyphCrossing>=[]
     for y in 0u64..mh*2u64 {
+        crossings.clear()
         let fy=ascent-(y.to_f64()+0.5)*(ascent-descent)/(mh*2u64).to_f64()
+        let winding=0i64
+        for e in edges {
+            if (e.a.y<=fy && e.b.y>fy) || (e.b.y<=fy && e.a.y>fy) {
+                let hit=e.a.x+(fy-e.a.y)*(e.b.x-e.a.x)/(e.b.y-e.a.y)
+                let step=if e.b.y>e.a.y {1i64} else {-1i64}
+                crossings.push(GlyphCrossing{x:hit,step:step})
+                winding+=step
+            }
+        }
+        crossings.sort_by {a,b=>if a.x<b.x {.Less} else if a.x>b.x {.Greater} else {.Equal}}
+        let i=0u64
         for x in 0u64..mw*2u64 {
             let fx=(x.to_f64()+0.5)*advance/(mw*2u64).to_f64()
-            let winding=0i64
-            for e in edges {
-                if (e.a.y<=fy && e.b.y>fy) || (e.b.y<=fy && e.a.y>fy) {
-                    let hit=e.a.x+(fy-e.a.y)*(e.b.x-e.a.x)/(e.b.y-e.a.y)
-                    if hit>fx {winding+=if e.b.y>e.a.y {1i64} else {-1i64}}
-                }
-            }
+            while i<crossings.len() && crossings[i].x<=fx {winding-=crossings[i].step;i+=1u64}
             if winding!=0i64 {
                 let at=(y/2u64)*mw+x/2u64
                 pixels[at]+=1u8
@@ -68,6 +78,9 @@ fn outline_mask_profile(edges:Vec<Segment>,advance:f64,ascent:f64,descent:f64,mw
 
 pub fn font_atlas(raw:[u8],key:u64)->Option<FontAtlas> {
     font_atlas_profile(raw,key,8u64,16u64)
+}
+fn author_font_atlas(raw:[u8],key:u64)->Option<FontAtlas> {
+    font_atlas_profile(raw,key,32u64,48u64)
 }
 fn font_atlas_profile(raw:[u8],key:u64,mw:u64,mh:u64)->Option<FontAtlas> {
     if raw.len==0u64 || raw.len>524288u64 || key==0u64 {return .None}
@@ -214,4 +227,58 @@ test "bundled sans atlas has proportional Latin-1 metrics and smooth coverage" {
     assert mask.ok && mask.coverage.len()==1536u64
     assert mask.coverage.contains(63u8) || mask.coverage.contains(127u8) || mask.coverage.contains(191u8)
     assert decode_bundled_atlas("AAAA",BUNDLED_REGULAR_KEY).is_none()
+}
+
+test "author glyph atlas uses high-resolution cells while preserving proportional advance" {
+    let raw=std.enc.hex_decode_vec("000100000007004000020030636d6170000c00740000007c0000002c676c796603be067c000000a80000002268656164616b43a1000000cc0000003668686561057a01930000010400000024686d747804b0006400000128000000086c6f63610011000000000130000000066d61787000040006000001380000002000000001000300010000000c00040020000000040004000100000041ffff00000041ffffffc000010000000000010064000001f402bc0003000001010101006401900000fe700000000002bc000000000001000000010000000000005f0f3cf5000003e80000000000000000000000000000000000000000025802bc000000080002000000000000000100000320ff3800000258000000000258000100000000000000000000000000000002025800000258006400000000001100000001000000020004000100000000000200000000000000000000000000000000")?
+    let .Some(a)=decode_external_font(raw,"font/ttf",10u64) else {assert false;return}
+    assert a.mask_w==32u64 && a.mask_h==48u64
+    assert a.advances[33u64]==614u16 && a.masks[33u64].coverage.len()==1536u64
+}
+
+// Independent former brute-force winding implementation for exact regression.
+fn outline_mask_reference(edges:Vec<Segment>,advance:f64,ascent:f64,descent:f64,mw:u64,mh:u64)->Mask {
+    if advance<=0.0 || ascent<=descent {return no_mask()}
+    let pixels=Vec.filled(mw*mh,0u8)
+    // 2x2 supersampling, mapping the actual advance and font vertical metrics
+    // into the existing 8x16 layout cell. Winding rule handles glyph holes.
+    for y in 0u64..mh*2u64 {
+        let fy=ascent-(y.to_f64()+0.5)*(ascent-descent)/(mh*2u64).to_f64()
+        for x in 0u64..mw*2u64 {
+            let fx=(x.to_f64()+0.5)*advance/(mw*2u64).to_f64()
+            let winding=0i64
+            for e in edges {
+                if (e.a.y<=fy && e.b.y>fy) || (e.b.y<=fy && e.a.y>fy) {
+                    let hit=e.a.x+(fy-e.a.y)*(e.b.x-e.a.x)/(e.b.y-e.a.y)
+                    if hit>fx {winding+=if e.b.y>e.a.y {1i64} else {-1i64}}
+                }
+            }
+            if winding!=0i64 {
+                let at=(y/2u64)*mw+x/2u64
+                pixels[at]+=1u8
+            }
+        }
+    }
+    for i in 0u64..pixels.len() {pixels[i]=(pixels[i].to_u64()*255u64/4u64).to_u8()}
+    Mask{ok:true,coverage:pixels}
+}
+
+test "scanline glyph sweep matches brute winding at low and high resolution" {
+    let shape=fresh_outline()
+    text.font.OutlineSink.move_to(mut shape,-1.0f32,0.0f32)
+    text.font.OutlineSink.line_to(mut shape,8.0f32,0.0f32)
+    text.font.OutlineSink.quad_to(mut shape,11.0f32,8.0f32,8.0f32,16.0f32)
+    text.font.OutlineSink.line_to(mut shape,-1.0f32,16.0f32)
+    text.font.OutlineSink.close(mut shape)
+    // Opposite winding creates a hole, including sample-aligned edges.
+    text.font.OutlineSink.move_to(mut shape,2.25f32,3.5f32)
+    text.font.OutlineSink.line_to(mut shape,2.25f32,12.5f32)
+    text.font.OutlineSink.line_to(mut shape,6.25f32,12.5f32)
+    text.font.OutlineSink.line_to(mut shape,6.25f32,3.5f32)
+    text.font.OutlineSink.close(mut shape)
+    for (w,h) in [(8u64,16u64),(32u64,48u64)] {
+        let expected=outline_mask_reference(shape.edges,8.0,16.0,0.0,w,h)
+        let actual=outline_mask_profile(shape.edges,8.0,16.0,0.0,w,h)
+        assert actual.ok && actual.coverage==expected.coverage
+    }
 }

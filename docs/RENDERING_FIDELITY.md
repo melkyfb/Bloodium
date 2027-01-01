@@ -323,3 +323,23 @@ specifications:
   with fonttools[woff]. Actual responsive website frames were captured at
   1600x900 and 480x800. The low-resolution atlas remains visibly pixelated;
   this is a typography milestone, not full browser conformance.
+
+### High-resolution author typography
+
+The author-font atlas now uses 32x48 coverage cells (12x the 8x16
+pixel count), with 2x2 supersampling. Instead of testing every edge for
+every pixel sample, the rasterizer collects and sorts scanline edge
+intersections and sweeps the same nonzero winding rule; it preserves
+sample equality with the former brute-force implementation at both
+resolutions, including curves, an oppositely wound hole and sample-aligned
+edges. Proportional advances are unchanged. The pinned portable atlas
+assets remain unchanged.
+
+214 permanent Blood tests passed. Session, viewport and link integrations
+passed; all four real variable-vs-static pixel comparisons passed again
+at the higher resolution. Fresh HTTP 200 melky.tech/en fetched Manrope
+Latin and Instrument Sans Latin, rendered at 1600x900 and 480x800. The
+initial renderer frame completed in approximately 0.061 seconds in this
+one local run (not a general performance benchmark). The heading can
+still show scaling artifacts and the navigation/CTA layout remains a
+CSS fidelity target.
