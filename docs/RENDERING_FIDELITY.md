@@ -152,3 +152,13 @@ test results, not compatibility percentages. Extension work remains deferred.
   intrinsic spacing still need polish; WOFF2 remains unsupported.
   Xvfb executable unavailable on this local machine; the release script
   now includes responsive tests in CI. No new release published.
+
+- Flex row max-content measurement now sums participating outer item widths
+  and horizontal gaps (column uses the widest item), ignoring whitespace-only
+  anonymous nodes and out-of-flow nodes. Distinct nonnegative pixel-resolved
+  row/column gaps work for flex and fractional grid. Explicit shrink factors,
+  definite min/max constraints and nowrap automatic minima are respected
+  with bounded redistribution; full min-content and flex-basis sizing,
+  percentage gaps, and the complete Flexbox algorithm remain future work.
+  The same public melky.tech capture at 1600×900 and 480×800 now shows the
+  navigation as separated single-line labels instead of cramped text.

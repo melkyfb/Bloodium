@@ -365,7 +365,9 @@ pub struct Style {
     pub justify_content: Justify
     pub align_items: Align
     pub justify_items: Align
-    pub gap: f64
+    pub row_gap: f64
+    pub column_gap: f64
+    pub flex_shrink: f64
     pub flex_grow: f64
     pub line_height: f64
     pub list_bullet: bool
@@ -431,7 +433,9 @@ pub fn Style.initial() -> Style {
         justify_content: Justify.Start
         align_items: Align.Stretch
         justify_items: Align.Stretch
-        gap: 0.0
+        row_gap: 0.0
+        column_gap: 0.0
+        flex_shrink: 1.0
         flex_grow: 0.0
         line_height: 1.25
         list_bullet: false

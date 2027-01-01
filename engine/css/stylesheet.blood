@@ -851,9 +851,24 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         },
         "grid-column" => {if parse_grid_span(value) is .Some(span) {s.grid_span=span}},
         "grid-template-columns" => {if parse_grid_tracks(v) is .Some(tracks) {s.grid_tracks=tracks}}
-        "gap" | "row-gap" | "column-gap" => {
-            let d = parse_dim(v.clone(), fs, root_fs, vw, vh)
-            if d is .Some(Dim.Px { v: px }) { s.gap = px }
+        "gap" => {
+            let parts=split_tokens(v)
+            if parts.len()==1u64 || parts.len()==2u64 {
+                let r=parse_dim(parts[0u64],fs,root_fs,vw,vh)
+                let c=if parts.len()==2u64 {parse_dim(parts[1u64],fs,root_fs,vw,vh)} else {r}
+                if r is .Some(Dim.Px{v:row}) && c is .Some(Dim.Px{v:col}) {
+                    if row>=0.0 && col>=0.0 {s.row_gap=row;s.column_gap=col}
+                }
+            }
+        },
+        "row-gap" | "column-gap" => {
+            if parse_dim(v.clone(),fs,root_fs,vw,vh) is .Some(Dim.Px{v:px}) && px>=0.0 {
+                if name=="row-gap" {s.row_gap=px} else {s.column_gap=px}
+            }
+        },
+        "flex-shrink" => {
+            let parsed:Option<f64>=try std.num.parse_f64(v)
+            if parsed is .Some(f) && f>=0.0 && f<=10000.0 {s.flex_shrink=f}
         },
         "flex-grow" | "flex" => {
             let f = try { std.num.parse_f64(v.clone())? } catch { std.Malformed { .. } => 0.0 }

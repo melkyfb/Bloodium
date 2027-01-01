@@ -151,6 +151,24 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
         return collapsed_width(cs,style,engine.dom.text_data(doc,node))
     }
     if !(k is engine.dom.NodeKind.Element) { return 0.0 }
+    if style.display is engine.css.Display.Flex || style.display is engine.css.Display.InlineFlex {
+        // A flex row's max-content width is the sum of participating items,
+        // including definite gaps; a column uses the widest item.
+        let width=0.0
+        let n=0u64
+        for c in ordered_layout_nodes(doc,cs,node,true) {
+            let child=flex_item_style(doc,cs,c,style)
+            let w=if engine.dom.kind(doc,c) is engine.dom.NodeKind.Text {
+                collapsed_width(cs,child,engine.dom.text_data(doc,c))
+            } else {box_outer_intrinsic(doc,cs,c,child)}
+            if style.flex_direction is engine.css.FlexDirection.Row {
+                if n>0u64 {width+=style.column_gap}
+                width+=w
+            } else {width=std.num.max(width,w)}
+            n+=1u64
+        }
+        return width
+    }
     let width: f64 = 0.0
     let run: f64 = 0.0
     let max_run: f64 = 0.0
@@ -618,7 +636,8 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
 fn count_nonspace(s: str) -> u64 {
     let n: u64 = 0
     for i in 0..s.len() {
-        if s.byte(i) != ' ' { n = n + 1 }
+        let b=s.byte(i)
+        if b!=32u8 && b!=9u8 && b!=10u8 && b!=13u8 && b!=12u8 {n+=1u64}
     }
     n
 }
@@ -678,7 +697,7 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
         engine.css.Dim.Percent { v } => std.num.max<f64>(0.0, if style.box_sizing_border { cb_w * v / 100.0 - hb } else { cb_w * v / 100.0 }),
         _ => -1.0,
     };
-    if max_w >= 0.0 && content_w > max_w { content_w = max_w }
+    if max_w >= 0.0 && content_w > max_w { content_w = std.num.max(min_w,max_w) }
 
     // Auto margins.
     let ml = if e.ml_auto { 0.0 } else { e.ml }
@@ -888,7 +907,8 @@ fn flush_grid_row(mut box:LayoutBox,placed:Vec<LayoutBox>,height:f64,y:f64)->f64
 fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles,preferred:f64)->f64 {
     let tracks=box.style.grid_tracks
     let n=std.num.clamp(tracks.count,1u64,8u64)
-    let gap=std.num.max(0.0,box.style.gap)
+    let gap=std.num.max(0.0,box.style.column_gap)
+    let row_gap=std.num.max(0.0,box.style.row_gap)
     let width=std.num.max(0.0,box.content_w-gap*(n-1u64).to_f64())
     let sum=0.0
     for i in 0u64..n {sum+=tracks.weights[i]}
@@ -913,7 +933,7 @@ fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
         if col+span>n {
             bottom=flush_grid_row(mut box,placed,row_h,y)
             placed.clear()
-            col=0u64;x=box.content_x;y=bottom+gap;row_h=0.0
+            col=0u64;x=box.content_x;y=bottom+row_gap;row_h=0.0
         }
         let cell=gap*(span-1u64).to_f64()
         for i in col..col+span {cell+=width*tracks.weights[i]/sum}
@@ -934,7 +954,7 @@ fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
         if col==n {
             bottom=flush_grid_row(mut box,placed,row_h,y)
             placed.clear()
-            col=0u64;x=box.content_x;y=bottom+gap;row_h=0.0
+            col=0u64;x=box.content_x;y=bottom+row_gap;row_h=0.0
         } else {x+=cell+gap}
     }
     if placed.len()>0u64 {bottom=flush_grid_row(mut box,placed,row_h,y)}
@@ -967,7 +987,8 @@ fn layout_flex_item(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:en
 fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.css.ComputedStyles) -> f64 {
     let items=ordered_layout_nodes(doc,cs,box.node,true)
     if items.len() == 0 { return box.content_y }
-    let gap = box.style.gap
+    let gap = box.style.column_gap
+    let row_gap=box.style.row_gap
     let n = items.len()
     if box.style.flex_direction is engine.css.FlexDirection.Column {
         let y = box.content_y
@@ -980,36 +1001,48 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
             let ov: Option<f64> = if cst.width is engine.css.Dim.Auto { Option.Some(cw) } else { Option.None }
             let cb = layout_flex_item(doc,cs,c,box.style,box.content_x,y,box.content_w,ov)
             box.children.push(cb)
-            y = y + box.children[box.children.len() - 1].h + box.children[box.children.len() - 1].margin_top + box.children[box.children.len() - 1].margin_bottom + gap
+            y = y + box.children[box.children.len() - 1].h + box.children[box.children.len() - 1].margin_top + box.children[box.children.len() - 1].margin_bottom + row_gap
         }
         let last = box.children[box.children.len() - 1]
         return last.y + last.h + last.margin_bottom
     }
-    // Row: compute flex basis outer widths.
+    // Use outer flex bases and explicit limits in the same coordinate system.
     let bases: Vec<f64> = []
     let grows: Vec<f64> = []
-    let total: f64 = 0.0
+    let shrinks: Vec<f64> = []
+    let minimums:Vec<f64>=[]
+    let maximums:Vec<f64>=[]
     for c in items {
         let cst = flex_item_style(doc,cs,c,box.style)
         let ce = edges_of(cst, box.content_w)
         let pb = ce.pl + ce.pr + ce.bl + ce.br
-        let basis: f64 = 0.0
-        match cst.width {
-            engine.css.Dim.Px { v } => {
-                if cst.box_sizing_border { basis = v } else { basis = v + pb };basis+=ce.ml+ce.mr
-            },
-            engine.css.Dim.Percent { v } => {
-                basis = box.content_w * v / 100.0
-                if !cst.box_sizing_border { basis = basis + pb };basis+=ce.ml+ce.mr
-            },
-            engine.css.Dim.Auto => {
-                basis = shrink_content_width(doc, cs, c, cst, box.content_w) + pb + ce.ml + ce.mr
-            },
+        let margins=ce.ml+ce.mr
+        let base_content=match cst.width {
+            engine.css.Dim.Px{v}=>if cst.box_sizing_border {std.num.max(0.0,v-pb)} else {std.num.max(0.0,v)},
+            engine.css.Dim.Percent{v}=>if cst.box_sizing_border {std.num.max(0.0,box.content_w*v/100.0-pb)} else {std.num.max(0.0,box.content_w*v/100.0)},
+            engine.css.Dim.Auto=>max_content_width(doc,cs,c,cst),
         }
-        if basis <= 0.0 { basis = 1.0 }
+        let minimum=pb+margins
+        if !(cst.min_width is engine.css.Dim.Auto) {
+            let v=engine.css.resolve_dim(cst.min_width,box.content_w)
+            minimum=std.num.max(pb,if cst.box_sizing_border {v} else {v+pb})+margins
+        } else if !cst.overflow_hidden && cst.white_space is engine.css.WhiteSpace.NoWrap {
+            // A nonwrapping item cannot narrow below its text width; a
+            // definite preferred width caps the automatic minimum.
+            minimum=std.num.max(minimum,base_content+pb+margins)
+        }
+        let maximum=1000000000.0
+        if !(cst.max_width is engine.css.Dim.Auto) {
+            let v=engine.css.resolve_dim(cst.max_width,box.content_w)
+            maximum=std.num.max(pb,if cst.box_sizing_border {v} else {v+pb})+margins
+        }
+        maximum=std.num.max(minimum,maximum)
+        let basis=std.num.clamp(base_content+pb+margins,minimum,maximum)
         bases.push(basis)
         grows.push(cst.flex_grow)
-        total = total + basis
+        shrinks.push(cst.flex_shrink*base_content)
+        minimums.push(minimum)
+        maximums.push(maximum)
     }
     let row_start=0u64
     let y=box.content_y
@@ -1022,35 +1055,42 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
                 row_end+=1u64
             }
         } else {row_end=n}
-        y=layout_flex_row(mut box,doc,cs,items[row_start..row_end],bases[row_start..row_end],grows[row_start..row_end],y)
+        y=layout_flex_row(mut box,doc,cs,items[row_start..row_end],bases[row_start..row_end],grows[row_start..row_end],shrinks[row_start..row_end],minimums[row_start..row_end],maximums[row_start..row_end],y)
         row_start=row_end
-        if row_start<n {y+=gap}
+        if row_start<n {y+=row_gap}
     }
     y
 }
 
-fn layout_flex_row(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles,items:[engine.dom.NodeId],bases:[f64],grows:[f64],y:f64)->f64 {
+fn layout_flex_row(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles,items:[engine.dom.NodeId],bases:[f64],grows:[f64],shrinks:[f64],minimums:[f64],maximums:[f64],y:f64)->f64 {
     let n=items.len
     let total=0.0
     for basis in bases {total+=basis}
-    let gap=box.style.gap
+    let gap=box.style.column_gap
     let gaps_total = gap * (n - 1).to_f64()
     let free = box.content_w - total - gaps_total
-    let target: Vec<f64> = []
-    let grow_sum: f64 = 0.0
-    for g in grows { if g > 0.0 { grow_sum = grow_sum + g } }
-    if free > 0.0 && grow_sum > 0.0 {
-        for i in 0..n {
-            target.push(bases[i] + free * grows[i] / grow_sum)
+    let target=bases.to_vec()
+    let weights=if free>=0.0 {grows.to_vec()} else {shrinks.to_vec()}
+    // Redistribute leftover space after clamping. Limit the number of passes
+    // defensively; if constraints prevent a fit, overflow rather than overlap.
+    let leftover=free
+    for _ in 0u64..16u64 {
+        if leftover>-0.0001 && leftover<0.0001 {break}
+        let sum=0.0
+        for i in 0u64..n {
+            if (leftover>0.0 && target[i]<maximums[i]) || (leftover<0.0 && target[i]>minimums[i]) {sum+=weights[i]}
         }
-    } else if free < 0.0 {
-        // Shrink proportionally when the line overflows.
-        for i in 0..n {
-            let share = bases[i] / total
-            target.push(std.num.max<f64>(0.0, bases[i] + free * share))
+        if sum<=0.0 {break}
+        let applied=0.0
+        for i in 0u64..n {
+            if weights[i]<=0.0 {continue}
+            if (leftover>0.0 && target[i]>=maximums[i]) || (leftover<0.0 && target[i]<=minimums[i]) {continue}
+            let v=std.num.clamp(target[i]+leftover*weights[i]/sum,minimums[i],maximums[i])
+            applied+=v-target[i]
+            target[i]=v
         }
-    } else {
-        for i in 0..n { target.push(bases[i]) }
+        if applied>-0.0001 && applied<0.0001 {break}
+        leftover-=applied
     }
     let used: f64 = 0.0
     for t in target { used = used + t }
@@ -1076,7 +1116,7 @@ fn layout_flex_row(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.Compu
         let cb = layout_flex_item(doc,cs,c,box.style,x,y,box.content_w,Option.Some(cw))
         let outer = cb.h + ce.mt + ce.mb
         if outer > max_h { max_h = outer }
-        x = x + target[i] + gap + extra_gap
+        x = x + std.num.max(target[i],cb.w+cb.margin_left+cb.margin_right) + gap + extra_gap
         placed.push(cb)
     }
     for cbi in placed {
@@ -1411,4 +1451,32 @@ test "fixed box uses viewport insets instead of a nested parent and leaves flow 
     let content=find_box(r.root,engine.css.query_selector(doc,doc.root,".content"))??r.root
     assert bar.x==15.0 && bar.y==10.0 && bar.w==165.0 && bar.h==20.0
     assert content.x==30.0 && content.y==30.0
+}
+
+test "nested flex intrinsic width sums visible row items and column gaps" {
+    let doc=engine.html.parse("<style>body{margin:0}nav{display:flex;width:300px;gap:8px}.links{display:flex;column-gap:12px;row-gap:30px}.links a{display:inline-flex;min-width:44px;height:20px}.links .hidden{display:none}</style><nav><div class=links><a>A</a> \n <a>B</a><a class=hidden>Hidden</a><a>C</a></div><div>End</div></nav>")
+    let cs=engine.css.compute_document_styles(doc,400.0,200.0)
+    let r=layout_document(doc,cs,400.0,200.0)
+    let links=find_box(r.root,engine.css.query_selector(doc,doc.root,".links"))??r.root
+    assert links.w==156.0 && links.children.len()==3u64
+    assert links.children[0u64].w==44.0 && links.children[1u64].x==56.0 && links.children[2u64].x==112.0
+}
+
+test "separate row and column gaps apply to flex wraps and grid rows" {
+    let doc=engine.html.parse("<style>body{margin:0}.f{display:flex;width:110px;flex-wrap:wrap;gap:20px 10px}.f div,.g div{width:50px;height:10px}.g{display:grid;width:110px;grid-template-columns:1fr 1fr;gap:20px 10px}</style><div class=f><div></div><div></div><div></div></div><div class=g><div></div><div></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,400.0,200.0)
+    let r=layout_document(doc,cs,400.0,200.0)
+    let f=find_box(r.root,engine.css.query_selector(doc,doc.root,".f"))??r.root
+    let g=find_box(r.root,engine.css.query_selector(doc,doc.root,".g"))??r.root
+    assert f.children[1u64].x==60.0 && f.children[2u64].y==30.0 && f.h==40.0
+    assert g.children[1u64].x==60.0 && g.children[2u64].y==g.y+30.0 && g.h==40.0
+}
+
+test "flex row respects explicit shrink zero and frozen minimum width" {
+    let doc=engine.html.parse("<style>body{margin:0}.f{display:flex;width:200px;gap:10px}.f div{width:100px;height:20px}.a{flex-shrink:0}.b{min-width:50px}</style><div class=f><div class=a></div><div class=b></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,400.0,200.0)
+    let r=layout_document(doc,cs,400.0,200.0)
+    let f=find_box(r.root,engine.css.query_selector(doc,doc.root,".f"))??r.root
+    assert f.children[0u64].w==100.0 && f.children[1u64].w==50.0 && f.children[2u64].w==30.0
+    assert f.children[1u64].x==110.0 && f.children[2u64].x==170.0
 }
