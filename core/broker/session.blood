@@ -1,0 +1,69 @@
+/// Persistent one-document transport. One outstanding message at a time;
+/// explicit ownership of the child, a bounded lifetime and response validation.
+namespace bloodium.broker
+
+pub struct LiveSession {
+    child: std.sys.IoChild
+    id: u32
+    epoch: u32
+}
+
+pub struct SessionStart {
+    pub session: LiveSession
+    pub frame: bloodium.ipc.SessionFrame
+}
+
+// Linux PIPE_BUF is 4096: the initial write fits an empty pipe atomically.
+// Small command writes follow only after a complete prior response.
+pub const MAX_INTERACTIVE_HTML: u64 = 4072u64
+
+const SESSION_LIFETIME_NS: u64 = 600000000000u64
+const SESSION_RESPONSE_NS: u64 = 5000000000u64
+
+fn receive_frame(mut child: std.sys.IoChild, id: u32, epoch: u32) -> Option<bloodium.ipc.SessionFrame> needs { std.sys.Clock } {
+    let expected = bloodium.ipc.HEADER_SIZE + bloodium.ipc.MAX_RASTER_BYTES
+    let started = std.sys.Clock.now()
+    let out = std.bytes.Bytes.new()
+    while out.len() < expected {
+        let elapsed = std.sys.Clock.now() - started
+        if elapsed >= SESSION_RESPONSE_NS { return .None }
+        let n = try { child.read_stdout_within(mut out, SESSION_RESPONSE_NS - elapsed)? } catch { std.sys.IoError { .. } => return .None }
+        if n == 0u64 || out.len() > expected { return .None }
+    }
+    bloodium.ipc.session_decode_response(out.view_of(), id, epoch)
+}
+
+pub fn start_session(renderer: str, epoch: u32, html: str, run_js: bool) -> Option<SessionStart> needs { std.sys.Process, std.sys.Clock } {
+    if !renderer.starts_with("/") || html.len() > MAX_INTERACTIVE_HTML { return .None }
+    let request = bloodium.ipc.session_load(epoch, html, run_js)
+    if request.len() == 0u64 { return .None }
+    let cmd = std.sys.command(renderer)
+    cmd.env = .Some([])
+    cmd.timeout_ns = SESSION_LIFETIME_NS
+    let options = std.sys.SpawnOptions.piped()
+    options.stderr = .Null
+    let child = try { std.sys.spawn_io(cmd, options)? } catch { std.sys.IoError { .. } => return .None }
+    let sent = try { child.write_all(request)?; true } catch { std.sys.IoError { .. } => false }
+    if !sent { child.abort(); return .None }
+    let .Some(frame) = receive_frame(mut child, 1u32, epoch) else { child.abort(); return .None }
+    if frame.link != bloodium.ipc.LinkIntent.Noop { child.abort(); return .None }
+    .Some(SessionStart { session: LiveSession { child: child, id: 1u32, epoch: epoch }, frame: frame })
+}
+
+pub fn session_event(mut s: LiveSession, kind: u8, x: u16, y: u16) -> Option<bloodium.ipc.SessionFrame> needs { std.sys.Clock } {
+    if s.id >= bloodium.ipc.SESSION_MAX_MESSAGES { return .None }
+    let next = s.id + 1u32
+    let request = bloodium.ipc.session_command(kind, next, s.epoch, x, y)
+    if request.len() == 0u64 { return .None }
+    let sent = try { s.child.write_all(request)?; true } catch { std.sys.IoError { .. } => false }
+    if !sent { return .None }
+    let .Some(frame) = receive_frame(mut s.child, next, s.epoch) else { return .None }
+    if kind != 2u8 && frame.link != bloodium.ipc.LinkIntent.Noop { return .None }
+    s.id = next
+    .Some(frame)
+}
+
+pub fn close_session(move s: LiveSession) needs { std.sys.Process } {
+    let LiveSession { child, id: _, epoch: _ } = move s
+    child.abort()
+}

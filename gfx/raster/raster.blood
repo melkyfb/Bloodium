@@ -74,10 +74,14 @@ pub fn fill_rect(mut img: Image, x: f64, y: f64, w: f64, h: f64, color: u32) {
     let r = ((color >> 16u32) & 255u32).to_u8()
     let g = ((color >> 8u32) & 255u32).to_u8()
     let b = (color & 255u32).to_u8()
-    let x0 = floor_i64(x)
-    let y0 = floor_i64(y)
-    let x1 = ceil_i64(x + w)
-    let y1 = ceil_i64(y + h)
+    // Clip in floating-point before conversion or looping. Huge off-screen
+    // rectangles must not cost proportional time or overflow integer conversion.
+    if std.f64.is_nan(x) || std.f64.is_nan(y) || std.f64.is_nan(w) || std.f64.is_nan(h) || w <= 0.0 || h <= 0.0 { return }
+    if std.f64.is_infinite(x) || std.f64.is_infinite(y) { return }
+    let x0 = floor_i64(std.num.clamp(x, 0.0, img.w.to_f64()))
+    let y0 = floor_i64(std.num.clamp(y, 0.0, img.h.to_f64()))
+    let x1 = ceil_i64(std.num.clamp(x + w, 0.0, img.w.to_f64()))
+    let y1 = ceil_i64(std.num.clamp(y + h, 0.0, img.h.to_f64()))
     let yy = y0
     while yy < y1 {
         let xx = x0
@@ -297,4 +301,13 @@ test "png encoder emits a valid structure" {
     assert png[8] == 0u8 && png[9] == 0u8 && png[10] == 0u8 && png[11] == 13u8
     assert png[12] == 73u8 && png[13] == 72u8 && png[14] == 68u8 && png[15] == 82u8
     assert crc32_update(0u32, [73u8, 69u8, 78u8, 68u8]) == 0xAE426082u32
+}
+
+
+test "huge rectangles clip before visiting pixels" {
+    let img = Image.new(4u64, 4u64, 0xff112233u32)
+    fill_rect(mut img, -1000000000.0, -1000000000.0, 2000000000.0, 2000000000.0, 0xffaabbccu32)
+    assert img.px[0] == 0xaau8 && img.px[1] == 0xbbu8 && img.px[2] == 0xccu8
+    let last = img.px.len() - 4u64
+    assert img.px[last] == 0xaau8 && img.px[last+1u64] == 0xbbu8 && img.px[last+2u64] == 0xccu8
 }

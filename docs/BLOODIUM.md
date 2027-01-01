@@ -1,0 +1,68 @@
+# Bloodium architecture decision
+
+**ADR-001 — same monorepo, distinct public engine boundary — accepted for the initial architecture.**
+
+Bloodium is an independent Blood implementation of browser-platform behavior, inspired by Chromium's process and layering architecture. It is not Chromium translated mechanically and makes no compatibility, affiliation, or ABI claim. HematoBrowser is the first embedder. HematoOS may later embed Bloodium through a constrained host interface after the portable contract stabilizes. Keep one source of truth and one test suite until the engine has an actual stable distribution boundary.
+
+The full [v2 engineering specification](SPECIFICATION_V2.md) defines 32 requirement domains, release gates, and verification evidence.
+
+## Working boundary
+
+```
+app/headless        app/broker → sandboxed renderer → app/browser
+      |                    |
+      +---- Bloodium API --+
+                |
+      HTML → DOM → JS subset → CSS → Layout → Paint → CPU RGBA/PNG
+
+Resource acquisition, files, and current HTTP/1.1 remain outside Bloodium.
+```
+
+`bloodium.render(html, width, height, run_js)` accepts already-acquired trusted HTML at caller-validated viewport dimensions. It returns a `Page` containing document, computed styles, layout, script diagnostics and step count. `serialized_dom`, `rendered_text`, `layout_tree`, `raster`, and `screenshot_png` are reusable outputs without filesystem, network or window permissions. The API is experimental and exposes internal types; do not freeze an external ABI. Existing headless flags and behavior are retained. The experimental GUI displays a validated fixed-size RGBA frame after a one-shot broker/renderer exchange; no HTML or JavaScript enters the shell. The render call has no direct external resource access but is **not** an OS sandbox, and this API must not be used for hostile content. No concurrent mutation, incremental reload, remote resource fetching, or interactive event loop is claimed.
+
+## Chromium reference mapping and incremental delivery
+
+| Chromium concept | Bloodium direction | Current evidence |
+| --- | --- | --- |
+| Blink | HTML/DOM/CSS/layout modules behind renderer boundary | Partial static subset |
+| V8 | Own ECMAScript and Wasm runtime | AST interpreter, ES5-like subset only; no Wasm |
+| Skia / compositor | CPU raster then validated display lists and GPU compositor | CPU bitmap font, RGBA and PNG |
+| Mojo / content | Versioned typed IPC and broker-owned renderer lifecycle | One-shot BLDM plus persistent BLS1 per-document typed click/scroll/RGBA; no authenticated multi-origin channel |
+| Network Service | Separate process with Fetch, DNS, HTTP, TLS/PKI | Strict HTTP/1.1 subset, dedicated bounded loopback acquisition worker; no TLS |
+| Browser shell | HematoBrowser (Linux/Windows) | Linux X11/XWayland fixed viewport; two registered local pages, address bar/history, persistent click, scroll and typed registered link navigation; no general URL navigation |
+
+The first [one-shot broker/renderer protocol](IPC_V1.md) has now been implemented, verified in the laboratory. It is supplemented by the preliminary [Linux renderer seccomp filter](SANDBOX_LINUX.md), not a complete audited sandbox or persistent service layer. The next milestone is not feature parity: split navigation coordination from rendering, add a deny-by-default renderer process with bounded IPC and authenticated document epochs, and implement Blood platform adapters in Linux/Windows. Require tests proving a hostile renderer cannot access files or network, malformed IPC is rejected, and a crash leaves the shell alive. Then connect CPU surface, address bar, tabs and local navigation. Only after those gates extend HTML/CSS, script & event-loop semantics, external resources, Wasm, and TLS. Continue reference-driven standards tests and fuzzing; defer JIT, GPU, HTTP/3 and advanced APIs. Never port a C shim as a shortcut; fix missing Blood capabilities upstream or in the fork.
+
+## References and provenance
+
+- [Chromium source tree](https://github.com/chromium/chromium)
+- [Chromium process architecture](https://www.chromium.org/developers/design-documents/multi-process-architecture/)
+- [Chromium process model and site isolation](https://chromium.googlesource.com/chromium/src.git/+/HEAD/docs/process_model_and_site_isolation.md)
+- [Chromium Mojo and services](https://github.com/chromium/chromium/blob/main/docs/mojo_and_services.md)
+- [WHATWG HTML](https://html.spec.whatwg.org/), [WPT](https://web-platform-tests.org/), [ECMAScript](https://tc39.es/ecma262/), [Test262](https://github.com/tc39/test262), [Wasm specification](https://webassembly.github.io/spec/)
+
+No Chromium source was copied. If later porting code rather than implementing from standards, record source file, pinned commit, applicable license, attribution, and review before incorporation; do not assume the top-level license covers every third-party dependency.
+
+
+## Extension platform direction
+
+Chrome Manifest V3 compatibility is now an explicit requirement. Keep extension
+principals, permission decisions and worker lifecycle outside the page
+interpreter. A separate trusted profile module owns durable snapshot I/O;
+renderers never acquire filesystem capabilities or restore grants from disk.
+A synthetic isolated realm now exposes bounded native Chrome API calls
+through a browser-owned, document-bound capability snapshot; no storage or
+manifest data is passed to an ordinary page realm. The transaction lab
+requires successful execution and a second broker validation before changing
+its own storage and the DOM; durable disk snapshots remain broker-owned.
+See the [MV3 compatibility roadmap](EXTENSIONS_MV3.md).
+
+
+### Future embedder focus policy
+
+A user-initiated link open may activate HematoBrowser; background agent-driven
+navigation defaults to preserving the user's current foreground application.
+Validate on the real desktop with a focused text editor, a synthetic background
+navigation that must not steal focus, then an explicit user-opened link that
+must activate the intended browser. No global focus policy changes are required
+for this milestone; visual redesign remains deferred.

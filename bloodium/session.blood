@@ -1,0 +1,103 @@
+/// Stateful trusted document model. JavaScript, hit testing and scroll live
+/// here, not in the browser shell. External resources and navigation are not fetched.
+namespace bloodium
+
+pub struct DocumentSession {
+    vm: engine.js.Session
+    scripts_enabled: bool
+    width: u64
+    height: u64
+    scroll: u64
+    doc: engine.dom.Document
+    styles: engine.css.ComputedStyles
+    layout: engine.layout.LayoutResult
+}
+
+pub fn open_session(html: str, width: u64, height: u64, run_js: bool) -> DocumentSession {
+    let doc = engine.html.parse(html)
+    let scripts = if run_js { collect_scripts(doc).inline.clone() } else { [] }
+    let vm = engine.js.start_session(doc, scripts)
+    doc = engine.js.session_document(vm)
+    let cs = engine.css.compute_document_styles(doc, width.to_f64(), height.to_f64())
+    let res = engine.layout.layout_document(doc, cs, width.to_f64(), height.to_f64())
+    DocumentSession { vm: vm, scripts_enabled: run_js, width: width, height: height, scroll: 0u64, doc: doc, styles: cs, layout: res }
+}
+
+pub fn session_failed(s: DocumentSession) -> bool { engine.js.session_failed(s.vm) }
+
+pub fn session_max_scroll(s: DocumentSession) -> u64 {
+    let h = engine.layout.content_height(s.layout)
+    if !(h > s.height.to_f64()) { return 0u64 }
+    let bounded = std.num.min(h, engine.paint.MAX_CANVAS_HEIGHT.to_f64())
+    let total = bounded.to_u64()
+    let rounded = if total.to_f64() < bounded { total + 1u64 } else { total }
+    if rounded > s.height { rounded - s.height } else { 0u64 }
+}
+
+pub fn session_scroll(mut s: DocumentSession, y: u64) {
+    s.scroll = std.num.min(y, session_max_scroll(s))
+}
+
+pub fn session_offset(s: DocumentSession) -> u64 { s.scroll }
+
+/// Reverse paint order; only the represented visible box subtree is hit-tested.
+/// Inline spans that have no independent layout boxes do not get their own target yet.
+fn hit(b: engine.layout.LayoutBox, x: f64, y: f64, depth: u64) -> engine.dom.NodeId {
+    if depth > 256u64 || b.style.display is engine.css.Display.None { return engine.dom.NodeId.none() }
+    let i = b.children.len()
+    while i > 0u64 {
+        i -= 1u64
+        let n = hit(b.children[i], x, y, depth + 1u64)
+        if !n.is_none() { return n }
+    }
+    if b.style.visibility is engine.css.Visibility.Hidden || b.style.opacity <= 0.0 { return engine.dom.NodeId.none() }
+    if x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h { return b.node }
+    engine.dom.NodeId.none()
+}
+
+/// Typed destination, deliberately no URL, file path or script payload.
+@derive(Copy, Eq)
+pub enum LinkIntent { Noop, Home, Demo, Blocked }
+
+fn nearest_link(doc: engine.dom.Document, target: engine.dom.NodeId) -> engine.dom.NodeId {
+    let node = target
+    for _ in 0u64..64u64 {
+        if node.is_none() || !engine.dom.valid(doc, node) { break }
+        if engine.dom.tag_name(doc, node) == "a" && engine.dom.get_attr(doc, node, "href").is_some() { return node }
+        node = engine.dom.parent_of(doc, node)
+    }
+    engine.dom.NodeId.none()
+}
+
+fn link_intent(doc: engine.dom.Document, link: engine.dom.NodeId) -> LinkIntent {
+    if link.is_none() || !engine.dom.valid(doc, link) { return .Noop }
+    let .Some(href) = engine.dom.get_attr(doc, link, "href") else { return .Noop }
+    let target = engine.dom.get_attr(doc, link, "target") ?? ""
+    if (target != "" && target != "_self") || engine.dom.get_attr(doc, link, "download").is_some() { return .Blocked }
+    match href {
+        "about:home" => .Home
+        "about:demo" => .Demo
+        _ => .Blocked
+    }
+}
+
+pub fn session_click(mut s: DocumentSession, x: u64, y: u64) -> LinkIntent {
+    if x >= s.width || y >= s.height || session_failed(s) { return .Noop }
+    let node = hit(s.layout.root, x.to_f64(), (y + s.scroll).to_f64(), 0u64)
+    if node.is_none() { return .Noop }
+    let link = nearest_link(s.doc, node)
+    let canceled = false
+    if s.scripts_enabled {
+        canceled = engine.js.session_click(mut s.vm, node)
+        s.doc = engine.js.session_document(s.vm)
+        s.styles = engine.css.compute_document_styles(s.doc, s.width.to_f64(), s.height.to_f64())
+        s.layout = engine.layout.layout_document(s.doc, s.styles, s.width.to_f64(), s.height.to_f64())
+        s.scroll = std.num.min(s.scroll, session_max_scroll(s))
+    }
+    if canceled || session_failed(s) { return .Noop }
+    link_intent(s.doc, link)
+}
+
+pub fn session_raster(s: DocumentSession) -> gfx.raster.Image {
+    engine.paint.paint_scrolled_viewport(s.doc, s.styles, s.layout, s.height, s.scroll)
+}

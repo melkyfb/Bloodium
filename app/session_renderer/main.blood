@@ -1,0 +1,58 @@
+/// Dedicated persistent trusted document renderer. Installs the same mandatory
+/// Linux seccomp filter before the first byte; exit on any invalid message.
+namespace app.session_renderer
+
+enum ReadFrame { Eof, Bad, Message(bloodium.ipc.SessionRequest) }
+
+fn read_frame() -> ReadFrame needs { std.sys.Stdio } {
+    let data = std.bytes.Bytes.new()
+    while data.len() < bloodium.ipc.HEADER_SIZE {
+        let n = try { std.sys.Stdio.read_in_max(mut data, bloodium.ipc.HEADER_SIZE - data.len())? } catch { std.sys.IoError { .. } => return .Bad }
+        if n == 0u64 { return if data.len() == 0u64 { .Eof } else { .Bad } }
+    }
+    let .Some(size) = bloodium.ipc.session_request_size(data.view_of()) else { return .Bad }
+    let length = bloodium.ipc.HEADER_SIZE + size
+    while data.len() < length {
+        let n = try { std.sys.Stdio.read_in_max(mut data, length - data.len())? } catch { std.sys.IoError { .. } => return .Bad }
+        if n == 0u64 { return .Bad }
+    }
+    let .Some(req) = bloodium.ipc.session_request(data.view_of()) else { return .Bad }
+    .Message(req)
+}
+
+fn respond(s: bloodium.DocumentSession, id: u32, epoch: u32, link: bloodium.ipc.LinkIntent) -> bool needs { std.sys.Stdio } {
+    if bloodium.session_failed(s) { return false }
+    let img = bloodium.session_raster(s)
+    let data = bloodium.ipc.session_response(id, epoch, bloodium.session_offset(s).to_u16(), bloodium.session_max_scroll(s).to_u16(), link, img.px)
+    if data.len() == 0u64 { return false }
+    try { std.sys.Stdio.write_out(data)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    if !provide { bloodium.sandbox.Kernel } { bloodium.sandbox.install() } { return 5u8 }
+    let .Message(load) = read_frame() else { return 2u8 }
+    if load.kind != 1u8 { return 2u8 }
+    let doc = bloodium.open_session(load.html, 800u64, 600u64, load.run_js)
+    let id = 1u32
+    let epoch = load.epoch
+    if !respond(doc, id, epoch, bloodium.ipc.LinkIntent.Noop) { return 3u8 }
+    loop {
+        let result = read_frame()
+        if result is .Eof { return 0u8 }
+        let .Message(req) = result else { return 2u8 }
+        if id >= bloodium.ipc.SESSION_MAX_MESSAGES || req.id != id + 1u32 || req.epoch != epoch || req.kind == 1u8 { return 2u8 }
+        id = req.id
+        let link = bloodium.ipc.LinkIntent.Noop
+        if req.kind == 2u8 {
+            let intent = bloodium.session_click(mut doc, req.x.to_u64(), req.y.to_u64())
+            link = match intent {
+                .Home => bloodium.ipc.LinkIntent.Home
+                .Demo => bloodium.ipc.LinkIntent.Demo
+                .Blocked => bloodium.ipc.LinkIntent.Blocked
+                .Noop => bloodium.ipc.LinkIntent.Noop
+            }
+        } else if req.kind == 3u8 { bloodium.session_scroll(mut doc, req.y.to_u64()) }
+        else { return 2u8 }
+        if !respond(doc, id, epoch, link) { return 3u8 }
+    }
+}

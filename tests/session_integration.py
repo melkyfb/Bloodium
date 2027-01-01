@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Persistent trusted-local session; every input and output is a bounded frame."""
+import os, struct, subprocess, select, time
+from pathlib import Path
+renderer=Path(os.environ['SESSION_RENDERER']).resolve()
+H=struct.Struct('<4sBBBBIIHHI')
+W=800;HEIGHT=600;N=W*HEIGHT*4
+html=b'''<!doctype html><html><head><style>body{margin:0;background:#111111}button{display:block;width:100px;height:80px;background:#123456;border:0}div{height:1300px;background:#fedcba}</style></head><body><button id="b"></button><div></div><script>var n=0;var b=document.getElementById("b");b.addEventListener("click",function(){n++;if(n==1){b.style.backgroundColor="#aa3300";}else{b.style.backgroundColor="#0033aa";}});</script></body></html>'''
+def frame(kind,id,epoch,x=0,y=0,flags=0,body=b''):
+    return H.pack(b'BLS1',1,kind,flags,0,id,epoch,x,y,len(body))+body
+def read_exact(p,n):
+    out=bytearray();deadline=time.monotonic()+8
+    while len(out)<n:
+        timeout=deadline-time.monotonic()
+        assert timeout>0 and select.select([p.stdout],[],[],timeout)[0], 'response timed out'
+        data=os.read(p.stdout.fileno(), n-len(out))
+        assert data,'unexpected EOF'
+        out+=data
+    return bytes(out)
+def reply(p,id,epoch):
+    head=H.unpack(read_exact(p,H.size))
+    assert head[:7]==(b'BLS1',1,4,0,0,id,epoch),head
+    assert head[-1]==N
+    assert 0<=head[7]<=head[8]<=16384
+    return head[7],head[8],read_exact(p,N)
+def send(p,data):
+    p.stdin.write(data);p.stdin.flush()
+def rgb(px,x,y):return px[(y*W+x)*4:(y*W+x)*4+3].hex()
+def start():return subprocess.Popen([str(renderer)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+def stop(p):
+    if p.poll() is None:p.kill()
+    p.wait(timeout=5)
+p=start()
+try:
+    send(p,frame(1,1,7,flags=1,body=html))
+    off,maximum,pixels=reply(p,1,7)
+    assert off==0 and maximum>600
+    assert rgb(pixels,80,55)=='123456',rgb(pixels,80,55)
+    pid=p.pid
+    send(p,frame(2,2,7,80,55))
+    _,_,pixels=reply(p,2,7);assert rgb(pixels,80,55)=='aa3300',rgb(pixels,80,55)
+    send(p,frame(2,3,7,80,55))
+    _,_,pixels=reply(p,3,7);assert rgb(pixels,80,55)=='0033aa',rgb(pixels,80,55)
+    assert p.pid==pid and p.poll() is None
+    print('ok - persistent JavaScript event state across clicks')
+    send(p,frame(3,4,7,y=500))
+    off,_,pixels=reply(p,4,7);assert off==500 and rgb(pixels,80,55)=='fedcba'
+    send(p,frame(3,5,7,y=16384))
+    off,maximum,pixels=reply(p,5,7);assert off==maximum
+    send(p,frame(3,6,7,y=0))
+    off,_,pixels=reply(p,6,7);assert off==0 and rgb(pixels,80,55)=='0033aa'
+    print('ok - clamped scrolling without resetting script state')
+    send(p,frame(2,7,8,80,55)) # wrong epoch
+    assert p.wait(timeout=5)!=0 and not p.stdout.read()
+    print('ok - stale epoch rejected; child exits fail-closed')
+finally:stop(p)
+p=start()
+try:
+    send(p,frame(1,1,7,body=html))
+    _,_,pixels=reply(p,1,7)
+    send(p,frame(2,2,7,80,55))
+    _,_,pixels=reply(p,2,7);assert rgb(pixels,80,55)=='123456'
+    p.stdin.close();assert p.wait(timeout=5)==0
+    print('ok - scripts disabled by default; EOF shuts down cleanly')
+finally:stop(p)
+for bad in [frame(2,1,7,80,55),frame(1,1,0,body=html),frame(1,1,7,flags=2,body=html),frame(1,1,7,body=b'\xff')]:
+    p=start()
+    try:
+        send(p,bad);p.stdin.close();assert p.wait(timeout=5)!=0 and not p.stdout.read()
+    finally:stop(p)
+print('ok - rejects invalid initial messages')
+# Confirm independent kernel boundary is installed before input and closes extra handles.
+extra_r,extra_w=os.pipe()
+p=subprocess.Popen([str(renderer)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,pass_fds=(extra_r,))
+os.close(extra_r);os.close(extra_w)
+try:
+    own_filters=int(next(v.split(':')[1] for v in Path('/proc/self/status').read_text().splitlines() if v.startswith('Seccomp_filters:')))
+    for _ in range(100):
+        st=dict(v.split(':',1) for v in Path(f'/proc/{p.pid}/status').read_text().splitlines() if ':' in v)
+        if int(st.get('Seccomp_filters','0'))>own_filters and st['NoNewPrivs'].strip()=='1':break
+        time.sleep(.02)
+    assert int(st['Seccomp_filters'])>own_filters and st['NoNewPrivs'].strip()=='1'
+    assert set(os.listdir(f'/proc/{p.pid}/fd'))=={'0','1','2'}
+    limits=Path(f'/proc/{p.pid}/limits').read_text()
+    assert next(l[len('Max cpu time'):].split()[:2] for l in limits.splitlines() if l.startswith('Max cpu time'))==['15','15']
+    assert next(l[len('Max address space'):].split()[:2] for l in limits.splitlines() if l.startswith('Max address space'))==['536870912','536870912']
+    assert next(l[len('Max core file size'):].split()[:2] for l in limits.splitlines() if l.startswith('Max core file size'))==['0','0']
+    print('ok - persistent renderer installs seccomp, quotas and FD closure before input')
+finally:stop(p)
+# A duplicate ID and a malformed/partial command cannot be accepted after loading.
+for command in [frame(2,1,9,80,55),frame(2,2,9,800,55),frame(3,2,9,y=16385),frame(2,2,9,80,55)[:-1]]:
+    p=start()
+    try:
+        send(p,frame(1,1,9,body=html));reply(p,1,9)
+        send(p,command);p.stdin.close()
+        assert p.wait(timeout=5)!=0 and not p.stdout.read()
+    finally:stop(p)
+print('ok - replay, out-of-viewport click, oversized scroll and partial command rejected')

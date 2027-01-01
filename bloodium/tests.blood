@@ -1,0 +1,28 @@
+namespace bloodium
+
+test "render executes inline scripts and captures DOM text and console" {
+    let page = render("<p id='out'>old</p><script>document.getElementById('out').textContent='new';console.log('ok');</script>", 320.0, 200.0, true)
+    assert !page.js_failed
+    assert rendered_text(page).contains("new")
+    assert !rendered_text(page).contains("old")
+    assert serialized_dom(page).contains("new")
+    assert page.console.contains("ok")
+}
+
+test "render with scripts disabled does not mutate DOM or fetch external scripts" {
+    let page = render("<p id='out'>old</p><script>document.getElementById('out').textContent='new';</script><script src='http://example.invalid/script.js'></script>", 320.0, 200.0, false)
+    assert rendered_text(page).contains("old")
+    assert !rendered_text(page).contains("new")
+    assert page.console.contains("external script not fetched")
+}
+
+test "render returns layout and raster output without filesystem access" {
+    let page = render("<p>hi</p>", 320.0, 200.0, false)
+    assert layout_tree(page).contains("html x=")
+    let image = raster(page)
+    assert image.w == 320u64
+    assert image.h >= 200u64
+    let png = screenshot_png(page)
+    assert png.len() > 8u64
+    assert png[0] == 137u8 && png[1] == 80u8
+}

@@ -55,16 +55,7 @@ pub fn is_space(b: u8) -> bool {
 }
 
 pub fn lower_name(s: str) -> str {
-    let out = ""
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b >= 'A' && b <= 'Z' {
-            out.push_byte(b + 32u8)
-        } else {
-            out.push_byte(b)
-        }
-    }
-    out
+    std.text.ascii_lower_str(s)
 }
 
 fn at(t: Tokenizer, offset: u64) -> u8 {
@@ -72,16 +63,28 @@ fn at(t: Tokenizer, offset: u64) -> u8 {
     if i >= t.input.len() { 0u8 } else { t.input.byte(i) }
 }
 
+/// Token delimiters are ASCII bytes. Never make a string slice at a
+/// scanning offset: it may lie inside a multibyte UTF-8 scalar.
+fn match_bytes(input:str,start:u64,needle:str,fold:bool)->bool {
+    if start>input.len() || needle.len()>input.len()-start {return false}
+    for j in 0u64..needle.len() {
+        let left=input.byte(start+j)
+        let right=needle.byte(j)
+        if fold {
+            if left>=65u8 && left<=90u8 {left+=32u8}
+            if right>=65u8 && right<=90u8 {right+=32u8}
+        }
+        if left!=right {return false}
+    }
+    true
+}
+
 fn has_at(t: Tokenizer, offset: u64, s: str) -> bool {
-    let start = t.pos + offset
-    if start + s.len() > t.input.len() { return false }
-    t.input[start..start + s.len()] == s
+    match_bytes(t.input,t.pos+offset,s,false)
 }
 
 fn has_at_fold(t: Tokenizer, offset: u64, s: str) -> bool {
-    let start = t.pos + offset
-    if start + s.len() > t.input.len() { return false }
-    std.text.eq_ignore_ascii_case(t.input[start..start + s.len()], s)
+    match_bytes(t.input,t.pos+offset,s,true)
 }
 
 /// Decodes HTML character references in `s`. Numeric references follow the WHATWG
@@ -285,7 +288,7 @@ pub fn Tokenizer.next(mut t: Tokenizer) -> Token {
         let found: u64 = t.input.len()
         let needle = "</$tag"
         while i + needle.len() <= t.input.len() {
-            if std.text.eq_ignore_ascii_case(t.input[i..i + needle.len()], needle) {
+            if match_bytes(t.input,i,needle,true) {
                 // End tag name must be followed by whitespace, '/', or '>'.
                 let after = i + needle.len()
                 if after >= t.input.len() || is_space(t.input.byte(after)) || t.input.byte(after) == '>' || t.input.byte(after) == '/' {
@@ -321,7 +324,7 @@ pub fn Tokenizer.next(mut t: Tokenizer) -> Token {
         let end = t.input.len()
         let i = start
         while i + 3 <= t.input.len() {
-            if t.input[i..i + 3] == "-->" { end = i; break }
+            if match_bytes(t.input,i,"-->",false) { end = i; break }
             i = i + 1
         }
         let data = t.input[start..end].clone()
@@ -859,4 +862,16 @@ test "innerHTML fragment round-trip" {
     assert engine.dom.text_content(doc, span) == "Hi & bye"
     assert serialize_children(doc, a).contains("<b>!</b>")
     assert engine.dom.children_of(doc, a).len() == 2
+}
+
+test "UTF-8 text near tags comments and raw text never slices through scalars" {
+    let doc=parse("<p>Olá 🌍</p><!-- comentários 😀 --><title>École – 世界</TITLE><style>/* Ü 🌍 */p{color:red}</STYLE><script>var x='ação 🌍';</SCRIPT><div data-é='coração'>à bientôt</div>")
+    let p=engine.dom.find_first(doc,doc.root,"p")
+    assert engine.dom.text_content(doc,p)=="Olá 🌍"
+    let title=engine.dom.find_first(doc,doc.root,"title")
+    assert engine.dom.text_content(doc,title)=="École – 世界"
+    assert engine.dom.text_content(doc,engine.dom.find_first(doc,doc.root,"style")).contains("Ü 🌍")
+    let div=engine.dom.find_first(doc,doc.root,"div")
+    assert engine.dom.get_attr(doc,div,"data-é")==.Some("coração")
+    assert engine.dom.text_content(doc,div)=="à bientôt"
 }

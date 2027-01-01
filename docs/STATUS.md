@@ -1,0 +1,274 @@
+# Compatibility status — pre-alpha
+
+Canonical requirements and gates: [technical specification v2](SPECIFICATION_V2.md) and [browser-first acceptance roadmap](BROWSER_FIRST.md).
+
+Scope: trusted local/loopback laboratory plus explicit static public HTTPS CLI experiment; no production/untrusted browsing. This is not a standards-conformance or production-readiness report. Original specification phases P0/A are incomplete. B is partial. C/D are pending.
+
+| Feature | Current scope | Missing or blocked |
+| --- | --- | --- |
+| HTML/DOM | Tolerant tokenizer, implied tags, common entities, arena IDs with generations, DOM mutations | Full WHATWG insertion modes, streaming, Encoding Standard, WPT |
+| CSS | Subset of selectors, shorthands, cascade, inline styles and UA defaults | Complete CSS syntax and CSSOM, dynamic pseudo-classes, external styles, broader properties |
+| Layout/paint | Blocks, inlines, wrapping, simple flex, CPU text/background/border | Grid, tables, floats, margin collapse, images, Unicode shaping, transforms, compositor |
+| JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
+| Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
+| Network | HTTP/1.1 GET, strict framing, 32 KiB headers, 16 MiB decompression cap, bounded loopback worker with five-second broker deadline and same-origin redirects; experimental HTTPS CLI using pinned unaudited Blood TLS 1.3, no remote JS | HTTP/2/3, full Fetch policies and streams, kernel network isolation, deadlines in legacy direct headless mode, cookies/cache |
+| Browser UI | Real fixed 800×600 X11/XWayland viewport; internal address field, bounded history, reload, page clicks, typed internal link navigation and vertical wheel scroll; persistent one-document sandboxed child; experimental static HTTPS address entry with validated final URL | Native Wayland/Windows adapters, general URL navigation, tabs, async transport, resize/reflow, keyboard input, complete hit testing |
+| Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp and per-process CPU/address-space/core limits with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
+| Release | Linux X11 and Windows headless pre-alpha artifact CI | Windows GUI, dependency/SBOM audit, signed distribution and updates |
+
+Direct use of `bloodium.render` retains explicit script opt-in and requires trusted, bounded input; it is not a policy-enforcing API. Only explicit static HTML HTTPS CLI experiments; no real credentials until the security gates are proven. The Python integration fixture executes only against loopback and does not form part of the browser runtime.
+
+## Verification of initial Bloodium extraction
+
+31 December 2026, Linux x86-64 / Blood 0.0.28: clean source build of `app.headless.main`, 51 unit tests (including 3 new engine facade tests), and 24 loopback/file integration checks passed. Workspace `blood check` passed. Lint of the new engine/test files returned zero findings; existing CLI lint warnings predate the extraction. The rebuilt headless ELF declares only `libc.so.6` in DT_NEEDED (not proof of transitive source purity). GUI and Windows were not validated by this change.
+
+## Latest implementation: IPC v1
+
+55 unit tests, 24 headless integration checks, 21 IPC integration checks; Linux source builds of headless, broker and renderer passed. IPC lint and workspace check passed. See [protocol details and limitations](IPC_V1.md). No OS sandbox or Windows/GUI claim. The v2 PDF is an architecture baseline, not a live test report.
+
+## Latest implementation: Linux seccomp filter
+
+The dedicated renderer installs a closed x86-64 Linux syscall filter with no_new_privs, TSYNC and inherited FD closure before input. Tests validate kernel-level denial of file/network/fork/exec, executable mmap/mprotect, actual FD closure and continued rendering. Direct headless remains trusted-only. See [sandbox architecture and current blockers](SANDBOX_LINUX.md).
+
+
+## Latest implementation: graphical laboratory preview
+
+58 Blood unit tests, 24 headless, 21 IPC, 4 sandbox, 7 raster transport and 3 live X11/XWayland checks passed (117 total aggregated checks). Linux release builds and workspace check passed. The preview displays verified RGBA pixels from the isolated renderer; test samples a pixel from the app's own live window and verifies window-manager close. The external UI package and its failed C shim were removed. This is not a production GUI. See [desktop preview](DESKTOP_PREVIEW.md).
+
+
+## Latest implementation: local navigation shell
+
+61 Blood unit tests and 65 integration groups (24 headless, 21 IPC, 4 sandbox, 7 raster, 3 previous GUI, 6 navigation), 126 aggregated checks. The address bar allows only about:home and about:demo (trusted stdin fixture). Real mouse/key integration verifies visible result, back/forward, reload, rejection of unsupported addresses and recovery from a malformed renderer frame. The shared broker validates every fresh subprocess response before history or display changes. No arbitrary file/network URLs or interactivity inside rendered HTML yet.
+
+
+## Latest implementation: persistent local document sessions
+
+64 Blood unit tests and 76 integration groups (24 headless, 21 IPC, 4 sandbox, 7 raster, 3 previous GUI, 6 navigation, 7 session protocol/rendering, 4 persistent GUI), 140 aggregated checks. BLS1 isolates document state in a dedicated seccomp child. Clicks update JavaScript listeners and layout across messages, scroll keeps the same document state and clips raster allocation, and reload/navigation disposes of the prior child. A regression fix binds JavaScript closures to their originating program, including later scripts/events. The UI sends viewport coordinates only and validates correlated bounded RGBA frames. This is trusted local testing, not general web navigation or complete IPC/site security. See [session protocol](SESSION_PROTOCOL.md).
+
+
+## Latest implementation: typed link intents and kernel resource ceilings
+
+66 Blood unit tests plus 89 integration groups (24 headless, 21 IPC, 8 sandbox, 7 raster, 3 original GUI, 6 navigation, 7 persistent session, 4 persistent GUI, 2 link protocol, 4 link GUI, 3 policy-injection), 155 aggregated checks. Registered internal anchors navigate in a fresh child and participate in history, with preventDefault and scripts-disabled behavior verified. The broker rejects forged navigation intents on load/scroll. Both renderer modes now enforce address-space, CPU and core-dump limits before reading input. The actual kernel denies oversized memory mapping and prlimit; stricter inherited limits are preserved. No arbitrary web navigation or production security claim.
+
+
+## Latest implementation: strict HTTP and isolated loopback acquisition
+
+73 Blood unit tests plus 110 integration groups (89 previously recorded and
+21 new loopback HTTP groups), 183 aggregated checks. URL utility regression also verifies UTF-8 path and percent-encoding boundaries. HTTP now rejects ambiguous
+or malformed framing, truncated/extra Content-Length, invalid chunk termination,
+unsupported encodings and invalid status/header syntax. Gzip and deflate cap
+decoded output before allocation. Opaque URL origins are never treated as equal.
+A dedicated network child is invoked by an explicit broker command with a
+five-second deadline, bounded stdout, empty environment, resource ceilings and
+no-new-privileges. Only the canonical literal IPv4 loopback origin and its
+same-origin redirects are permitted. The synthetic cross-origin server receives
+zero requests. The acquired HTML can be rendered by a separate seccomp-filtered
+child, with scripts disabled by default. No GUI web navigation, TLS, or
+kernel-enforced network sandbox claim. See [network lab](NETWORK_LAB.md).
+
+
+## Chrome extension platform (first laboratory milestone)
+
+76 Blood unit tests and 120 integration groups (110 previously recorded and
+10 new manifest/realm groups), 196 aggregated checks. MV3 manifest parsing,
+duplicate-key validation, resource path validation, requested host/API
+permissions, match/exclusion patterns and simulated exact-origin grant previews
+are implemented in Blood. A separate seccomp-filtered synthetic content-script
+realm demonstrates isolated globals and atomic DOM snapshot commit/rollback.
+No real extension is installed; no Chrome API, background worker runtime,
+persistent content realm or Chrome Web Store support yet. See [MV3 compatibility
+roadmap](EXTENSIONS_MV3.md). Browser design unchanged.
+
+
+## Extension registry and storage backend laboratory
+
+85 Blood unit tests and 123 integration groups (120 previously recorded plus
+3 broker-registry lab groups), 208 aggregated checks. The trusted in-memory
+registry accepts bounded synthetic text bundles only, validates resource
+paths and references, allocates distinct local installation identities,
+grants/revokes per-installation storage/origins with revision-bound principals,
+and binds content tickets to the current tab/epoch/URL. Per-installation
+transactional JSON storage has a 64 KiB/128-key lab quota, not Chrome's quota.
+The real seccomp lab tests two same-name installs, distinct values under an
+identical key, content ticket execution and revocation. No persisted profile,
+actual installation, Chrome JS API bindings or background worker runtime yet.
+See [extension roadmap](EXTENSIONS_MV3.md).
+
+
+## Trusted extension profile persistence laboratory
+
+87 Blood unit tests and 128 integration groups (123 previously recorded plus
+5 profile lab groups), 215 aggregated checks. Strict canonical versioned
+snapshots retain exact synthetic packages, monotonic installation serials and
+isolated JSON settings across real executable restarts. A fresh broker instance
+revalidates all records and restores no grants or old handles. A dedicated
+trusted filesystem module uses bounded no-follow regular-file reads, mode-0600
+atomic replacement, stable file and directory sync, with staged failure
+reporting. Integration tests cover two identical names, wrong/missing profiles,
+corrupted/oversized/symlinked state, injected grant fields, invalid serials and
+uninstall persistence. Only disposable trusted profiles are supported; real
+profile identity allocation, directory anchoring, encryption/authentication,
+crash fault injection, Chrome JS bindings and background workers remain pending.
+See [extension roadmap](EXTENSIONS_MV3.md).
+
+
+## Native read-only Chrome API laboratory
+
+91 Blood unit tests and 130 integration groups (128 previously recorded plus
+2 native API groups), 221 aggregated checks. A document-bound trusted broker
+context exposes fresh `chrome.runtime.getManifest()` objects and callback-based
+`chrome.storage.local.get()` only inside a synthetic isolated extension realm.
+Storage requires an explicit grant, callbacks run after script completion with
+a 128-call cumulative budget, and unsupported methods roll back DOM changes.
+Real seccomp integration verifies two installations, different values, deferred
+callbacks, absence of Chrome APIs in pages, revocation and failure rollback.
+No write API, Promise/event-loop fidelity, live broker IPC, real install,
+background service worker or production profile support. See [MV3 roadmap](EXTENSIONS_MV3.md).
+
+
+## Native transactional Chrome storage laboratory
+
+96 Blood unit tests and 132 accumulated integration groups (130 previously
+recorded plus 2 native transaction groups), 228 aggregated checks. A bounded
+plain object literal subset enables callback-based `chrome.storage.local.set`,
+`remove` and `clear` in an explicit writable synthetic realm. JSON conversion
+rejects cycles, unsupported values and quota overflow; callback failures leave
+both DOM and broker storage unchanged. Broker revalidates current document
+ticket and storage grant before atomically replacing only the selected store.
+Native seccomp tests cover read-after-write, remove/clear, different installation
+values, snapshot recovery and rollback; ordinary page scripts still have no
+Chrome API global. Durable profile save remains a separate trusted operation.
+No real extension, production messaging, event/Promise fidelity or live IPC yet.
+
+
+## Native distributions (CI gate)
+
+The release workflow pins the verified upstream Blood v0.0.28 platform
+archives and SHA-256 hashes, builds and tests Linux and Windows separately,
+packages source-revision metadata and hashes, and only publishes a tagged
+pre-release when both native build/test jobs succeed. Linux includes the
+registered local X11/XWayland GUI and laboratories; Windows is explicitly
+headless CLI only, with no GUI or renderer sandbox. Windows compatibility is
+not claimed until its native CI succeeds. See [distribution instructions](RELEASES.md).
+
+
+## Runtime messaging broker laboratory
+
+101 Blood unit tests and 134 accumulated integration groups (132 previously
+recorded plus two mailbox groups), 235 aggregated checks. A revision-bound,
+per-installation FIFO accepts only the active content ticket with a declared
+background worker. JSON and sender metadata are independently validated and
+bounded; only the same installation's authorized principal can drain messages.
+Navigation, closed tabs, grants, disable/uninstall and fresh profile recovery
+invalidate queued data. No public JavaScript messaging API, actual background
+worker or production IPC yet. All browser UI and released tags remain unchanged.
+See [extension roadmap](EXTENSIONS_MV3.md).
+
+
+## One-message background worker laboratory
+
+105 Blood unit tests and 136 accumulated integration groups (134 previously
+recorded plus two classic worker groups), 241 aggregated checks. A broker
+dispatches one current queued message to the immutable classic background
+script in a fresh DOM-less interpreter realm. Native
+`chrome.runtime.onMessage.addListener` and synchronous `sendResponse` now
+execute bounded JSON messages with trusted sender tab/URL. Rejected events
+return no response and are consumed at most once. Verified same-installation
+routing, fresh worker globals, absent page capabilities, invalid/repeated or
+asynchronous responses and stale navigation. Content-side
+`chrome.runtime.sendMessage`, actual service worker lifetime, storage and
+live browser IPC are still pending. See [extension roadmap](EXTENSIONS_MV3.md).
+
+
+## End-to-end native content messaging laboratory
+
+111 Blood unit tests and 138 accumulated integration groups (136 previously
+recorded plus two content round-trip groups), 249 aggregated checks.
+`runtime.sendMessage(message, callback)` now submits bounded JSON from a
+synthetic content realm to its own classic worker via the trusted broker's
+single-request mailbox exchange, then resolves the exact next callback after
+script completion. Nested messages and content storage transactions work.
+Unexpected/replayed replies, invalid payloads, external targets, stale
+tickets, worker or callback errors and occupied mailboxes fail closed;
+DOM/storage stay unchanged and unrelated pending messages are preserved.
+No real async worker process, concurrent routing, Promise support,
+`runtime.lastError` or production extension installation yet.
+See [extension roadmap](EXTENSIONS_MV3.md).
+
+## Bounded worker lifetime laboratory
+
+115 Blood unit tests and 139 accumulated integration groups (138 previously
+recorded plus one native lifecycle group), 254 aggregated checks.
+A broker-owned classic worker handle retains its globals and listener across
+up to 16 events, bound to an opaque installation revision. Explicit close,
+event failure, exhaustion and detected revocation discard the realm; an
+expired handle cannot consume another queued message. Each event has a unique
+response capability, so a retained old closure cannot answer the next event.
+Native content-message transactions reuse the realm for nested messages and
+dispose of it at completion or failure. Worker state is not persisted or
+shared across transactions. The single-message helper remains intentionally
+fresh. No asynchronous service worker scheduler, live extension IPC, Chrome
+Web Store integration or production extension compatibility is claimed.
+
+## Correlated overlapping request laboratory
+
+119 Blood unit tests and 140 accumulated integration groups (139 previously
+recorded plus one correlated request group), 259 aggregated checks.
+Broker-owned handles bind outstanding requests to the originating document,
+installation, profile instance and revision; queued, dispatched and completed
+requests share a 16-entry cap. Out-of-order reply collection, cancellation,
+stale navigation, duplicate or foreign completion and revision changes are
+tested. A single-owner pump executes bounded classic worker events; real
+content realms receive individual callbacks even when replies are collected in
+reverse order. No background threading, automatic timeouts, live IPC or
+automatic persistent content-session routing is claimed.
+
+## Resumable content transaction laboratory
+
+123 Blood unit tests and 141 accumulated integration groups (140 previously
+recorded plus one resumable transaction group), 264 aggregated checks.
+A trusted content task owns its VM, document ticket and one outstanding
+correlation/callback mapping. It yields while awaiting a reply and resumes
+the exact callback without a caller-supplied JavaScript ID, including nested
+requests. Cancellation, worker failure or stale navigation discard the
+candidate. A commit checks the trusted document identity, revision, serialized
+DOM and full storage snapshot before either state changes. Conflicting
+transactions fail closed instead of overwriting newer content or settings.
+The native seccomp lab drives two independent pending tasks and proves
+storage conflict rejection. Single-owner laboratory only: browser-wide
+revision ownership, idle/deadline timers, background execution, scheduling
+and live IPC remain pending.
+
+
+## Browser-first: bounded public HTTPS CLI
+
+128 Blood unit tests and 143 accumulated integration groups (141 previously
+recorded plus two net-new CLI checks), 271 aggregated checks when CI verifies
+all platform jobs. The headless CLI can fetch static public UTF-8 HTML via
+the pinned first-party Blood HTTP/TLS 1.3 package using system trust roots,
+verified names, default denial of private IPs, per-phase timeouts, 2 MiB body
+cap, maximum five redirects with no downgrade, and no credentials. Remote
+JavaScript remains disabled. Cleartext HTTP is restricted to explicit
+same-origin loopback fixtures. No general GUI navigation, resource fetching,
+audited TLS or production browsing yet. The dependency lock pins the official
+Blood v0.0.28 commit and BLAKE3 hashes; CI fetches the locked packages before
+offline builds. See [network laboratory](NETWORK_LAB.md).
+
+
+## Browser-first: HTTPS worker and graphical navigation
+
+130 Blood unit tests and 151 accumulated integration groups (143 previously
+recorded plus four public HTTPS broker and four GUI groups), 281 aggregated
+checks after CI. The explicit web laboratory mode opens public static HTML
+via a distinct bounded network worker and a separate Linux seccomp renderer.
+The broker validates the canonical final address and bounded JSON result;
+no downgrade, credentials, page-initiated networking or scripts. The address
+bar accepts HTTPS, protects the existing page on failure, and records only
+the validated final URL for history/reload. Tested locally on Pop!_OS using
+a synthetic worker and real example.com through the actual XWayland window.
+
+The renderer's initial pipe still caps HTML at 4,072 bytes and the GUI
+currently waits synchronously up to the 12 s broker deadline. Loading status
+is drawn first; real asynchronous navigation/cancellation and larger streaming
+documents are priorities. The network worker has resource and descriptor
+limits, not kernel-level network confinement. The TLS provider is unaudited.

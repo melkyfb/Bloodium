@@ -1,24 +1,345 @@
+/// Linux x86-64 X11/XWayland laboratory display for a validated RGBA viewport.
+/// Does not parse HTML or run JS, and never gives renderer access to the display.
 namespace app.browser
 
-@derive(Copy, Eq)
-enum Msg { Noop }
+@repr(C)
+@derive(Copy)
+struct VisualInfo {
+    visual: u64
+    visualid: u64
+    screen: i32
+    depth: i32
+    class_value: i32
+    red: u64
+    green: u64
+    blue: u64
+    cmap_size: i32
+    bits_per_rgb: i32
+}
 
-fn draw(s: u8, mut v: ui.View<Msg>) {
-    let _ = s
-    v.col("root", ui.Box { gap: 8.0 }) { mut v =>
-        v.label("Hello")
-        v.button("b", "Click", Msg.Noop)
+@target(os: "linux")
+extern service X11 {
+    fn open(name: u64) -> u64 = "XOpenDisplay"
+    fn close(d: u64) -> i32 = "XCloseDisplay"
+    fn screen(d: u64) -> i32 = "XDefaultScreen"
+    fn visual(d: u64, screen: i32) -> u64 = "XDefaultVisual"
+    fn depth(d: u64, screen: i32) -> i32 = "XDefaultDepth"
+    fn match_visual(d: u64, screen: i32, depth: i32, class_value: i32, mut info: VisualInfo) -> i32 = "XMatchVisualInfo"
+    fn root(d: u64, screen: i32) -> u64 = "XRootWindow"
+    fn create(d: u64, parent: u64, x: i32, y: i32, w: u32, h: u32, border: u32, border_px: u64, bg: u64) -> u64 = "XCreateSimpleWindow"
+    fn destroy(d: u64, w: u64) -> i32 = "XDestroyWindow"
+    fn title(d: u64, w: u64, name: std.ffi.CStr) -> i32 = "XStoreName"
+    fn select(d: u64, w: u64, mask: i64) -> i32 = "XSelectInput"
+    fn atom(d: u64, name: std.ffi.CStr, only: i32) -> u64 = "XInternAtom"
+    fn protocols(d: u64, w: u64, mut atom: u64, count: i32) -> i32 = "XSetWMProtocols"
+    fn gc(d: u64, w: u64, mask: u64, values: u64) -> u64 = "XCreateGC"
+    fn free_gc(d: u64, gc: u64) -> i32 = "XFreeGC"
+    fn alloc(n: u64, size: u64) -> u64 = "calloc"
+    fn free(data: u64) = "free"
+    fn image(d: u64, visual: u64, depth: u32, format: i32, offset: i32, data: u64, w: u32, h: u32, pad: i32, stride: i32) -> u64 = "XCreateImage"
+    fn destroy_image(image: u64) -> i32 = "XDestroyImage"
+    fn pixel(image: u64, x: i32, y: i32, value: u64) -> i32 = "XPutPixel"
+    fn show(d: u64, w: u64, gc: u64, img: u64, sx: i32, sy: i32, dx: i32, dy: i32, width: u32, height: u32) -> i32 = "XPutImage"
+    fn map(d: u64, w: u64) -> i32 = "XMapWindow"
+    fn event(d: u64, @ptr mut event: [u64]) -> i32 = "XNextEvent"
+    fn flush(d: u64) -> i32 = "XFlush"
+    fn foreground(d: u64, gc: u64, rgb: u64) -> i32 = "XSetForeground"
+    fn fill(d: u64, win: u64, gc: u64, x: i32, y: i32, w: u32, h: u32) -> i32 = "XFillRectangle"
+    fn text(d: u64, win: u64, gc: u64, x: i32, y: i32, @ptr bytes: [u8], count: i32) -> i32 = "XDrawString"
+    fn lookup(@ptr mut event: [u64], @ptr mut buffer: [u8], capacity: i32, mut keysym: u64, compose: u64) -> i32 = "XLookupString"
+}
+
+const WIDTH: u32 = 800u32
+const HEIGHT: u32 = 600u32
+
+const CHROME_HEIGHT: u32 = 44u32
+
+fn fill_image(img: u64, pixels: [u8]) needs { X11 } {
+    for y in 0u64..HEIGHT.to_u64() {
+        for x in 0u64..WIDTH.to_u64() {
+            let n = (y * WIDTH.to_u64() + x) * 4u64
+            let rgb = (pixels[n].to_u64() << 16u64) | (pixels[n+1u64].to_u64() << 8u64) | pixels[n+2u64].to_u64()
+            let _ = X11.pixel(img, x.to_i32(), y.to_i32(), rgb)
+        }
     }
 }
 
-fn on(mut s: u8, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    let _ = msg
-    s = s
-    let _ = cmds
+fn rect(d: u64, win: u64, gc: u64, x: i32, y: i32, w: u32, h: u32, color: u64) needs { X11 } {
+    let _ = X11.foreground(d, gc, color)
+    let _ = X11.fill(d, win, gc, x, y, w, h)
 }
 
-pub fn main() -> u8 {
-    provide { ui.WindowHost } {
-        ui.app.run("test", 320.0, 200.0, 0u8, draw, on)
+fn label(d: u64, win: u64, gc: u64, x: i32, y: i32, value: str, color: u64) needs { X11 } {
+    let _ = X11.foreground(d, gc, color)
+    let bytes = std.bytes.of_str(value)
+    let _ = X11.text(d, win, gc, x, y, bytes, bytes.len().to_i32())
+}
+
+fn chrome(d: u64, win: u64, gc: u64, entry: str, editing: bool, status: str, nav: Navigation) needs { X11 } {
+    rect(d, win, gc, 0i32, 0i32, WIDTH, CHROME_HEIGHT, 0x152033u64)
+    rect(d, win, gc, 6i32, 6i32, 50u32, 32u32, 0x293c52u64)
+    rect(d, win, gc, 62i32, 6i32, 50u32, 32u32, 0x293c52u64)
+    rect(d, win, gc, 118i32, 6i32, 64u32, 32u32, 0x293c52u64)
+    rect(d, win, gc, 190i32, 6i32, 470u32, 32u32, if editing { 0xffffffu64 } else { 0xe4eaf2u64 })
+    rect(d, win, gc, 668i32, 6i32, 60u32, 32u32, 0x293c52u64)
+    rect(d, win, gc, 734i32, 6i32, 60u32, 32u32, 0x29667fu64)
+    label(d, win, gc, 17i32, 26i32, "Back", if nav.cursor > 0u64 { 0xffffffu64 } else { 0x8fa2b5u64 })
+    label(d, win, gc, 65i32, 26i32, "Forward", if nav.cursor + 1u64 < nav.history.len() { 0xffffffu64 } else { 0x8fa2b5u64 })
+    label(d, win, gc, 128i32, 26i32, "Reload", 0xffffffu64)
+    let visible=if entry.len()>32u64 {if editing {entry[entry.len()-32u64..entry.len()].clone()} else {"${entry[0u64..29u64]}..."}} else {entry.clone()}
+    label(d, win, gc, 202i32, 26i32, if editing {"${visible}|"} else {visible}, 0x17243bu64)
+    if status.len() > 0u64 { label(d, win, gc, 414i32, 26i32, status, 0x9c2837u64) }
+    label(d, win, gc, 680i32, 26i32, "Home", 0xffffffu64)
+    label(d, win, gc, 746i32, 26i32, "Demo", 0xffffffu64)
+}
+
+fn redraw(d: u64, win: u64, gc: u64, img: u64, interactive: bool, nav: Navigation, entry: str, editing: bool, status: str) needs { X11 } {
+    let _ = X11.show(d, win, gc, img, 0i32, 0i32, 0i32, if interactive { CHROME_HEIGHT.to_i32() } else { 0i32 }, WIDTH, HEIGHT)
+    if interactive { chrome(d, win, gc, entry, editing, status, nav) }
+    let _ = X11.flush(d)
+}
+
+fn drop_live(move live: Option<bloodium.broker.LiveSession>) needs { std.sys.Process } {
+    if move live is .Some(conn) { bloodium.broker.close_session(move conn) }
+}
+
+fn close_live(mut live: Option<bloodium.broker.LiveSession>) needs { std.sys.Process } {
+    if std.mem.replace(mut live, .None) is .Some(conn) { bloodium.broker.close_session(move conn) }
+}
+
+fn send_page_event(mut live: Option<bloodium.broker.LiveSession>, kind: u8, x: u16, y: u16) -> Option<bloodium.ipc.SessionFrame> needs { std.sys.Process, std.sys.Clock } {
+    let .Some(conn) = std.mem.replace(mut live, .None) else { return .None }
+    let reply = bloodium.broker.session_event(mut conn, kind, x, y)
+    if reply is .None {
+        bloodium.broker.close_session(move conn)
+        return .None
+    }
+    if std.mem.replace(mut live, .Some(move conn)) is .Some(old) { bloodium.broker.close_session(move old) }
+    reply
+}
+
+fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16) -> bool needs { X11, std.sys.Process, std.sys.Clock } {
+    if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) { return false }
+    let d = X11.open(0u64)
+    if d == 0u64 { return false }
+    defer { let _ = X11.close(d) }
+    let screen = X11.screen(d)
+    let visual = X11.visual(d, screen)
+    if X11.depth(d, screen) != 24i32 || visual == 0u64 { return false }
+    let vi = VisualInfo { visual: 0u64, visualid: 0u64, screen: 0i32, depth: 0i32, class_value: 0i32, red: 0u64, green: 0u64, blue: 0u64, cmap_size: 0i32, bits_per_rgb: 0i32 }
+    if X11.match_visual(d, screen, 24i32, 4i32, mut vi) == 0i32 || vi.visual != visual || vi.red != 0xff0000u64 || vi.green != 0xff00u64 || vi.blue != 0xffu64 { return false }
+    let interactive = renderer.len() > 0u64
+    let win = X11.create(d, X11.root(d, screen), 0i32, 0i32, WIDTH, if interactive { HEIGHT + CHROME_HEIGHT } else { HEIGHT }, 0u32, 0u64, 0xffffffu64)
+    if win == 0u64 { return false }
+    let _ = if network.len()>0u64 {X11.title(d,win,c"HematoBrowser - Bloodium HTTPS laboratory")} else if interactive { X11.title(d, win, c"HematoBrowser - Bloodium local navigation") } else { X11.title(d, win, c"HematoBrowser - Bloodium local preview") }
+    let wm_protocols = X11.atom(d, c"WM_PROTOCOLS", 0i32)
+    let wm_delete = X11.atom(d, c"WM_DELETE_WINDOW", 0i32)
+    let atom = wm_delete
+    if wm_protocols == 0u64 || wm_delete == 0u64 || X11.protocols(d, win, mut atom, 1i32) == 0i32 { return false }
+    let _ = X11.select(d, win, if interactive { 0x28005i64 } else { 0x28000i64 })
+    let gc = X11.gc(d, win, 0u64, 0u64)
+    if gc == 0u64 { return false }
+    defer { let _ = X11.free_gc(d, gc) }
+    let data = X11.alloc(WIDTH.to_u64() * HEIGHT.to_u64(), 4u64)
+    if data == 0u64 { return false }
+    let img = X11.image(d, visual, 24u32, 2i32, 0i32, data, WIDTH, HEIGHT, 32i32, (WIDTH * 4u32).to_i32())
+    if img == 0u64 { X11.free(data); return false }
+    defer { let _ = X11.destroy_image(img) }
+    fill_image(img, pixels)
+    let _ = X11.map(d, win)
+    let _ = X11.flush(d)
+    // XEvent is 24 longs on the supported LP64 X11 ABI. ClientMessage
+    // message_type and data.l[0] occupy longs 5 and 7.
+    let event = Vec.filled(24u64, 0u64)
+    let nav = initial_navigation()
+    let entry = address(Page.Home)
+    let editing = false
+    let status = ""
+    let request_id = 1u32
+    let scroll = 0u16
+    let max_scroll = initial_max
+    loop {
+        let _ = X11.event(d, mut event.items.slice_mut(0u64, 24u64))
+        let kind = event[0] & 0xffffffffu64
+        if kind == 12u64 {
+            redraw(d, win, gc, img, interactive, nav, entry, editing, status)
+        }
+        if kind == 33u64 && event[4] == win && event[5] == wm_protocols && (event[6] & 0xffffffffu64) == 32u64 && event[7] == wm_delete {
+            let _ = X11.destroy(d, win)
+            break
+        }
+        if kind == 17u64 { break }
+        if !interactive || event[4] != win { continue }
+        let action: Option<Action> = .None
+        let button = event[10] >> 32u64
+        if kind == 4u64 && button == 1u64 {
+            let x = event[8] & 0xffffffffu64
+            let y = event[8] >> 32u64
+            if y < CHROME_HEIGHT.to_u64() {
+                status = ""
+                if x >= 190u64 && x < 660u64 {
+                    editing = true
+                    entry = ""
+                } else {
+                    editing = false
+                    entry = address(current_page(nav))
+                    if x < 58u64 { action = .Some(Action.Back) }
+                    else if x < 115u64 { action = .Some(Action.Forward) }
+                    else if x < 185u64 { action = .Some(Action.Reload) }
+                    else if x >= 668u64 && x < 732u64 { action = .Some(Action.Navigate(Page.Home)) }
+                    else if x >= 734u64 && x < 800u64 { action = .Some(Action.Navigate(Page.Demo)) }
+                }
+            } else {
+                editing = false
+                entry = address(current_page(nav))
+                if session_mode && x < WIDTH.to_u64() && y < CHROME_HEIGHT.to_u64() + HEIGHT.to_u64() {
+                    if send_page_event(mut live, 2u8, x.to_u16(), (y - CHROME_HEIGHT.to_u64()).to_u16()) is .Some(frame) {
+                        fill_image(img, frame.pixels)
+                        scroll = frame.scroll
+                        max_scroll = frame.max_scroll
+                        status = ""
+                        if current_page(nav) is Page.Web{..} {
+                            if !(frame.link is .Noop) {status="Use address bar"}
+                        } else { match frame.link {
+                            .Home => { action = .Some(Action.Navigate(Page.Home)) }
+                            .Demo => { action = .Some(Action.Navigate(Page.Demo)) }
+                            .Blocked => { status = "Link destination blocked" }
+                            .Noop => {}
+                        }}
+                    } else { status = "Reload to restore renderer" }
+                }
+            }
+        }
+        if kind == 4u64 && session_mode && (button == 4u64 || button == 5u64) {
+            let x = event[8] & 0xffffffffu64
+            let y = event[8] >> 32u64
+            if x < WIDTH.to_u64() && y >= CHROME_HEIGHT.to_u64() && y < CHROME_HEIGHT.to_u64() + HEIGHT.to_u64() {
+                let next = if button == 4u64 { if scroll > 120u16 { scroll - 120u16 } else { 0u16 } } else { std.num.min(scroll.to_u64() + 120u64, max_scroll.to_u64()).to_u16() }
+                if next != scroll {
+                    if send_page_event(mut live, 3u8, 0u16, next) is .Some(frame) {
+                        fill_image(img, frame.pixels)
+                        scroll = frame.scroll
+                        max_scroll = frame.max_scroll
+                        status = ""
+                    } else { status = "Reload to restore renderer" }
+                }
+            }
+        }
+        if kind == 2u64 && editing {
+            let buf = Vec.filled(16u64, 0u8)
+            let keysym = 0u64
+            let n = X11.lookup(mut event.items.slice_mut(0u64, 24u64), mut buf.items.slice_mut(0u64, 16u64), 16i32, mut keysym, 0u64)
+            if keysym == 0xff0du64 {
+                editing = false
+                if resolve_web_address(entry,network.len()>0u64) is .Some(page) { action = .Some(Action.Navigate(page)) }
+                else { status = "Invalid address"; entry = address(current_page(nav)) }
+            } else if keysym == 0xff1bu64 {
+                editing = false
+                entry = address(current_page(nav))
+            } else if keysym == 0xff08u64 {
+                if entry.len() > 0u64 { entry = entry[0u64..entry.len()-1u64].clone() }
+            } else if n == 1i32 && buf[0] >= 32u8 && buf[0] <= 126u8 && entry.len() < (if network.len()>0u64 {2048u64} else {32u64}) {
+                if (try std.text.from_utf8_slice(buf[0u64..1u64])) is .Ok(ch) { entry.push(ch) }
+            }
+        }
+        if action is .Some(a) {
+            if target(nav, a) is .Some(page) {
+                if request_id == 0xffffffffu32 { status = "Session request limit" }
+                else {
+                    request_id += 1u32
+                    let final=page.clone()
+                    let html=page_html(page,demo)
+                    let available=true
+                    if page is Page.Web{url} {
+                        status="Loading HTTPS"
+                        redraw(d,win,gc,img,interactive,nav,entry,editing,status)
+                        if bloodium.broker.fetch_public_web(network,url) is .Some(reply) {
+                            final=Page.Web{url:reply.url.clone()}
+                            html=reply.html.clone()
+                            status="HTTPS lab"
+                        } else {available=false;status="HTTPS failed"}
+                    }
+                    if available {
+                        if session_mode {
+                            let started = bloodium.broker.start_session(renderer, request_id, html, run_js && final is .Demo)
+                            if move started is .Some(start) {
+                                let bloodium.broker.SessionStart { session, frame } = move start
+                                close_live(mut live)
+                                if std.mem.replace(mut live, .Some(move session)) is .Some(old) { bloodium.broker.close_session(move old) }
+                                fill_image(img, frame.pixels)
+                                scroll = frame.scroll
+                                max_scroll = frame.max_scroll
+                                commit_navigation_result(mut nav,a,final)
+                                if !(current_page(nav) is Page.Web{..}) {status=""}
+                            } else { status = "Renderer failed" }
+                        } else if bloodium.broker.render_rgba(renderer, request_id, request_id, html, run_js && final is .Demo) is .Some(frame) {
+                            fill_image(img, frame)
+                            commit_navigation_result(mut nav,a,final)
+                            status = ""
+                        } else { status = "Renderer failed" }
+                    }
+                }
+            }
+            entry = address(current_page(nav))
+            editing = false
+        }
+        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, img, interactive, nav, entry, editing, status) }
+
+    }
+    true
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let args = std.os.args()
+    if args.len()==3u64 && args[0]=="--experimental-web-ui" {
+        let renderer=args[1].clone()
+        let network=args[2].clone()
+        if !renderer.starts_with("/") || !network.starts_with("/") {return 1u8}
+        let demo="<h1>Bloodium</h1><p>Experimental public HTTPS: type a URL in the address bar. Remote scripts are disabled.</p>"
+        let .Some(start)=bloodium.broker.start_session(renderer,1u32,page_html(Page.Home,demo),false) else {return 4u8}
+        let bloodium.broker.SessionStart{session,frame}=move start
+        let live:Option<bloodium.broker.LiveSession>=.Some(move session)
+        let ok=provide {X11} {show_pixels(frame.pixels,renderer,network,demo,false,true,mut live,frame.max_scroll)}
+        drop_live(move live)
+        return if ok {0u8} else {3u8}
+    }
+    if args.len() >= 2u64 && args.len() <= 3u64 && (args[0] == "--trusted-local-ui" || args[0] == "--trusted-session-ui") {
+        let session_mode = args[0] == "--trusted-session-ui"
+        let renderer = args[1].clone()
+        let run_js = args.len() == 3u64 && args[2] == "--script"
+        if !renderer.starts_with("/") || (args.len() == 3u64 && !run_js) { return 1u8 }
+        let input = try { std.sys.Stdio.read_all_bytes(bloodium.ipc.MAX_REQUEST)? } catch { std.sys.IoError { .. } => return 2u8 }
+        let demo = try { input.to_str()? } catch { std.Malformed { .. } => return 2u8 }
+        if session_mode && demo.len() > bloodium.broker.MAX_INTERACTIVE_HTML {
+            std.sys.Stdio.eprintln("Interactive trusted fixture exceeds 4072 bytes")
+            return 2u8
+        }
+        if session_mode {
+            let .Some(start) = bloodium.broker.start_session(renderer, 1u32, page_html(Page.Home, demo), false) else { return 4u8 }
+            let bloodium.broker.SessionStart { session, frame } = move start
+            let live: Option<bloodium.broker.LiveSession> = .Some(move session)
+            let ok = provide { X11 } { show_pixels(frame.pixels, renderer, "", demo, run_js, true, mut live, frame.max_scroll) }
+            drop_live(move live)
+            return if ok { 0u8 } else { 3u8 }
+        }
+        let .Some(pixels) = bloodium.broker.render_rgba(renderer, 1u32, 1u32, page_html(Page.Home, demo), false) else { return 4u8 }
+        let live: Option<bloodium.broker.LiveSession> = .None
+        let ok = provide { X11 } { show_pixels(pixels, renderer, "", demo, run_js, false, mut live, 0u16) }
+        drop_live(move live)
+        return if ok { 0u8 } else { 3u8 }
+    }
+    if args.len() != 1u64 || args[0] != "--trusted-local-rgba" {
+        std.sys.Stdio.eprintln("usage: hemato-browser --experimental-web-ui /absolute/session-renderer /absolute/network OR --trusted-session-ui /absolute/session-renderer OR --trusted-local-ui /absolute/renderer [--script] < demo.html OR --trusted-local-rgba < pixels.rgba")
+        return 1u8
+    }
+    let size = bloodium.ipc.MAX_RASTER_BYTES
+    let data = try { std.sys.Stdio.read_all_bytes(size)? } catch { std.sys.IoError { .. } => return 2u8 }
+    if data.len() != size { return 2u8 }
+    let live: Option<bloodium.broker.LiveSession> = .None
+    let ok = provide { X11 } { show_pixels(data.view_of(), "", "", "", false, false, mut live, 0u16) }
+    drop_live(move live)
+    if ok { 0u8 } else {
+        std.sys.Stdio.eprintln("Could not open supported x86-64 X11/XWayland visual.")
+        3u8
     }
 }

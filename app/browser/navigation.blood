@@ -1,0 +1,121 @@
+/// Local pages plus explicitly enabled public HTTPS address navigation.
+namespace app.browser
+
+@derive(Eq)
+enum Page { Home, Demo, Web {url:str} }
+
+enum Action { Back, Forward, Reload, Navigate(Page) }
+
+struct Navigation {
+    history: Vec<Page>
+    cursor: u64
+}
+
+fn initial_navigation() -> Navigation {
+    Navigation { history: [Page.Home], cursor: 0u64 }
+}
+
+fn address(page: Page) -> str {
+    match page { .Home => "about:home", .Demo => "about:demo", .Web{url} => url.clone() }
+}
+
+fn resolve_address(input: str) -> Option<Page> {
+    if input == "about:home" { .Some(Page.Home) }
+    else if input == "about:demo" { .Some(Page.Demo) }
+    else { .None }
+}
+
+fn resolve_web_address(input:str,enabled:bool)->Option<Page> {
+    if resolve_address(input) is .Some(page) {return .Some(page)}
+    if enabled {
+        if engine.url.public_https(input) is .Some(url) {return .Some(Page.Web{url:engine.url.serialize(url)})}
+    }
+    .None
+}
+
+fn current_page(n: Navigation) -> Page { n.history[n.cursor].clone() }
+
+fn target(n: Navigation, a: Action) -> Option<Page> {
+    match a {
+        .Back => if n.cursor > 0u64 { .Some(n.history[n.cursor - 1u64].clone()) } else { .None }
+        .Forward => if n.cursor + 1u64 < n.history.len() { .Some(n.history[n.cursor + 1u64].clone()) } else { .None }
+        .Reload => .Some(current_page(n))
+        .Navigate(p) => .Some(p.clone())
+    }
+}
+
+/// Update only after the broker delivered a validated frame.
+fn commit_navigation_result(mut n:Navigation,a:Action,final:Page) {
+    match a {
+        .Back => {if n.cursor>0u64 {n.cursor-=1u64;n.history[n.cursor]=final.clone()}}
+        .Forward => {if n.cursor+1u64<n.history.len() {n.cursor+=1u64;n.history[n.cursor]=final.clone()}}
+        .Reload => {n.history[n.cursor]=final.clone()}
+        .Navigate(p) => {
+            let _=p
+            if current_page(n)==final {return}
+            let keep=n.history.slice(0u64,n.cursor+1u64)
+            if keep.len()>=64u64 {keep=keep.slice(1u64,keep.len())}
+            keep.push(final.clone())
+            n.history=keep
+            n.cursor=n.history.len()-1u64
+        }
+    }
+}
+
+fn commit_navigation(mut n:Navigation,a:Action) {
+    if target(n,a) is .Some(page) {commit_navigation_result(mut n,a,page)}
+}
+
+fn page_html(page: Page, demo: str) -> str {
+    if page is .Demo { return demo.clone() }
+    "<!doctype html><html><head><style>html,body{margin:0;background:#1d3557;color:#ffffff}main{padding:32px}h1{font-size:32px}p{font-size:16px}a{display:block;width:260px;padding:16px;background:#29758a;color:white}</style></head><body><main><h1>HematoBrowser / Bloodium</h1><p>Local navigation laboratory</p><p>Open Demo or type about:demo in the address bar.</p><a href=\"about:demo\">Open interactive demo</a><p>Only the two registered local pages are allowed.</p></main></body></html>"
+}
+
+test "local address allowlist rejects file and network requests" {
+    assert resolve_address("about:home") is .Some(Page.Home)
+    assert resolve_address("about:demo") is .Some(Page.Demo)
+    assert resolve_address("file:///etc/passwd") is .None
+    assert resolve_address("https://example.org") is .None
+    assert resolve_address("../demo.html") is .None
+}
+
+test "history back forward reload and branch" {
+    let n = initial_navigation()
+    assert target(n, Action.Back) is .None
+    commit_navigation(mut n, Action.Navigate(Page.Demo))
+    assert current_page(n) == Page.Demo && n.history.len() == 2u64
+    commit_navigation(mut n, Action.Back)
+    assert current_page(n) == Page.Home && target(n, Action.Forward) is .Some(Page.Demo)
+    commit_navigation(mut n, Action.Forward)
+    commit_navigation(mut n, Action.Reload)
+    assert n.history.len() == 2u64 && current_page(n) == Page.Demo
+    commit_navigation(mut n, Action.Back)
+    commit_navigation(mut n, Action.Navigate(Page.Demo))
+    assert n.history.len() == 2u64 && target(n, Action.Forward) is .None
+}
+
+test "history capacity and no duplicate reload entries" {
+    let n = initial_navigation()
+    for i in 0u64..100u64 {
+        commit_navigation(mut n, Action.Navigate(if i % 2u64 == 0u64 { Page.Demo } else { Page.Home }))
+    }
+    assert n.history.len() == 64u64 && n.cursor == 63u64
+    commit_navigation(mut n, Action.Navigate(current_page(n)))
+    assert n.history.len() == 64u64
+}
+
+
+test "experimental address mode requires HTTPS and records only verified final redirect URL" {
+    assert resolve_web_address("https://example.com/",false).is_none()
+    assert resolve_web_address("http://example.com/",true).is_none()
+    assert resolve_web_address("https://user@example.com/",true).is_none()
+    let .Some(requested)=resolve_web_address("https://example.com/",true) else {assert false;return}
+    let n=initial_navigation()
+    let final=Page.Web{url:"https://www.example.com/final"}
+    commit_navigation_result(mut n,Action.Navigate(requested),final)
+    assert address(current_page(n))=="https://www.example.com/final"
+    commit_navigation(mut n,Action.Back)
+    assert address(current_page(n))=="about:home"
+    commit_navigation(mut n,Action.Forward)
+    assert address(current_page(n))=="https://www.example.com/final"
+}
