@@ -324,3 +324,7 @@ Post-alpha.6: flex auto margins and basis, mixed auto/fr grid tracks,
 anonymous text and bounded row spans. 234 Blood tests and local native
 session/viewport/link/font reference checks passed; credentials render
 with their labels and placeholders.
+
+Post-alpha.6: geometry and line-height resolve after the final font size,
+including inherited absolute line heights. 235 Blood tests pass, and
+same-bundle Firefox/Bloodium desktop/mobile first-fold geometry is close.

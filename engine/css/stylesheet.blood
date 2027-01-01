@@ -631,10 +631,10 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             "letter-spacing"=>{s.letter_spacing=src.letter_spacing},
             "font-weight"=>{s.font_weight=src.font_weight},
             "font-style"=>{s.italic=src.italic},
-            "line-height"=>{s.line_height=src.line_height},
+            "line-height"=>{s.line_height=src.line_height;s.line_height_fixed=src.line_height_fixed},
             "font"=>{
                 s.font_family=src.font_family;s.font_mono_fallback=src.font_mono_fallback
-                s.font_size=src.font_size;s.font_weight=src.font_weight;s.italic=src.italic;s.line_height=src.line_height
+                s.font_size=src.font_size;s.font_weight=src.font_weight;s.italic=src.italic;s.line_height=src.line_height;s.line_height_fixed=src.line_height_fixed
             },
             "text-align"=>{s.text_align=src.text_align},
             "white-space"=>{s.white_space=src.white_space},
@@ -945,12 +945,24 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             }
         },
         "line-height" => {
-            let f = try { std.num.parse_f64(v.clone())? } catch { std.Malformed { .. } => -1.0 }
-            if f >= 0.0 {
-                s.line_height = f
-            } else {
-                let d = parse_dim(v.clone(), fs, root_fs, vw, vh)
-                if d is .Some(Dim.Px { v: px }) && px > 0.0 { s.line_height = px / fs }
+            let low=std.text.ascii_lower_str(v)
+            if low=="normal" {s.line_height=Style.initial().line_height;s.line_height_fixed=-1.0}
+            else {
+                let f:Option<f64>=try std.num.parse_f64(low)
+                if f is .Some(n) && n>=0.0 && !std.f64.is_infinite(n) && !std.f64.is_nan(n) {
+                    s.line_height=std.num.min(n,64.0);s.line_height_fixed=-1.0
+                } else {
+                    let d=parse_dim(low,fs,root_fs,vw,vh)
+                    let px=match d {
+                        .Some(Dim.Px{v})=>v,
+                        .Some(Dim.Percent{v})=>fs*v/100.0,
+                        _=>-1.0,
+                    }
+                    if px>=0.0 && !std.f64.is_infinite(px) && !std.f64.is_nan(px) {
+                        s.line_height_fixed=std.num.min(px,16384.0)
+                        s.line_height=s.line_height_fixed/fs
+                    }
+                }
             }
         },
         "list-style" | "list-style-type" => {
@@ -1033,6 +1045,19 @@ pub fn compute_styles(doc: engine.dom.Document, author_sheets: Vec<Stylesheet>, 
     result
 }
 
+// Cascade priorities are preserved within each dependent property, but em
+// lengths and absolute line-height must resolve against the final font size.
+fn font_dependent_property(name:str)->bool {
+    name.starts_with("margin-") || name.starts_with("padding-") ||
+    (name.starts_with("border-") && name.ends_with("-width")) ||
+    name=="width" || name=="height" || name=="min-width" || name=="max-width" ||
+    name=="min-height" || name=="max-height" || name=="line-height" ||
+    name=="letter-spacing" || name=="border-radius" || name=="top" ||
+    name=="right" || name=="bottom" || name=="left" || name=="gap" ||
+    name=="row-gap" || name=="column-gap" || name=="flex" || name=="flex-basis" || name=="flex-grow" || name=="flex-shrink" ||
+    name=="transform"
+}
+
 fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_style: Style, sheets: Vec<Stylesheet>, vw: f64, vh: f64, root_fs: f64,parent_vars:Vec<Variable>,mut out: ComputedStyles) {
     let k = engine.dom.kind(doc, id)
     if k is engine.dom.NodeKind.Document || k is engine.dom.NodeKind.Fragment {
@@ -1051,7 +1076,7 @@ fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_sty
     }
     let vars=parent_vars.clone()
     for c in sorted {if c.name.starts_with("--") {set_variable(mut vars,c.name,c.value)}}
-    let spacing:Vec<str>=[]
+    let deferred:Vec<(str,str)>=[]
     for c in sorted {
         if !c.name.starts_with("--") {
             if c.value.contains("var(") {
@@ -1059,15 +1084,21 @@ fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_sty
                     let expanded:Vec<Declaration>=[]
                     expand_declaration(mut expanded,c.name,value,c.important)
                     for d in expanded {
-                        if d.name=="letter-spacing" {spacing.push(d.value.clone())}
-                        else {apply_property(mut st,d.name,d.value,parent_style,root_fs,vw,vh)}
+                        if font_dependent_property(d.name) {deferred.push((d.name.clone(),d.value.clone()))}
+                        else {
+                            apply_property(mut st,d.name,d.value,parent_style,root_fs,vw,vh)
+                            if d.name=="font" && (d.value=="inherit" || d.value=="initial" || d.value=="unset") {deferred.push(("line-height",d.value.clone()))}
+                        }
                     }
                 }
-            } else if c.name=="letter-spacing" {spacing.push(c.value.clone())}
-            else {apply_property(mut st,c.name,c.value,parent_style,root_fs,vw,vh)}
+            } else if font_dependent_property(c.name) {deferred.push((c.name.clone(),c.value.clone()))}
+            else {
+                apply_property(mut st,c.name,c.value,parent_style,root_fs,vw,vh)
+                if c.name=="font" && (c.value=="inherit" || c.value=="initial" || c.value=="unset") {deferred.push(("line-height",c.value.clone()))}
+            }
         }
     }
-    for value in spacing {apply_property(mut st,"letter-spacing",value,parent_style,root_fs,vw,vh)}
+    for (name,value) in deferred {apply_property(mut st,name,value,parent_style,root_fs,vw,vh)}
     if engine.dom.tag_name(doc,id)=="svg" {
         if st.display is .Inline {st.display=Display.InlineBlock}
         if st.width is .Auto {
@@ -1263,4 +1294,14 @@ test "numeric font shorthand weight and none size limits override earlier declar
     assert st.font_weight==800u16 && st.font_size==30.0 && st.line_height==1.2
     assert st.max_width is Dim.Auto && st.max_height is Dim.Auto
     assert st.min_height==Dim.Px{v:144.0}
+}
+
+test "font relative box lengths and absolute line heights resolve against the final font size" {
+    let doc=engine.html.parse("<style>body{font-size:20px;line-height:1.5}p{margin:1em;padding:.5em;line-height:30px;font-size:40px}i{line-height:15px;font-size:12px;font:inherit}</style><p><i>x</i></p>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let p=cs.get(engine.dom.find_first(doc,doc.root,"p"))
+    let i=cs.get(engine.dom.find_first(doc,doc.root,"i"))
+    assert p.margin_top==Dim.Px{v:40.0} && p.padding_left==Dim.Px{v:20.0}
+    assert p.font_size==40.0 && p.line_height==0.75
+    assert i.font_size==40.0 && i.line_height==0.75
 }

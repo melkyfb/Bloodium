@@ -505,3 +505,22 @@ third-party badge image fetching remains prohibited by the same-origin
 laboratory resource policy. The desktop menu positions are visibly much
 closer to the Firefox reference. No full standards or production browsing
 claim.
+
+### Post-alpha.6: final font-size-dependent cascade
+
+Geometry declarations whose lengths can use em are now applied in their
+sorted cascade order after the final font size. This includes margins,
+padding, dimensions, border widths, flexible basis, insets and gaps.
+Relative and unitless line heights are resolved after font size; absolute
+lengths and percentages retain a computed pixel value when inherited.
+CSS-wide font shorthand retains the order of its line-height reset.
+This fixes a general dependency-order bug rather than adapting to a
+particular website.
+
+The same static melky.tech resource bundle now places the hero label,
+button and full-width credentials band at the Firefox reference heights
+at 1600x900. At 480x800 the navigation, label, four-line heading, button
+and portrait placement are closely aligned; glyph weights, line breaks,
+antialiasing and some spacing still differ. 235 Blood tests passed,
+session/viewport/link integrations and all six independent font frame
+comparisons passed. Actual renderer frames captured at both viewport sizes.

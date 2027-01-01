@@ -108,3 +108,6 @@ profile with nearest-weight selection and unchanged resource download quotas.
 The layout engine now supports positive main-axis flex auto margins and
 bounded flex basis, plus short mixed intrinsic/fractional grids with
 anonymous text and auto-placed row spans.
+
+Font-dependent CSS lengths are resolved after the cascade determines
+font size; computed absolute line height remains fixed when inherited.
