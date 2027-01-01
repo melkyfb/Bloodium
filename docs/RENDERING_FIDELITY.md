@@ -54,3 +54,15 @@ test results, not compatibility percentages. Extension work remains deferred.
   on the same acquired document had median 36.53 ms (previous renderer) and
   35.68 ms (proportional fallback renderer), including process + IPC; not a
   broad performance benchmark.
+- WOFF1 TrueType container subset implemented from [W3C WOFF 1.0](https://www.w3.org/TR/WOFF/).
+  CSS discovers WOFF1, dedicated worker retains same-origin/size/time/redirect
+  limits, IPC accepts declared WOFF MIME, and renderer validates matching magic,
+  sorted unique table tags, nonoverlap, offsets, exact padding and reconstructed
+  size, 64-table/512-KiB cap, zlib stream consumption/checksums, then hands a
+  reconstructed SFNT to the existing font parser. Metadata/private blocks,
+  CFF and WOFF2 are unsupported and fall back. Original synthetic compressed
+  fixture renders byte-identical pixels to its TTF, and MIME mismatch and
+  malformed directory/checksum/size are rejected. 166 Blood tests passed.
+  The official pure Blood Brotli package is discoverable at the pinned
+  0.0.28 commit, but WOFF2 transformed glyf/loca reconstruction requires
+  separate validation; do not prefer unsupported WOFF2 over working WOFF1.

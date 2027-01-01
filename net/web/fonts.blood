@@ -1,5 +1,5 @@
 /// The static worker fetches only directly referenced same-origin TrueType
-/// fonts. WOFF/WOFF2 and local() are deliberately unsupported fallback cases.
+/// and WOFF1 fonts. WOFF2 and local() remain unsupported fallback cases.
 namespace net.web
 
 fn fetch_font(raw:str,cap:u64,started:u64)->Option<(str,str,str)> needs {http.Client,std.sys.Clock} {
@@ -11,7 +11,7 @@ fn fetch_font(raw:str,cap:u64,started:u64)->Option<(str,str,str)> needs {http.Cl
         if ms==0u64 {return .None}
         let target=engine.url.serialize(u)
         let req=http.ClientRequest.get(target).with_timeout(http.ClientTimeout{connect_ms:ms,headers_ms:ms,total_ms:ms,idle_ms:ms}).with_max_response_bytes(cap)
-        let req=try {req.with_header("Accept","font/ttf,font/sfnt,application/x-font-ttf")?} catch {_=>return .None}
+        let req=try {req.with_header("Accept","font/ttf,font/sfnt,application/x-font-ttf,font/woff,application/font-woff")?} catch {_=>return .None}
         let req=try {req.with_header("Accept-Encoding","identity")?} catch {_=>return .None}
         let res=try {http.Client.execute(req)?} catch {_=>return .None}
         if res.status==301u16 || res.status==302u16 || res.status==303u16 || res.status==307u16 || res.status==308u16 {
@@ -24,7 +24,7 @@ fn fetch_font(raw:str,cap:u64,started:u64)->Option<(str,str,str)> needs {http.Cl
         if res.status!=200u16 || res.body.len()==0u64 || res.body.len()>cap || res.headers.len()>128u64 || res.headers.get_all("content-type").len()!=1u64 {return .None}
         let .Some(ty)=res.headers.get("content-type") else {return .None}
         let mime=std.text.ascii_lower_str(ty.trim())
-        if mime!="font/ttf" && mime!="font/sfnt" && mime!="application/x-font-ttf" {return .None}
+        if mime!="font/ttf" && mime!="font/sfnt" && mime!="application/x-font-ttf" && mime!="font/woff" && mime!="application/font-woff" {return .None}
         if res.headers.contains("content-encoding") && (res.headers.get_all("content-encoding").len()!=1u64 || res.headers.get("content-encoding")!=.Some("identity")) {return .None}
         break .Some((target,mime,std.enc.base64_str(res.body,.Standard)))
     }

@@ -1,5 +1,5 @@
 /// Conservative static @font-face discovery. Only direct, explicitly
-/// identified TrueType URLs are eligible; no imports/local/system probing.
+/// identified TrueType or WOFF1 URLs are eligible; no imports/local/system probing.
 namespace engine.css
 
 pub struct FontSource {pub family:str,pub href:str}
@@ -37,7 +37,7 @@ fn font_url(raw:str)->Option<str> {
                 if url.len()>=2u64 && ((url.byte(0u64)==34u8 && url.byte(url.len()-1u64)==34u8) || (url.byte(0u64)==39u8 && url.byte(url.len()-1u64)==39u8)) {url=url[1u64..url.len()-1u64].clone()}
                 let hint=std.text.ascii_lower_str(part[end+1u64..part.len()].trim())
                 let low=std.text.ascii_lower_str(url)
-                if url.len()>0u64 && url.len()<=2048u64 && (hint.contains("truetype") || (hint.len()==0u64 && low.ends_with(".ttf"))) {return .Some(url)}
+                if url.len()>0u64 && url.len()<=2048u64 && (hint.contains("truetype") || (hint.contains("woff") && !hint.contains("woff2")) || (hint.len()==0u64 && (low.ends_with(".ttf") || low.ends_with(".woff")))) {return .Some(url)}
             }
         }
     }
@@ -96,8 +96,13 @@ pub fn font_sources(css:str)->Vec<FontSource> {
     out
 }
 
-test "static font source chooses TrueType and rejects WOFF or local" {
+test "static font source chooses TrueType and rejects WOFF2 or local" {
     let s=font_sources("@font-face {font-family:'Demo Sans';src:local('Demo'),url(a.woff2) format('woff2'),url(/a.ttf) format('truetype')} @font-face {font-family:Other;src:url(a.woff2)}")
     assert s.len()==1u64 && s[0].family=="demo sans" && s[0].href=="/a.ttf"
     assert font_family_key("'Demo Sans', sans-serif")==font_family_key("demo sans")
+}
+
+test "font discovery selects WOFF1 while WOFF2 remains unsupported" {
+    let sources=font_sources("@font-face{font-family:Demo;src:url(/a.woff2) format('woff2'),url(/a.woff) format('woff')}")
+    assert sources.len()==1u64 && sources[0].href=="/a.woff"
 }

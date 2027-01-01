@@ -203,3 +203,24 @@ try:
     p.stdin.close();assert p.wait(timeout=5)==0
 finally:stop(p)
 print('ok - TrueType resource changes actual glyph raster and absence falls back')
+
+# The WOFF fixture reconstructs the same TrueType data, not just a fallback.
+from fixtures.font_fixture import woff
+woff_asset={'family':family,'base':'https://example.com/','href':'/f.woff','url':'https://example.com/f.woff','mime':'font/woff','data':base64.b64encode(woff()).decode()}
+doc['fonts']=[woff_asset]
+p=start()
+try:
+    send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+    _,_,pixels=reply(p,1,21)
+    assert pixels==with_font and pixels!=fallback
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+woff_asset['mime']='font/ttf'
+p=start()
+try:
+    send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+    _,_,pixels=reply(p,1,21)
+    assert pixels==fallback
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+print('ok - WOFF1 compressed TrueType renders identically; MIME mismatch falls back')

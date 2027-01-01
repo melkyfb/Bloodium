@@ -78,7 +78,7 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
         if (try std.enc.base64_decode_vec(std.bytes.of_str(item.data),.Standard)) is .Ok(raw) {
             let key=engine.css.font_family_key(item.family)
             if key!=gfx.raster.BUNDLED_REGULAR_KEY && key!=gfx.raster.BUNDLED_BOLD_KEY {
-                if gfx.raster.font_atlas(raw,key) is .Some(atlas) {fonts.push(atlas)}
+                if gfx.raster.decode_external_font(raw,item.mime,key) is .Some(atlas) {fonts.push(atlas)}
             }
         }
     }
