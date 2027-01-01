@@ -120,3 +120,7 @@ Generated literal before/after content is isolated from the DOM and
 cascade-limited. Arrow fallback masks, column flex alignment and bounded
 leaf quarter-turn transforms improve responsive content; general
 pseudo-element boxes and transform composition remain future work.
+
+Native rectangular HTML tables use bounded shared column sizing and
+row/group layout; spans, captions and full table sizing/border rules
+are outside this first profile.

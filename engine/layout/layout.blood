@@ -809,6 +809,161 @@ fn height_constraint(dim:engine.css.Dim,cb_h:f64,padding_border:f64,border_box:b
     .Some(std.num.max(0.0,if border_box {value-padding_border} else {value}))
 }
 
+// Rectangular native HTML tables use a shared column plan rather than
+// treating cells as wrapping inline blocks. Unsupported structures retain
+// the old flow path; the profile deliberately excludes spans and captions.
+struct TableRow {
+    node:engine.dom.NodeId
+    group:engine.dom.NodeId
+    cells:Vec<engine.dom.NodeId>
+}
+
+fn table_row(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:engine.dom.NodeId,group:engine.dom.NodeId)->Option<TableRow> {
+    let cells:Vec<engine.dom.NodeId>=[]
+    for c in engine.dom.children_of(doc,node) {
+        if engine.dom.kind(doc,c) is engine.dom.NodeKind.Text {
+            if !engine.dom.text_data(doc,c).trim().is_empty() {return .None}
+            continue
+        }
+        if !(engine.dom.kind(doc,c) is engine.dom.NodeKind.Element) {continue}
+        if cs.get(c).display is engine.css.Display.None {continue}
+        let tag=engine.dom.tag_name(doc,c)
+        if tag!="td" && tag!="th" {return .None}
+        if (engine.dom.get_attr(doc,c,"colspan")??"1")!="1" || (engine.dom.get_attr(doc,c,"rowspan")??"1")!="1" {return .None}
+        if out_of_flow(cs.get(c)) || cells.len()>=16u64 {return .None}
+        cells.push(c)
+    }
+    if cells.len()==0u64 {return .None}
+    .Some(TableRow{node:node,group:group,cells:cells})
+}
+
+fn table_rows(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:engine.dom.NodeId)->Option<Vec<TableRow>> {
+    let rows:Vec<TableRow>=[]
+    let columns=0u64
+    for child in engine.dom.children_of(doc,node) {
+        if engine.dom.kind(doc,child) is engine.dom.NodeKind.Text {
+            if !engine.dom.text_data(doc,child).trim().is_empty() {return .None}
+            continue
+        }
+        if !(engine.dom.kind(doc,child) is engine.dom.NodeKind.Element) {continue}
+        if cs.get(child).display is engine.css.Display.None {continue}
+        let tag=engine.dom.tag_name(doc,child)
+        if tag=="tr" {
+            let .Some(row)=table_row(doc,cs,child,engine.dom.NodeId.none()) else {return .None}
+            if columns==0u64 {columns=row.cells.len()}
+            if row.cells.len()!=columns || rows.len()>=128u64 || (rows.len()+1u64)*columns>512u64 {return .None}
+            rows.push(row)
+        } else if tag=="thead" || tag=="tbody" || tag=="tfoot" {
+            for r in engine.dom.children_of(doc,child) {
+                if engine.dom.kind(doc,r) is engine.dom.NodeKind.Text {
+                    if !engine.dom.text_data(doc,r).trim().is_empty() {return .None}
+                    continue
+                }
+                if !(engine.dom.kind(doc,r) is engine.dom.NodeKind.Element) {continue}
+                if cs.get(r).display is engine.css.Display.None {continue}
+                if engine.dom.tag_name(doc,r)!="tr" {return .None}
+                let .Some(row)=table_row(doc,cs,r,child) else {return .None}
+                if columns==0u64 {columns=row.cells.len()}
+                if row.cells.len()!=columns || rows.len()>=128u64 || (rows.len()+1u64)*columns>512u64 {return .None}
+                rows.push(row)
+            }
+        } else {return .None}
+    }
+    if rows.len()==0u64 {return .None}
+    .Some(rows)
+}
+
+fn table_band(node:engine.dom.NodeId,style:engine.css.Style,x:f64,y:f64,w:f64)->LayoutBox {
+    let b=empty_box(node,style)
+    b.x=x
+    b.y=y
+    b.w=w
+    b.content_x=x
+    b.content_y=y
+    b.content_w=w
+    b
+}
+
+fn layout_table_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles,rows:Vec<TableRow>)->f64 {
+    let cols=rows[0].cells.len()
+    let desired:Vec<f64>=Vec.filled(cols,1.0)
+    let minimum:Vec<f64>=Vec.filled(cols,1.0)
+    for row in rows {
+        for i in 0u64..cols {
+            let c=row.cells[i]
+            let st=cs.get(c)
+            let e=edges_of(st,box.content_w)
+            let pad=e.pl+e.pr+e.bl+e.br
+            minimum[i]=std.num.max(minimum[i],pad+1.0)
+            desired[i]=std.num.max(desired[i],intrinsic_content(doc,cs,c,st)+pad)
+        }
+    }
+    let min_total=0.0
+    let extra_total=0.0
+    for i in 0u64..cols {
+        min_total+=minimum[i]
+        extra_total+=std.num.max(0.0,desired[i]-minimum[i])
+    }
+    let width=std.num.max(box.content_w,min_total)
+    let remaining=std.num.max(0.0,width-min_total)
+    let widths:Vec<f64>=[]
+    let used=0.0
+    for i in 0u64..cols {
+        let w=if i+1u64==cols {width-used} else {
+            minimum[i]+if extra_total>0.0 {remaining*std.num.max(0.0,desired[i]-minimum[i])/extra_total} else {remaining/cols.to_f64()}
+        }
+        widths.push(w)
+        used+=w
+    }
+    let y=box.content_y
+    let active=engine.dom.NodeId.none()
+    let band=table_band(active,box.style,box.content_x,y,width)
+    for r in rows {
+        if r.group!=active {
+            if !active.is_none() {
+                band.h=y-band.y
+                band.content_h=band.h
+                box.children.push(band)
+            }
+            active=r.group
+            band=table_band(active,if active.is_none() {box.style} else {cs.get(active)},box.content_x,y,width)
+        }
+        let row=table_band(r.node,cs.get(r.node),box.content_x,y,width)
+        let x=box.content_x
+        let height=0.0
+        for i in 0u64..cols {
+            let c=r.cells[i]
+            let e=edges_of(cs.get(c),widths[i])
+            let cell=layout_block(doc,cs,c,x,y,widths[i],0.0,.Some(std.num.max(0.0,widths[i]-e.pl-e.pr-e.bl-e.br)))
+            let dx=x-cell.x
+            let dy=y-cell.y
+            translate_box(mut cell,dx,dy)
+            cell.margin_top=0.0
+            cell.margin_bottom=0.0
+            cell.margin_left=0.0
+            cell.margin_right=0.0
+            cell.w=widths[i]
+            height=std.num.max(height,cell.h)
+            row.children.push(cell)
+            x+=widths[i]
+        }
+        row.h=height
+        row.content_h=height
+        for i in 0u64..row.children.len() {
+            row.children[i].content_h+=height-row.children[i].h
+            row.children[i].h=height
+        }
+        if active.is_none() {box.children.push(row)} else {band.children.push(row)}
+        y+=height
+    }
+    if !active.is_none() {
+        band.h=y-band.y
+        band.content_h=band.h
+        box.children.push(band)
+    }
+    y
+}
+
 fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: engine.dom.NodeId, cb_x: f64, cb_y: f64, cb_w: f64, cb_h: f64, width_override: Option<f64>) -> LayoutBox {
     let style = cs.get(node)
     let box = empty_box(node, style)
@@ -910,6 +1065,8 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
             std.num.max(0.0,if style.box_sizing_border {(content_w+hb)/style.aspect_ratio-vb} else {content_w/style.aspect_ratio})
         } else {0.0}
         flow_bottom=layout_grid_children(mut box,doc,cs,preferred)
+    } else if style.display is engine.css.Display.Table && tag=="table" && table_rows(doc,cs,node) is .Some(rows) {
+        flow_bottom=layout_table_children(mut box,doc,cs,rows)
     } else {
         let kids = engine.dom.children_of(doc, node)
         let cur_y = box.content_y
@@ -2021,4 +2178,39 @@ test "column flex aligns intrinsic text and explicit-width items on the cross ax
     assert center.children[1u64].x==70.0 && center.children[1u64].y>center.children[0u64].y
     assert end.children[0u64].x==180.0 && end.children[1u64].x==140.0
     assert stretch.children[0u64].w==200.0 && stretch.children[0u64].x==0.0
+}
+
+test "rectangular HTML table shares column edges between row groups" {
+    let doc=engine.html.parse("<style>body{margin:0}table{width:320px}td,th{padding:4px;margin:0}th{background:blue}</style><table><thead><tr><th id=a>Short</th><th id=b>Longer heading</th></tr></thead><tbody><tr><td id=c>Much longer first cell</td><td id=d>X</td></tr><tr><td id=e>Y</td><td id=f>Z</td></tr></tbody></table>")
+    let cs=engine.css.compute_document_styles(doc,640.0,480.0)
+    let res=layout_document(doc,cs,640.0,480.0)
+    let a=find_box(res.root,engine.dom.find_first(doc,doc.root,"th"))??res.root
+    let table=find_box(res.root,engine.dom.find_first(doc,doc.root,"table"))??res.root
+    assert table.children.len()==2u64
+    let head=table.children[0].children[0]
+    let row=table.children[1].children[0]
+    let last=table.children[1].children[1]
+    assert head.children.len()==2u64
+    assert row.children.len()==2u64
+    assert head.children[0].x==row.children[0].x
+    assert head.children[1].x==row.children[1].x
+    assert head.children[0].w==row.children[0].w
+    assert row.children[1].x==last.children[1].x
+    assert head.children[1].x+head.children[1].w==table.content_x+table.content_w
+    assert row.y>=head.y+head.h
+    assert last.y>=row.y+row.h
+    assert head.children[0].h==head.children[1].h
+    assert a.w>0.0
+}
+
+test "table profile excludes spans and ignores hidden rows" {
+    let doc=engine.html.parse("<table><tbody><tr><td>A</td><td>B</td></tr><tr style='display:none'><td>Hidden</td></tr><tr><td>C</td><td>D</td></tr></tbody></table>")
+    let cs=engine.css.compute_document_styles(doc,500.0,400.0)
+    let table=engine.dom.find_first(doc,doc.root,"table")
+    let rows=table_rows(doc,cs,table)??[]
+    assert rows.len()==2u64
+    assert rows[0].cells.len()==2u64
+    let unsupported=engine.html.parse("<table><tr><td colspan='2'>A</td></tr><tr><td>B</td><td>C</td></tr></table>")
+    let ucs=engine.css.compute_document_styles(unsupported,500.0,400.0)
+    assert table_rows(unsupported,ucs,engine.dom.find_first(unsupported,unsupported.root,"table")).is_none()
 }

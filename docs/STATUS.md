@@ -337,3 +337,8 @@ Post-alpha.6: bounded pseudo-element strings, directional arrow fallback,
 column flex cross-axis alignment and leaf-only quarter-turn painting
 with matching inverse hit testing. 242 Blood tests passed; LendLoop's
 mobile flow diagram now closely matches the static Firefox reference.
+
+Post-alpha.6: independent HTTPS IANA page validates a bounded rectangular
+native table profile with shared columns and row groups. 244 tests and
+session/viewport/link checks passed. Previous four reference captures
+are unchanged; IANA still exposes modern CSS and Unicode gaps.

@@ -573,3 +573,24 @@ font rasterization differ. The portfolio first fold remains close in
 both tested viewports. 242 Blood tests passed, and local session,
 viewport and link integrations passed. These are static rendering
 comparisons, not general web compatibility or security certification.
+
+### Post-alpha.6: independent real-domain table validation
+
+The IANA reserved domains page returned HTTPS 200 with 8,583 HTML bytes,
+one 123,634-byte stylesheet and one acquired font. Its same-bundle Firefox
+reference exposed a major generic defect: inline cells flowed horizontally
+across unrelated rows. Native rectangular HTML tables now use a bounded
+shared intrinsic column plan (up to 16 columns, 128 rows and 512 cells),
+with row/group boxes, equal cell row heights and aligned edges. Spans,
+captions, irregular grids, CSS border collapse/spacing and full table
+intrinsic sizing are not yet supported; unsupported structures retain
+the previous flow behavior.
+
+IANA now shows four aligned columns and eleven distinct data rows.
+Page-wide layout remains substantially different from Firefox: typed
+CSS calc multiplication, reverse flex direction, floats, OKLCH colors,
+font acquisition/fallback and complex-script shaping are gaps.
+All four previous portfolio/LendLoop captures at desktop/mobile
+are byte-identical after the table change. 244 Blood tests, check,
+native renderer build and session/viewport/link integrations passed;
+repository-wide lint still reports existing warnings.

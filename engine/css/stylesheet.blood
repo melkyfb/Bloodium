@@ -459,7 +459,9 @@ img { display: inline-block; }
 
 input, button, select, textarea { display: inline-block; }
 
-table { border-color: #808080; }
+table { display: table; border-color: #808080; }
+
+thead, tbody, tfoot { display: block; }
 
 tr { display: block; }
 
