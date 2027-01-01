@@ -8,19 +8,25 @@ HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reu
 
 ## Bloodium browser preview
 
-![Bloodium rendering the public melky.tech homepage](docs/screenshots/melky-tech-rendering-preview.png)
+![Bloodium rendering melky.tech at 1600×900](docs/screenshots/melky-tech-responsive-desktop.png)
 
-![Bloodium rendering real SVG project illustrations and grid cards](docs/screenshots/melky-tech-project-cards.png)
+<details>
+<summary>Narrow responsive viewport (480×800)</summary>
+
+![Bloodium rendering melky.tech at 480×800](docs/screenshots/melky-tech-responsive-narrow.png)
+
+</details>
 
 Actual experimental HTTPS renderer frames from Pop!_OS, not mockups or
-screenshots of another engine. Proportional portable sans typography, WOFF1
-TrueType, experimental static null-transform WOFF2, static inline SVG paths/graphics/text, anonymous inline-flex items
-and bounded grid spans are rendered by Bloodium itself. The earlier
-[native X11 window capture](docs/screenshots/melky-tech-native-preview.png)
-shows the shell before tab support. The current opt-in mode adds bounded
-linear gradients, rounded backgrounds, gap-aware flex sizing and viewport reflow; the screenshots
-above are historical alpha.4 captures. WOFF2 variable fonts, full CSS layout,
-active scripts and web standards compliance remain in development. See [rendering fidelity](docs/RENDERING_FIDELITY.md).
+screenshots of another engine. Alpha.5 shows bounded viewport reflow,
+gap-aware flex sizing, grid alignment, gradients and rounded backgrounds.
+The site's transformed variable Manrope font is not supported yet; these
+frames use Bloodium's portable fallback typography. Static null-transform
+WOFF2 and WOFF1 TrueType are separately verified against equivalent TTF faces.
+The [previous project-card capture](docs/screenshots/melky-tech-project-cards.png)
+shows the earlier static SVG and grid implementation. Full CSS layout,
+active scripts and web standards compliance remain in development.
+See [rendering fidelity](docs/RENDERING_FIDELITY.md).
 
 ## Pre-alpha distributions
 
