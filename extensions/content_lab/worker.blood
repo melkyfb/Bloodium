@@ -1,0 +1,22 @@
+/// Trusted broker's synchronous one-message dispatch to a fresh, DOM-less
+/// classic worker realm. No live renderer IPC or automatic worker lifetime.
+namespace extensions.content_lab
+
+pub enum WorkerDelivery {
+    Empty
+    Rejected
+    Handled {response:Option<str>}
+}
+
+/// The queue consumes at most once, even if a worker rejects the event.
+/// The broker must supply its complete current tab inventory.
+pub fn dispatch_worker_once(mut r:extensions.registry.Registry,p:extensions.registry.Principal,live:Vec<extensions.registry.LiveDocument>) -> WorkerDelivery fails { extensions.registry.RegistryError } {
+    let source=extensions.registry.worker_source(r,p)?
+    let .Some(message)=extensions.registry.take_message(mut r,p,live)? else { return .Empty }
+    let result=engine.js.run_worker_message(source.script,source.manifest,message.json,message.tab,message.url)
+    if result is engine.js.WorkerResult.Handled{response} {
+        if response is .Some(json) { return .Handled{response:.Some(extensions.registry.validate_worker_reply(r,p,json)?)} }
+        return .Handled{response:.None}
+    }
+    .Rejected
+}

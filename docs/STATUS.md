@@ -163,3 +163,18 @@ Navigation, closed tabs, grants, disable/uninstall and fresh profile recovery
 invalidate queued data. No public JavaScript messaging API, actual background
 worker or production IPC yet. All browser UI and released tags remain unchanged.
 See [extension roadmap](EXTENSIONS_MV3.md).
+
+
+## One-message background worker laboratory
+
+105 Blood unit tests and 136 accumulated integration groups (134 previously
+recorded plus two classic worker groups), 241 aggregated checks. A broker
+dispatches one current queued message to the immutable classic background
+script in a fresh DOM-less interpreter realm. Native
+`chrome.runtime.onMessage.addListener` and synchronous `sendResponse` now
+execute bounded JSON messages with trusted sender tab/URL. Rejected events
+return no response and are consumed at most once. Verified same-installation
+routing, fresh worker globals, absent page capabilities, invalid/repeated or
+asynchronous responses and stale navigation. Content-side
+`chrome.runtime.sendMessage`, actual service worker lifetime, storage and
+live browser IPC are still pending. See [extension roadmap](EXTENSIONS_MV3.md).

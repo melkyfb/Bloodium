@@ -89,6 +89,11 @@ struct Runtime {
     extension_calls: u64
     extension_write: bool
     callbacks: Vec<DeferredCallback>
+    worker: bool
+    worker_registering: bool
+    worker_dispatching: bool
+    worker_listener: Option<Value>
+    worker_response: Option<str>
 }
 
 // ---------------------------------------------------------------------------
@@ -727,6 +732,7 @@ fn call_func(mut rt: Runtime, id: u64, args: Vec<Value>, this_val: Value) -> Val
     }
     if id >= rt.funcs.len() { fail_rt(mut rt, "Invalid function handle"); return Value.Undefined }
     let f = rt.funcs[id].clone()
+    if f.program == std.u64.MAX { return worker_send_response(mut rt,args) }
     if f.program >= rt.programs.len() || f.fidx >= rt.programs[f.program].funcs.len() { fail_rt(mut rt, "Invalid function program"); return Value.Undefined }
     let old_program = rt.program
     rt.program = f.program
@@ -1207,6 +1213,10 @@ fn arg_num(args: Vec<Value>, i: u64, def: f64) -> f64 {
 }
 
 fn call_global(mut rt: Runtime, name: str, args: Vec<Value>) -> Value {
+    if rt.worker && (name=="setTimeout" || name=="setInterval" || name=="queueMicrotask" || name=="requestAnimationFrame" || name=="clearTimeout" || name=="clearInterval" || name=="cancelAnimationFrame" || name=="addEventListener" || name=="removeEventListener" || name=="alert") {
+        fail_rt(mut rt,"Unsupported worker global")
+        return v_undef()
+    }
     if name == "parseInt" {
         let s = to_string_value(arg_of(args.clone(), 0u64))
         let radix = if args.len() >= 2u64 { to_int_trunc(args[1].clone()) } else { 0i64 }
@@ -1319,7 +1329,7 @@ fn call_method(mut rt: Runtime, recv: Value, name: str, args: Vec<Value>) -> Val
                 }
                 return Value.Undefined
             }
-            if native == 10u8 || native == 11u8 { return call_extension_method(mut rt,native,name,args) }
+            if native == 10u8 || native == 11u8 || native == 12u8 { return call_extension_method(mut rt,native,name,args) }
             if native == 9u8 { return call_event_method(mut rt, id, name.clone(), args); }
             if native == 7u8 { return call_window_method(mut rt, name.clone(), args); }
             if native == 8u8 {
@@ -2210,6 +2220,11 @@ fn init_runtime(doc: engine.dom.Document) -> Runtime {
         extension_calls: 0u64
         extension_write: false
         callbacks: []
+        worker: false
+        worker_registering: false
+        worker_dispatching: false
+        worker_listener: .None
+        worker_response: .None
     }
     rt.envs.push(Env { vars: empty, parent: Option.None })
     init_globals(mut rt)

@@ -224,6 +224,37 @@ The real seccomp lab checks same-name installation isolation, ordering,
 sender spoof resistance, stale navigation, revision changes, quota and
 snapshot recovery. Reference: [Chrome message passing](https://developer.chrome.com/docs/extensions/develop/concepts/messaging).
 
+## One-message classic background worker laboratory
+
+The authorized broker can now resolve the declared, immutable worker script
+from the same installation, consume one current queued message, and invoke
+a new interpreter realm with no page DOM or window. The selected manifest
+is available via `chrome.runtime.getManifest()`; no storage capability is
+given to the worker yet. `chrome.runtime.onMessage.addListener(fn)` accepts
+one synchronous registration during script evaluation. The broker dispatches
+the decoded payload, independently assigned sender URL and tab ID, and a
+native `sendResponse(value)` callback. Only one bounded, JSON-serializable
+response can be proposed. The broker revalidates the installation's authority
+and canonicalizes the response before returning it to its trusted caller.
+No response differs from an explicit JSON null response.
+
+Each dispatch builds a fresh realm and consumes the message at most once,
+including failure. Invalid registration, script exceptions, cyclic or large
+responses, duplicate replies and returning true for deferred response all
+reject the event without returning a partial response. Worker timers,
+microtasks, window events, and UI alerts fail closed rather than being
+simulated synchronously. The sender is the broker's current tab inventory,
+not the untrusted JSON payload. Stale navigation and revoked principals
+prevent dispatch. The tests check another same-name installation never
+receives the event and global state is not reused.
+
+This is a classic-script, synchronous, one-event laboratory inside the
+seccomp-filtered executable, not a persistent background service worker or a
+separate worker process. Native `chrome.runtime.sendMessage` on the content
+side, asynchronous response routing, worker storage and event registration
+beyond one listener, worker lifetimes, live browser/renderer IPC, and real
+installation remain unimplemented.
+
 ## Reproduce
 
 ```sh

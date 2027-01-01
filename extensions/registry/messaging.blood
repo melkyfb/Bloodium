@@ -66,3 +66,30 @@ pub fn take_message(mut r: Registry, worker: Principal, live: Vec<LiveDocument>)
     r.entries[i].mailbox = keep
     result
 }
+
+pub struct WorkerSource {
+    pub script: str
+    pub manifest: str
+}
+
+/// Only the broker may resolve a worker from its own validated installation.
+pub fn worker_source(r:Registry,p:Principal) -> WorkerSource fails { RegistryError } {
+    let i=authorized(r,p)?
+    let path=r.entries[i].manifest.background_worker
+    if path.is_empty() { fail RegistryError.Unsupported }
+    for file in r.entries[i].files {
+        if file.path==path {
+            if file.content.len()>16384u64 { fail RegistryError.Quota }
+            return WorkerSource{script:file.content.clone(),manifest:r.entries[i].manifest_json.clone()}
+        }
+    }
+    fail RegistryError.BadBundle
+}
+
+pub fn validate_worker_reply(r:Registry,p:Principal,json:str) -> str fails { RegistryError } {
+    let _=authorized(r,p)?
+    if json.len()>MESSAGE_MAX_BYTES { fail RegistryError.Quota }
+    let value=canonical_value(json)?
+    if value.len()>MESSAGE_MAX_BYTES { fail RegistryError.Quota }
+    value
+}

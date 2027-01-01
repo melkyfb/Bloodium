@@ -1,0 +1,74 @@
+/// Single-event background script laboratory, not a service worker scheduler.
+namespace engine.js
+
+const WORKER_MAX_SOURCE:u64=16384u64
+const WORKER_MAX_JSON:u64=4096u64
+
+pub enum WorkerResult {
+    Rejected
+    Handled {response:Option<str>}
+}
+
+fn worker_event_method(mut rt:Runtime,name:str,args:Vec<Value>) -> Value {
+    if !rt.worker || !rt.worker_registering || name!="addListener" || args.len()!=1u64 || !(args[0] is Value.Func {..}) || rt.worker_listener.is_some() {
+        fail_rt(mut rt,"Unsupported worker event registration")
+        return v_undef()
+    }
+    rt.worker_listener=.Some(args[0].clone())
+    v_undef()
+}
+
+fn worker_send_response(mut rt:Runtime,args:Vec<Value>) -> Value {
+    if !rt.worker || !rt.worker_dispatching || rt.worker_response.is_some() || args.len()!=1u64 {
+        fail_rt(mut rt,"Unsupported worker response")
+        return v_undef()
+    }
+    let json=""
+    let nodes=0u64
+    if !encode_storage_value(rt,args[0],0u64,mut json,mut nodes) || json.len()>WORKER_MAX_JSON {
+        fail_rt(mut rt,"Invalid or oversized worker response")
+        return v_undef()
+    }
+    rt.worker_response=.Some(json)
+    v_undef()
+}
+
+/// The trusted embedder supplies only the worker's immutable script and
+/// manifest and its broker-validated JSON message/sender. No page snapshot or
+/// storage capabilities enter this fresh realm. The response is only a
+/// candidate for the broker, never emitted directly to a page.
+pub fn run_worker_message(source:str,manifest:str,json:str,tab:u64,url:str) -> WorkerResult {
+    if source.len()>WORKER_MAX_SOURCE || json.len()>WORKER_MAX_JSON || url.len()>WORKER_MAX_JSON || tab==0u64 || tab>9007199254740991u64 { return .Rejected }
+    let rt=init_runtime(engine.dom.Document.new())
+    declare_var(mut rt,"document",v_undef())
+    declare_var(mut rt,"window",v_undef())
+    declare_var(mut rt,"location",v_undef())
+    init_extension(mut rt,ExtensionContext{manifest_json:manifest.clone(),storage:.None})
+    rt.worker=true
+    let .Some(Value.Object{id:chrome})=lookup_var(rt,"chrome") else { return .Rejected }
+    let .Some(Value.Object{id:runtime})=rt.objects[chrome].props.get_cloned("runtime") else { return .Rejected }
+    let event=new_obj(mut rt,12u8)
+    rt.objects[runtime].props.insert("onMessage",Value.Object{id:event})
+    rt.worker_registering=true
+    let session=Session{rt:rt}
+    session_run_more(mut session,[source.clone()])
+    session.rt.worker_registering=false
+    if session.rt.failed { return .Rejected }
+    let .Some(listener)=session.rt.worker_listener.clone() else { return .Rejected }
+    let message=parse_extension_json(mut session.rt,json)
+    if session.rt.failed { return .Rejected }
+    let sender=new_obj(mut session.rt,0u8)
+    let sender_tab=new_obj(mut session.rt,0u8)
+    session.rt.objects[sender_tab].props.insert("id",v_num(tab.to_f64()))
+    session.rt.objects[sender].props.insert("tab",Value.Object{id:sender_tab})
+    session.rt.objects[sender].props.insert("url",v_str(url))
+    // The sentinel cannot be constructed from JS: functions have opaque IDs.
+    let response_fn=session.rt.funcs.len()
+    session.rt.funcs.push(JsFuncVal{program:std.u64.MAX,fidx:0u64,env:0u64})
+    session.rt.worker_dispatching=true
+    let result=call_value(mut session.rt,listener,[message,Value.Object{id:sender},Value.Func{id:response_fn}],v_undef())
+    session.rt.worker_dispatching=false
+    // Returning true requests asynchronous response lifetime, not supported.
+    if session.rt.failed || result is Value.Bool{v:true} { return .Rejected }
+    .Handled{response:session.rt.worker_response.clone()}
+}

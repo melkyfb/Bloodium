@@ -71,6 +71,7 @@ fn call_extension_method(mut rt: Runtime, native: u8, name: str, args: Vec<Value
     if native == 10u8 && name == "getManifest" && args.len()==0u64 {
         return parse_extension_json(mut rt,context.manifest_json)
     }
+    if native == 12u8 { return worker_event_method(mut rt,name,args) }
     if native != 11u8 { fail_rt(mut rt,"Unsupported extension API"); return v_undef() }
     if name != "get" { return write_extension_storage(mut rt,context,name,args) }
     let .Some(entries) = context.storage else { fail_rt(mut rt,"Storage permission denied"); return v_undef() }

@@ -33,5 +33,9 @@ try:
     print('ok - broker-owned FIFO routes to same installation with verified sender metadata')
     assert report['message_stale_denied'] and report['message_not_persisted'] and report['message_quota']
     print('ok - stale documents, permission changes, snapshots and mailbox quotas fail closed')
+    assert report['worker_response'] and report['worker_isolated'] and report['worker_fresh']
+    print('ok - declared classic worker executes onMessage and returns bounded synchronous JSON in a fresh realm')
+    assert report['worker_rejected'] and report['worker_stale']
+    print('ok - failed workers lose responses and stale navigation prevents dispatch')
 finally:
     if p.poll() is None:p.kill();p.wait()
