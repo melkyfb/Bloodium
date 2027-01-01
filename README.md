@@ -18,12 +18,14 @@ HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reu
 </details>
 
 Actual experimental HTTPS renderer frames from Pop!_OS, not mockups or
-screenshots of another engine. Alpha.5 shows bounded viewport reflow,
-gap-aware flex sizing, grid alignment, gradients and rounded backgrounds.
-These alpha.5 frames use Bloodium's portable fallback typography. The
-next laboratory revision supports a bounded single-axis variable TrueType
-WOFF2 profile, separately verified for Manrope and Instrument Sans. Static WOFF2 (null-transform and transformed glyf/loca)
-and WOFF1 TrueType are separately verified against equivalent TTF faces.
+screenshots of another engine. The alpha.6 rendering preview shows bounded
+viewport reflow, gap-aware flex sizing, grid alignment, gradients, rounded
+backgrounds, atomic inline margins and subpixel wrap correction. The real
+Instrument Sans and Hanken Grotesk Latin variable WOFF2 faces are selected
+within the unchanged two-font download budget. Bloodium renders a bounded
+single-axis weight profile (400/700) with 64×96 author glyph masks.
+Static WOFF2 (null-transform and transformed glyf/loca) and WOFF1 TrueType
+are separately verified against equivalent TTF faces.
 The [previous project-card capture](docs/screenshots/melky-tech-project-cards.png)
 shows the earlier static SVG and grid implementation. Full CSS layout,
 active scripts and web standards compliance remain in development.
@@ -33,8 +35,11 @@ See [rendering fidelity](docs/RENDERING_FIDELITY.md).
 
 The native distribution pipeline produces a Linux X11/XWayland laboratory
 archive and a Windows x86-64 headless-only archive after their independent CI
-checks pass. See [distribution instructions](docs/RELEASES.md). Neither package
+checks pass. The installer pipeline adds Linux DEB/RPM/per-user BIN and Windows
+headless MSI/offline EXE formats to subsequent verified releases. See [distribution instructions](docs/RELEASES.md). Neither package
 is a production web browser; Windows has no GUI/sandbox implementation yet.
+Installers are unsigned laboratory artifacts. Automatic updates require the
+[signed update architecture](docs/UPDATES.md), not blind execution of a GitHub download.
 
 ## Build and test
 
