@@ -71,3 +71,8 @@ for this milestone; visual redesign remains deferred.
 
 Grid and flex presentation advances are tracked in
 [rendering fidelity](RENDERING_FIDELITY.md), with explicit subset limits.
+
+The post-alpha.5 laboratory renderer prioritizes two visible author faces
+within existing acquisition budgets and rasterizes Latin-1 external glyphs
+to bounded 64x96 cells. Atomic inline margins and exact-fit wrap tolerance
+improve real-site layout without any additional product-language runtime.

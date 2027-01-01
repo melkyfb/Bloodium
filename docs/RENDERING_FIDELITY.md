@@ -343,3 +343,34 @@ initial renderer frame completed in approximately 0.061 seconds in this
 one local run (not a general performance benchmark). The heading can
 still show scaling artifacts and the navigation/CTA layout remains a
 CSS fidelity target.
+
+### Author font prioritization and inline spacing
+
+- The same-origin broker still attempts at most two font downloads, under
+  its existing 512 KiB aggregate font budget and shared deadline. For
+  documents of at most 1,024 DOM nodes and 64 KiB external CSS, it uses
+  computed styles at a representative 1600x900 viewport: select the face
+  with the most visible text bytes, then the largest distinct visible
+  face. Hidden subtrees and unused declarations cannot displace those
+  faces. Larger or unused-font documents retain declaration order. This
+  is a bounded heuristic, not viewport-dependent font fetching.
+- External author glyph masks now have 64x96 cells (four times the
+  previous 32x48 pixel count). At most four author atlases are created;
+  coverage payloads are bounded to 5,505,024 bytes in aggregate, plus
+  metadata. The bundled fallback assets are unchanged. Exact scanline
+  comparison with independent brute winding includes the larger profile.
+- Atomic inline margin boxes now contribute to line width, height and
+  placement; pending whitespace participates in wrapping. A tolerance
+  of 1e-7 CSS px prevents exact-fit words from being split by floating
+  point noise, without allowing perceptible overflow.
+- Fresh HTTPS 200 from melky.tech/en selected Instrument Sans Latin and
+  Hanken Grotesk Latin rather than the first two declarations. Four
+  independent FontTools 400/700 comparisons produced exact non-fallback
+  pixels. Captured actual 1600x900 and 480x800 renderer frames: the CTA
+  gap is visible and IA Tools stays on one line at 1600px. The typography
+  still has limitations: Latin-1, 400/700 weight snapping, no kerning,
+  shaping or CSS letter-spacing, and no complete CSS conformance.
+
+218 Blood tests passed, with no failures or refusals. Session, viewport,
+link and public web integration passed. The native Windows GUI and latest
+branch's full GUI CI suite remain unverified.

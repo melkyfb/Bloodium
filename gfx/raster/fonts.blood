@@ -80,7 +80,7 @@ pub fn font_atlas(raw:[u8],key:u64)->Option<FontAtlas> {
     font_atlas_profile(raw,key,8u64,16u64)
 }
 fn author_font_atlas(raw:[u8],key:u64)->Option<FontAtlas> {
-    font_atlas_profile(raw,key,32u64,48u64)
+    font_atlas_profile(raw,key,64u64,96u64)
 }
 fn font_atlas_profile(raw:[u8],key:u64,mw:u64,mh:u64)->Option<FontAtlas> {
     if raw.len==0u64 || raw.len>524288u64 || key==0u64 {return .None}
@@ -232,8 +232,8 @@ test "bundled sans atlas has proportional Latin-1 metrics and smooth coverage" {
 test "author glyph atlas uses high-resolution cells while preserving proportional advance" {
     let raw=std.enc.hex_decode_vec("000100000007004000020030636d6170000c00740000007c0000002c676c796603be067c000000a80000002268656164616b43a1000000cc0000003668686561057a01930000010400000024686d747804b0006400000128000000086c6f63610011000000000130000000066d61787000040006000001380000002000000001000300010000000c00040020000000040004000100000041ffff00000041ffffffc000010000000000010064000001f402bc0003000001010101006401900000fe700000000002bc000000000001000000010000000000005f0f3cf5000003e80000000000000000000000000000000000000000025802bc000000080002000000000000000100000320ff3800000258000000000258000100000000000000000000000000000002025800000258006400000000001100000001000000020004000100000000000200000000000000000000000000000000")?
     let .Some(a)=decode_external_font(raw,"font/ttf",10u64) else {assert false;return}
-    assert a.mask_w==32u64 && a.mask_h==48u64
-    assert a.advances[33u64]==614u16 && a.masks[33u64].coverage.len()==1536u64
+    assert a.mask_w==64u64 && a.mask_h==96u64
+    assert a.advances[33u64]==614u16 && a.masks[33u64].coverage.len()==6144u64
 }
 
 // Independent former brute-force winding implementation for exact regression.
@@ -276,7 +276,7 @@ test "scanline glyph sweep matches brute winding at low and high resolution" {
     text.font.OutlineSink.line_to(mut shape,6.25f32,12.5f32)
     text.font.OutlineSink.line_to(mut shape,6.25f32,3.5f32)
     text.font.OutlineSink.close(mut shape)
-    for (w,h) in [(8u64,16u64),(32u64,48u64)] {
+    for (w,h) in [(8u64,16u64),(32u64,48u64),(64u64,96u64)] {
         let expected=outline_mask_reference(shape.edges,8.0,16.0,0.0,w,h)
         let actual=outline_mask_profile(shape.edges,8.0,16.0,0.0,w,h)
         assert actual.ok && actual.coverage==expected.coverage

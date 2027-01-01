@@ -297,3 +297,8 @@ No remote JS, credentials or private browsing. See [network lab](NETWORK_LAB.md)
 Post-alpha.4 layout polish: bounded Grid item alignment and row-local
 measurement, with single-row preferred artwork height. See
 [rendering fidelity](RENDERING_FIDELITY.md) for verified tests and limits.
+
+Post-alpha.5 development: visual author-font priority within the existing
+two-font budget, 64x96 external glyph coverage, atomic inline margin boxes
+and exact-fit rounding tolerance. 218 Blood tests and local session, resize,
+link and public web checks passed. See [rendering fidelity](RENDERING_FIDELITY.md).
