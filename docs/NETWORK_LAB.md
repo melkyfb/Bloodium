@@ -79,10 +79,50 @@ No live Internet endpoint is used.
 
 ## Remaining gates
 
-The legacy direct headless HTTP client retains its original unrestricted
-operator-directed HTTP transport and is trusted-lab-only; its read deadline
-is not the broker-enforced network worker deadline. No arbitrary GUI URL
+The legacy direct headless cleartext transport is now restricted to explicit
+same-origin loopback fixtures; its read deadline is not the broker-enforced
+network worker deadline. No arbitrary GUI URL
 navigation or remote page scripts. Next: incremental bounded socket framing,
 cancellable transport, kernel connection confinement, authenticated origin
 and response context, audited TLS/PKI with certificate/hostname validation,
 cookies and Fetch/origin/CSP controls; then controlled real website testing.
+
+
+## Public HTTPS CLI experiment
+
+`hemato-headless --dump-text https://example.com/` now loads static HTML
+through Blood's first-party `http.ClientFetch` and explicitly selected
+`tls.Unaudited` provider. The dependency lock pins the compiler release
+source, not a floating branch. The provider validates system trust anchors,
+certificate time, hostname/SAN and TLS 1.3 handshake proofs; private addresses
+and cleartext are denied by default. The browser wrapper rejects URL
+credentials, control characters, non-default TLS ports, ambiguous MIME and
+redirects, limits responses to 2 MiB and up to five HTTPS-only redirects,
+requests identity encoding and accepts only valid UTF-8 HTML. It disables
+all page scripts for HTTPS. Per-hop transport timeouts: 5 s connect/header/
+idle and 8 s total; at most six hops. The upstream TLS library explicitly
+warns it is unaudited; do not enter credentials, use personal data or treat
+this as production-quality security. The CLI currently runs in the operator
+process, not the separate browser renderer. Next: broker-owned asynchronous
+fetch, strict network confinement, origin-aware renderer transport, and
+larger streaming documents before enabling any remote scripts.
+
+Offline tests use the deterministic HTTP client stub and actual CLI denial
+of private IP and cleartext. Tests do not require a public service. A manual
+public smoke test is documented separately.
+
+Manual verification on Pop!_OS (Intel Core Ultra, Blood 0.0.28, 2027-01-01):
+
+```sh
+blood pkg fetch --frozen
+blood build --offline --release app.headless.main -o build/hemato-headless
+build/hemato-headless --dump-text https://example.com/
+build/hemato-headless --dump-text https://www.iana.org/domains/reserved
+```
+
+Both public HTTPS requests returned rendered text. The IANA page initially
+exposed an HTML tokenizer UTF-8 boundary trap; ASCII delimiter comparisons
+now scan bytes without slicing Unicode scalars, including raw text and
+comments. The regression covers emoji, accents and non-Latin characters.
+Real pages still lack external resources, complete CSS and full JS. The
+manual checks are not a TLS audit or a benchmark.

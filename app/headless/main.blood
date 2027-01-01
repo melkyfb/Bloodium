@@ -1,6 +1,6 @@
 /// `hemato-headless`: the HematoBrowser command line browser.
 ///
-/// Loads a local file or `http://` URL into the Blood HTML/CSS/JS/layout/paint pipeline and
+/// Loads a local file or experimental HTTP(S) URL into the Blood HTML/CSS/JS/layout/paint pipeline and
 /// emits DOM, rendered text, a layout tree, console output or a PNG screenshot.
 namespace app.headless
 
@@ -9,7 +9,7 @@ pub const VERSION: str = "HematoBrowser 0.1.0 (pre-alpha)"
 const HELP_TEXT: str = r#"hemato-headless - a pure-Blood browser engine CLI
 
 USAGE:
-    hemato-headless [OPTIONS] <file|http://url>
+    hemato-headless [OPTIONS] <file|http://url|https://url>
 
 OPTIONS:
     --dump-dom            Print the serialized DOM (after scripts run)
@@ -25,7 +25,9 @@ OPTIONS:
 
 NOTES:
     Inline <script> elements run in document order. External <script src> is not fetched yet.
-    HTTPS is not supported in this build; use http:// or a local file.
+    HTTP is restricted to explicit loopback fixtures.
+    HTTPS is experimental (unaudited TLS 1.3); only static public HTML, no JavaScript.
+    Do not use it for credentials, private data, or production browsing.
 "#
 
 struct Options {
@@ -137,6 +139,7 @@ struct Loaded {
     html: str
     url: str
     error: str
+    remote_https:bool = false
 }
 
 fn file_path_of(target: str) -> str {
@@ -147,12 +150,16 @@ fn file_path_of(target: str) -> str {
     "/${rest}"
 }
 
-fn load_target(target: str) -> Loaded needs { std.sys.Fs, std.sys.Net, std.sys.Dns } {
+fn load_target(target: str) -> Loaded needs { std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots } {
     if target.starts_with("https://") {
-        return Loaded { ok: false, html: "", url: target.clone(), error: "HTTPS is not supported in this build (TLS is not implemented); use http:// or a local file" }
+        return provide { tls.Unaudited, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } {
+            let res=try {net.web.fetch_https(target)?} catch {e => return Loaded{ok:false,html:"",url:target.clone(),error:"experimental HTTPS rejected: ${e}"}}
+            Loaded{ok:true,html:res.html,url:res.url,error:"",remote_https:true}
+        }
     }
     if target.starts_with("http://") {
-        let res = try { net.http.get(target.clone())? } catch { e => return Loaded { ok: false, html: "", url: target.clone(), error: "fetch failed: ${e}" } }
+        if engine.url.registered_loopback(target).is_none() {return Loaded{ok:false,html:"",url:target.clone(),error:"cleartext HTTP is restricted to explicit loopback fixtures; use https://"}}
+        let res = try { net.http.get_loopback(target.clone())? } catch { e => return Loaded { ok: false, html: "", url: target.clone(), error: "fetch failed: ${e}" } }
         let body = net.http.decode_text(res.body)
         return Loaded { ok: true, html: body, url: engine.url.serialize(res.url.clone()), error: "" }
     }
@@ -173,7 +180,7 @@ fn write_screenshot(page: bloodium.Page, path: str) -> str needs { std.sys.Fs } 
     try { write_bytes(path, png)?; "" } catch { std.sys.IoError { .. } => "failed to write screenshot '${path}'" }
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Dns } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots } {
     let argv = std.os.args()
     let opts = parse_args(argv)
     if opts.error.len() > 0u64 {
@@ -201,7 +208,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net,
         return 1u8
     }
 
-    let page = bloodium.render(loaded.html, opts.width, opts.height, opts.run_js)
+    let page = bloodium.render(loaded.html, opts.width, opts.height, opts.run_js && !loaded.remote_https)
     if page.js_failed {
         errln("hemato-headless: script error: ${page.js_error}")
     }

@@ -1,0 +1,59 @@
+namespace net.web
+
+test "secure web navigation rejects credentials, non-HTTPS and newline before transport" {
+    for url in ["http://example.com/","https://user:password@example.com/","file:///etc/passwd","https://example.com/a\r\nb","https://example.com:444/"] {
+        assert (try checked_url(url)) is .Err(WebError.BadUrl)
+    }
+    let u=checked_url("https://example.com/path?query=1#part")?
+    assert engine.url.serialize(u)=="https://example.com/path?query=1"
+}
+
+test "HTTPS redirect cannot downgrade or exceed hop limit" {
+    let start=checked_url("https://example.com/a")?
+    assert (try checked_redirect(start,"http://example.com/b",0u64)) is .Err(WebError.InsecureRedirect)
+    let next=checked_redirect(start,"/b",0u64)?
+    assert engine.url.serialize(next)=="https://example.com/b"
+    assert (try checked_redirect(start,"/b",MAX_HOPS)) is .Err(WebError.RedirectLimit)
+}
+
+test "HTTPS client uses redirect policy and accepts only UTF-8 HTML after a redirect" {
+    let redirect=http.ClientHeaders.new()
+    redirect.append("location","https://www.example.com/next")?
+    let html=http.ClientHeaders.new()
+    html.append("content-type","text/html; charset=UTF-8")?
+    let cfg=http.ClientStubConfig.empty()
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/start"},302u16,redirect,[]))
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://www.example.com/next"},200u16,html,std.bytes.of_str("<h1>Olá</h1>")))
+    provide {http.Client.Stub(cfg)} {
+        let page=fetch_https("https://example.com/start")?
+        assert page.html=="<h1>Olá</h1>" && page.redirects==1u64 && page.url=="https://www.example.com/next"
+    }
+}
+
+test "HTTPS client rejects downgrade, duplicate content type, unsupported content and invalid UTF-8" {
+    let downgrade=http.ClientHeaders.new()
+    downgrade.append("location","http://example.com/insecure")?
+    let dup=http.ClientHeaders.new()
+    dup.append("content-type","text/html")?
+    dup.append("content-type","text/plain")?
+    let binary=http.ClientHeaders.new()
+    binary.append("content-type","application/octet-stream")?
+    let html=http.ClientHeaders.new()
+    html.append("content-type","text/html")?
+    let encoded=http.ClientHeaders.new()
+    encoded.append("content-type","text/html")?
+    encoded.append("content-encoding","gzip")?
+    let cfg=http.ClientStubConfig.empty()
+        .with_route(http.StubRoute.ok(.Get,.Exact{path:"/drop"},302u16,downgrade,[]))
+        .with_route(http.StubRoute.ok(.Get,.Exact{path:"/duplicate"},200u16,dup,[]))
+        .with_route(http.StubRoute.ok(.Get,.Exact{path:"/binary"},200u16,binary,[]))
+        .with_route(http.StubRoute.ok(.Get,.Exact{path:"/invalid"},200u16,html,[255u8]))
+        .with_route(http.StubRoute.ok(.Get,.Exact{path:"/encoding"},200u16,encoded,[]))
+    provide {http.Client.Stub(cfg)} {
+        assert (try fetch_https("https://example.com/drop")) is .Err(WebError.InsecureRedirect)
+        assert (try fetch_https("https://example.com/duplicate")) is .Err(WebError.UnsupportedContent)
+        assert (try fetch_https("https://example.com/binary")) is .Err(WebError.UnsupportedContent)
+        assert (try fetch_https("https://example.com/invalid")) is .Err(WebError.InvalidUtf8)
+        assert (try fetch_https("https://example.com/encoding")) is .Err(WebError.UnsupportedContent)
+    }
+}

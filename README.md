@@ -2,7 +2,9 @@
 
 HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reusable web engine and, eventually, its standalone browser platform. Both live in this monorepo; they are not Chromium forks and do not embed Chromium, Blink, V8 or WebKit. Chromium's architecture is a reference, while web standards and reproducible conformance suites define behavior.
 
-**Status: pre-alpha laboratory software.** Only trusted local fixtures and loopback HTTP are supported for laboratory testing. No HTTPS, site isolation or production security claim. Renderer children install a preliminary Linux x86-64 seccomp filter plus per-process CPU/address-space/core-dump limits; direct headless mode remains trusted-only. A fixed-size X11/XWayland laboratory viewport now supports two explicitly registered local pages, an address field, history, reload, page clicks, registered internal links and wheel scrolling with a persistent sandboxed document renderer. This is not a general web browser or native Wayland backend. No Windows build is verified.
+**Status: pre-alpha laboratory software.** Trusted local fixtures and loopback HTTP are supported; an experimental headless HTTPS path now renders static public UTF-8 HTML with the pinned, unaudited Blood TLS 1.3 provider. Remote scripts are disabled. No production security or standards-conformance claim; do not enter credentials. Renderer children use preliminary Linux x86-64 seccomp and resource limits. The fixed X11/XWayland preview supports local pages and navigation; general GUI Internet navigation and native Windows GUI are pending.
+
+**Priority:** complete the five [browser-first acceptance gates](docs/BROWSER_FIRST.md) before resuming work on Chrome extensions.
 
 ## Pre-alpha distributions
 
@@ -13,15 +15,18 @@ is a production web browser; Windows has no GUI/sandbox implementation yet.
 
 ## Build and test
 
-The verified compiler is Blood v0.0.28. The workspace currently has no external Blood package dependencies; the Linux preview links the system X11 client library.
+The verified compiler is Blood v0.0.28. The lock pins the first-party pure-Blood HTTP/TLS packages to the v0.0.28 source commit and BLAKE3 hashes; the Linux preview links the system X11 client library.
 
 ```sh
+blood pkg fetch --frozen
 blood check --offline
 blood test --offline
 mkdir -p build
 blood build --offline app.headless.main -o build/hemato-headless
 BIN="$PWD/build/hemato-headless" python3 tests/integration.py
 build/hemato-headless --dump-dom examples/hello.html
+# Experimental public static HTML only, no remote JS or credentials.
+build/hemato-headless --dump-text https://example.com/
 build/hemato-headless --no-js --screenshot /tmp/hemato.png examples/hello.html
 ```
 
@@ -34,7 +39,8 @@ Always rebuild from source before testing: the initial repository included a his
 | `bloodium/` | Reusable engine facade, pure already-acquired HTML rendering API |
 | `engine/` | URL, DOM, HTML, CSS, JS subset, layout and paint |
 | `gfx/raster/` | Software RGBA raster and PNG encoding |
-| `net/http/` | Strict experimental HTTP/1.1 client, separate from rendering |
+| `net/http/` | Strict experimental loopback HTTP/1.1 client, separate from rendering |
+| `net/web/` | Bounded public HTTPS acquisition, static HTML only |
 | `app/headless/` | CLI and host resource acquisition/output |
 | `app/network/` | Bounded worker for explicitly registered loopback HTTP acquisition |
 | `app/browser/` | Trusted X11/XWayland local navigation (Blood implementation; no HTML parser in the shell) |
@@ -82,7 +88,7 @@ See [network laboratory architecture and limits](docs/NETWORK_LAB.md).
 
 ## Chrome extension compatibility foundation
 
-Manifest V3 compatibility is an explicit target. The current Blood-only
+Manifest V3 compatibility is a future target; development is paused until the browser-first gates pass. The current Blood-only
 laboratory inspects manifests and requested permissions, evaluates conservative
 URL patterns and simulated explicit origin grants, and demonstrates a
 sandboxed isolated one-shot content script changing a DOM snapshot. The trusted in-memory registry also models local package identity, explicit

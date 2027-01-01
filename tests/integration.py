@@ -164,8 +164,14 @@ def main() -> int:
         check("redirect loop is rejected with non-zero exit", r.returncode == 1 and "RedirectLimit" in r.stderr,
               f"code={r.returncode} err={r.stderr!r}")
 
-        r = run(["--dump-text", "https://example.com/"])
-        check("https reports a clear unsupported-TLS error", r.returncode == 1 and "HTTPS is not supported" in r.stderr,
+        r = run(["--dump-text", "http://example.com/"])
+        check("public cleartext HTTP is rejected before network access", r.returncode == 1 and "cleartext HTTP is restricted" in r.stderr,
+              f"code={r.returncode} err={r.stderr!r}")
+        r = run(["--dump-text", "https://127.0.0.1/"])
+        check("experimental HTTPS denies private/loopback addresses", r.returncode == 1 and "experimental HTTPS rejected" in r.stderr,
+              f"code={r.returncode} err={r.stderr!r}")
+        r = run(["--dump-text", "https://user:secret@example.com/"])
+        check("experimental HTTPS rejects credentials before network access", r.returncode == 1 and "BadUrl" in r.stderr,
               f"code={r.returncode} err={r.stderr!r}")
 
         r = run([str(tmp / "does-not-exist.html")])

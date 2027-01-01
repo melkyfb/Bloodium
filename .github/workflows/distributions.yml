@@ -35,6 +35,8 @@ jobs:
           test -s "$RUNNER_TEMP/blood/std-store/sysroot.k2"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
           echo "BLOOD_STD_STORE=$RUNNER_TEMP/blood/std-store" >> "$GITHUB_ENV"
+      - name: Fetch pinned Blood packages
+        run: blood pkg fetch --frozen
       - name: Build, test and package Linux
         run: bash scripts/release-linux.sh dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -61,6 +63,8 @@ jobs:
           if (-not (Test-Path "$toolchain/bin/blood.exe") -or -not (Test-Path "$toolchain/share/blood/std-store/sysroot.k2")) { throw 'Invalid Blood toolchain layout' }
           "$toolchain/bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           "BLOOD_STD_STORE=$toolchain/share/blood/std-store" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Fetch pinned Blood packages
+        run: blood pkg fetch --frozen
       - name: Build, test and package native Windows headless
         shell: pwsh
         run: |

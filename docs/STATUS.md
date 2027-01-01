@@ -1,8 +1,8 @@
 # Compatibility status — pre-alpha
 
-Canonical requirements and gates: [technical specification v2](SPECIFICATION_V2.md).
+Canonical requirements and gates: [technical specification v2](SPECIFICATION_V2.md) and [browser-first acceptance roadmap](BROWSER_FIRST.md).
 
-Scope: trusted local/loopback laboratory only. This is not a standards-conformance or production-readiness report. Original specification phases P0/A are incomplete. B is partial. C/D are pending.
+Scope: trusted local/loopback laboratory plus explicit static public HTTPS CLI experiment; no production/untrusted browsing. This is not a standards-conformance or production-readiness report. Original specification phases P0/A are incomplete. B is partial. C/D are pending.
 
 | Feature | Current scope | Missing or blocked |
 | --- | --- | --- |
@@ -11,12 +11,12 @@ Scope: trusted local/loopback laboratory only. This is not a standards-conforman
 | Layout/paint | Blocks, inlines, wrapping, simple flex, CPU text/background/border | Grid, tables, floats, margin collapse, images, Unicode shaping, transforms, compositor |
 | JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
-| Network | HTTP/1.1 GET, strict framing, 32 KiB headers, 16 MiB decompression cap, bounded loopback worker with five-second broker deadline and same-origin redirects | TLS/PKI, HTTP/2/3, full Fetch policies and streams, kernel network isolation, deadlines in legacy direct headless mode, cookies/cache |
+| Network | HTTP/1.1 GET, strict framing, 32 KiB headers, 16 MiB decompression cap, bounded loopback worker with five-second broker deadline and same-origin redirects; experimental HTTPS CLI using pinned unaudited Blood TLS 1.3, no remote JS | HTTP/2/3, full Fetch policies and streams, kernel network isolation, deadlines in legacy direct headless mode, cookies/cache |
 | Browser UI | Real fixed 800×600 X11/XWayland viewport; internal address field, bounded history, reload, page clicks, typed internal link navigation and vertical wheel scroll; persistent one-document sandboxed child | Native Wayland/Windows adapters, general URL navigation, tabs, async transport, resize/reflow, keyboard input, complete hit testing |
 | Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp and per-process CPU/address-space/core limits with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
-| Release | Linux headless source build, selected app tests | Windows build, CI, dependency/SBOM audit, signed distribution and updates |
+| Release | Linux X11 and Windows headless pre-alpha artifact CI | Windows GUI, dependency/SBOM audit, signed distribution and updates |
 
-Direct use of `bloodium.render` retains explicit script opt-in and requires trusted, bounded input; it is not a policy-enforcing API. No external pages or real credentials until the security gates are proven. The Python integration fixture executes only against loopback and does not form part of the browser runtime.
+Direct use of `bloodium.render` retains explicit script opt-in and requires trusted, bounded input; it is not a policy-enforcing API. Only explicit static HTML HTTPS CLI experiments; no real credentials until the security gates are proven. The Python integration fixture executes only against loopback and does not form part of the browser runtime.
 
 ## Verification of initial Bloodium extraction
 
@@ -238,3 +238,18 @@ The native seccomp lab drives two independent pending tasks and proves
 storage conflict rejection. Single-owner laboratory only: browser-wide
 revision ownership, idle/deadline timers, background execution, scheduling
 and live IPC remain pending.
+
+
+## Browser-first: bounded public HTTPS CLI
+
+128 Blood unit tests and 143 accumulated integration groups (141 previously
+recorded plus two net-new CLI checks), 271 aggregated checks when CI verifies
+all platform jobs. The headless CLI can fetch static public UTF-8 HTML via
+the pinned first-party Blood HTTP/TLS 1.3 package using system trust roots,
+verified names, default denial of private IPs, per-phase timeouts, 2 MiB body
+cap, maximum five redirects with no downgrade, and no credentials. Remote
+JavaScript remains disabled. Cleartext HTTP is restricted to explicit
+same-origin loopback fixtures. No general GUI navigation, resource fetching,
+audited TLS or production browsing yet. The dependency lock pins the official
+Blood v0.0.28 commit and BLAKE3 hashes; CI fetches the locked packages before
+offline builds. See [network laboratory](NETWORK_LAB.md).
