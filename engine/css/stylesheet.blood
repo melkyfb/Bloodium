@@ -575,7 +575,7 @@ pub struct ComputedStyle {
 }
 
 /// Bounded shared font advances in 1/1024-em units, Latin-1 codepoints 32..255.
-pub struct FontMetrics {pub key:u64,pub vertical_em:f64,pub extra_codes:Vec<u32>,pub advances:Vec<u16>}
+pub struct FontMetrics {pub key:u64,pub vertical_em:f64,pub extra_codes:Vec<u32>,pub advances:Vec<u16>,pub covered:Vec<bool>}
 
 pub struct GeneratedText {pub node:engine.dom.NodeId,pub before:str,pub after:str}
 
@@ -594,19 +594,47 @@ pub fn generated_text(cs:ComputedStyles,node:engine.dom.NodeId)->(str,str) {
     ("","")
 }
 
+/// Reserved keys shared with the bundled raster asset profile.
+pub fn font_fallback_key(style:Style)->u64 {
+    if style.font_family==0u64 || style.font_mono_fallback {return 0u64}
+    if style.font_weight>=600u16 {2u64} else {1u64}
+}
+
+fn metric_advance(font:FontMetrics,cp:u32,covered_only:bool)->Option<u16> {
+    if font.advances.len()!=224u64+font.extra_codes.len() || font.covered.len()!=font.advances.len() {return .None}
+    let idx=font.advances.len()
+    if cp>=32u32 && cp<256u32 {idx=(cp-32u32).to_u64()}
+    else {for j in 0u64..font.extra_codes.len() {if font.extra_codes[j]==cp {idx=224u64+j;break}}}
+    if idx>=font.advances.len() || (covered_only && !font.covered[idx]) {return .None}
+    .Some(font.advances[idx])
+}
+
 pub fn glyph_width(cs:ComputedStyles,style:Style,cp:u32)->f64 {
     let height=std.num.clamp(style.font_size,4.0,256.0)
     if style.font_family!=0u64 {
+        let legacy:Option<u16>=.None
         for font in cs.font_metrics {
-            if font.key==style.font_family && font.advances.len()==224u64+font.extra_codes.len() {
-                let idx=font.advances.len()
-                if cp>=32u32 && cp<256u32 {idx=(cp-32u32).to_u64()}
-                else {for j in 0u64..font.extra_codes.len() {if font.extra_codes[j]==cp {idx=224u64+j;break}}}
-                if idx<font.advances.len() {
-                    let base=height*std.num.min(font.advances[idx].to_u64(),4096u64).to_f64()/1024.0
+            if font.key==style.font_family {
+                if metric_advance(font,cp,true) is .Some(advance) {
+                    let base=height*std.num.min(advance.to_u64(),4096u64).to_f64()/1024.0
+                    return std.num.max(base*0.25,base+style.letter_spacing)
+                }
+                legacy=metric_advance(font,cp,false)
+                break
+            }
+        }
+        let fallback=font_fallback_key(style)
+        if fallback!=0u64 && fallback!=style.font_family {
+            for font in cs.font_metrics {
+                if font.key==fallback && metric_advance(font,cp,true) is .Some(advance) {
+                    let base=height*std.num.min(advance.to_u64(),4096u64).to_f64()/1024.0
                     return std.num.max(base*0.25,base+style.letter_spacing)
                 }
             }
+        }
+        if legacy is .Some(advance) {
+            let base=height*std.num.min(advance.to_u64(),4096u64).to_f64()/1024.0
+            return std.num.max(base*0.25,base+style.letter_spacing)
         }
     }
     let base=height*if cp>=0x2190u32 && cp<=0x2193u32 {0.75} else {0.5}

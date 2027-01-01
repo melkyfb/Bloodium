@@ -90,3 +90,57 @@ test "zero-area legacy absolute clip is not applied to normal flow blocks" {
     assert img.px[(10u64*100u64+10u64)*4u64+1u64]==255u8
     assert img.px[(40u64*100u64+10u64)*4u64]==0u8 && img.px[(40u64*100u64+10u64)*4u64+2u64]==255u8
 }
+
+test "rounded overflow clips descendant pixels and link targets without moving siblings" {
+    let s=open_session("<style>body{margin:0;background:white}.mask{width:40px;height:40px;border-radius:50%;overflow:hidden}a{display:block;width:70px;height:60px;background:red}.sibling{width:80px;height:20px;background:blue}</style><div class=mask><a href='about:demo'></a></div><div class=sibling></div>",100u64,100u64,false)
+    let img=session_raster(s)
+    let corner=(1u64*100u64+1u64)*4u64
+    let inside=(20u64*100u64+20u64)*4u64
+    let outside=(20u64*100u64+55u64)*4u64
+    let sibling=(50u64*100u64+55u64)*4u64
+    assert img.px[corner+1u64]==255u8
+    assert img.px[inside]==255u8 && img.px[inside+1u64]==0u8
+    assert img.px[outside+1u64]==255u8 && img.px[outside+2u64]==255u8
+    assert img.px[sibling]==0u8 && img.px[sibling+2u64]==255u8
+    assert session_click(mut s,1u64,1u64) is LinkIntent.Noop
+    assert session_click(mut s,55u64,20u64) is LinkIntent.Noop
+    assert session_click(mut s,20u64,20u64) is LinkIntent.Demo
+}
+
+test "nested overflow intersects padding bounds and restores the next sibling paint" {
+    let s=open_session("<style>body{margin:0;background:white}.outer{width:50px;height:30px;overflow:hidden;border:2px solid blue}.inner{margin-left:15px;width:60px;height:60px;overflow:hidden}a{display:block;width:90px;height:90px;background:red}.after{width:90px;height:10px;background:green}</style><div class=outer><div class=inner><a href='about:demo'></a></div></div><div class=after></div>",110u64,80u64,false)
+    let img=session_raster(s)
+    let inside=(10u64*110u64+30u64)*4u64
+    let outside=(10u64*110u64+60u64)*4u64
+    let border=(10u64*110u64+53u64)*4u64
+    let after=(39u64*110u64+60u64)*4u64
+    assert img.px[inside]==255u8 && img.px[inside+1u64]==0u8
+    assert img.px[outside+1u64]==255u8
+    assert img.px[border]==0u8 && img.px[border+2u64]==255u8
+    assert img.px[after]==0u8 && img.px[after+1u64]>0u8
+    assert session_click(mut s,60u64,10u64) is LinkIntent.Noop
+    assert session_click(mut s,30u64,10u64) is LinkIntent.Demo
+}
+
+
+test "missing author glyph uses the bundled face for both layout and paint" {
+    let bytes=std.enc.hex_decode_vec("000100000007004000020030636d6170000c00740000007c0000002c676c796603be067c000000a80000002268656164616b43a1000000cc0000003668686561057a01930000010400000024686d747804b0006400000128000000086c6f63610011000000000130000000066d61787000040006000001380000002000000001000300010000000c00040020000000040004000100000041ffff00000041ffffffc000010000000000010064000001f402bc0003000001010101006401900000fe700000000002bc000000000001000000010000000000005f0f3cf5000003e80000000000000000000000000000000000000000025802bc000000080002000000000000000100000320ff3800000258000000000258000100000000000000000000000000000002025800000258006400000000001100000001000000020004000100000000000200000000000000000000000000000000")?
+    let .Some(author)=gfx.raster.font_atlas(bytes,engine.css.font_family_key("fixture")) else {assert false;return}
+    let fallback=gfx.raster.bundled_fonts()
+    assert fallback.len()==2u64
+    let fonts=fallback.clone()
+    fonts.push(author)
+    let html="<style>body{margin:0;background:white}p{font-size:20px;line-height:1.5;margin:0;font-family:fixture;color:black}</style><p>B</p>"
+    let missing=open_session_resources(html,120u64,60u64,false,[],[],fonts)
+    let ordinary=open_session_resources(html.replace("font-family:fixture","font-family:sans-serif"),120u64,60u64,false,[],[],fallback)
+    let m=missing.styles.get(engine.dom.find_first(missing.doc,missing.doc.root,"p"))
+    let f=ordinary.styles.get(engine.dom.find_first(ordinary.doc,ordinary.doc.root,"p"))
+    assert engine.css.text_advance(missing.styles,m,"B")==engine.css.text_advance(ordinary.styles,f,"B")
+    assert session_raster(missing).px==session_raster(ordinary).px
+    let mono=open_session_resources(html.replace("font-family:fixture","font-family:fixture, monospace"),120u64,60u64,false,[],[],fonts)
+    let monostyle=mono.styles.get(engine.dom.find_first(mono.doc,mono.doc.root,"p"))
+    assert engine.css.text_advance(mono.styles,monostyle,"B")==10.0
+    let present=open_session_resources(html.replace(">B<",">A<"),120u64,60u64,false,[],[],fonts)
+    let plain=open_session_resources(html.replace("font-family:fixture","font-family:sans-serif").replace(">B<",">A<"),120u64,60u64,false,[],[],fallback)
+    assert session_raster(present).px!=session_raster(plain).px
+}

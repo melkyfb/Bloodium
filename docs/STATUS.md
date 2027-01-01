@@ -395,3 +395,17 @@ Next development branch: embedded fallback glyphs for Unicode
 punctuation and symbols. 270 tests passed; W3C dashes render with the
 correct glyphs and original Latin-1 atlas bytes remain identical.
 CJK, bidi and general font fallback remain pending.
+
+After PR #11: uniform solid rounded border painting and rounded direct
+image content masks. 272 tests passed; W3C primary button rounded
+correctly. Full descendant overflow clipping is still pending.
+
+After PR #11: bounded nested overflow clipping of pixels and link
+targets at the padding edge, including uniform circular corners and
+sibling scope restoration. 274 tests passed; W3C avatar renders in its
+circular frame. General overflow/scroll/positioned semantics remain open.
+
+After PR #11: per-glyph proportional fallback from missing author glyphs
+to the bundled regular/bold face with shared coverage and metrics.
+275 tests passed; LendLoop arrows use actual fallback glyphs. General
+font stacks, CJK face coverage and shaping remain pending.

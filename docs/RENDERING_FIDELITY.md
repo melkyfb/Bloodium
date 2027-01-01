@@ -837,3 +837,77 @@ per-glyph multi-face fallback remain open. 270 Blood tests, check,
 renderer build and native session/viewport/link integrations passed;
 six earlier IANA, portfolio and LendLoop screenshots are byte-identical.
 Lint retains existing warnings.
+
+### Uniform rounded borders and replaced image masks
+
+A single circular corner radius now clips uniform-width, uniform-color
+solid borders to the difference between the outer rounded shape and the
+inner inset shape. The background, border and direct image masks share
+one sample-center containment predicate. Direct replaced images with
+uniform content insets respect the reduced content radius without
+changing layout. The zero-radius path preserves previous rendering.
+All loops clip to the output viewport before integer conversion.
+
+The W3C primary button now has a clean rounded outline instead of
+rectangular border corners. The account avatar's enclosing overflow
+clip is still pending; direct image corner masks alone cannot clip
+arbitrary descendants. Unequal border widths/colors and elliptical or
+per-corner radii remain outside this subset.
+
+272 Blood tests, offline check, native renderer build and
+session/viewport/link integrations passed. Portfolio and LendLoop
+desktop/mobile PNGs remain byte-identical; IANA and W3C differ only in
+the rendered corners in this step (518/440 and 545/187 changed pixels
+respectively). Lint retains existing warnings.
+
+### Nested overflow clipping shared by paint and hit testing
+
+Represented boxes with the existing overflow-clipping flag now provide
+a padding-edge rectangle plus a bounded circular radius for uniform
+borders. The renderer pushes/pops a clip stack around content and
+descendants; cumulative viewport bounds reject pixels outside nested
+rectangles and circular corner predicates reject the remaining pixels.
+This operates through the common RGBA blending path, not temporary
+full-viewport layers. Scope depth is bounded at 257; failed pushes
+suppress that subtree. Link hit tests apply the corresponding geometry
+before descending. Borders and backgrounds are painted before the
+descendant clip; siblings retain their own paint/hit scope.
+
+The previously square image inside the W3C account avatar's rounded
+overflow container now clips correctly, in addition to the rounded
+primary button. Four portfolio/LendLoop desktop/mobile frames remain
+byte-identical. IANA frames differ at clipped pixels; no new clipping
+authority or remote script execution is enabled. 274 Blood tests,
+offline check, native renderer build and session/viewport/link
+integrations passed. Lint still reports warnings/advice.
+
+This is a bounded ordinary represented-box profile: independent
+scroll containers, overflow-axis distinctions, root overflow propagation,
+positioned-descendant escape rules, nonuniform corner radii and
+transformed ancestor clipping semantics remain unimplemented.
+
+### Shared per-glyph fallback for author fonts
+
+Computed font metrics now retain a coverage bit matching each glyph
+advance and mask. If a selected author face lacks a scalar, the
+bounded proportional fallback selects the corresponding bundled
+regular or bold face, if available, for both layout advance and pixel
+painting. The author face retains precedence for covered scalars.
+Explicit monospace fallback and the original bitmap replacement for
+still-uncovered characters remain unchanged. The fallback mask is
+vertically centered within the primary face's line box. This is not
+general font-family list resolution, shaping, language-dependent
+fallback or a full baseline model; SVG text retains its prior profile.
+
+A synthetic author font that contains A but omits B now produces the
+same B width and pixels as the trusted bundled sans reference, while
+its own A stays distinct; explicitly requesting monospace preserves
+the legacy missing-glyph width. 275 tests, offline check, renderer
+build and native session/viewport/link integrations passed.
+
+Six earlier W3C, IANA and portfolio desktop/narrow captures are
+byte-identical. LendLoop's loan-lifecycle arrows now use the actual
+bundled arrow glyph and advance instead of the bitmap replacement;
+both desktop and narrow renders were checked. This foundation permits
+additional bounded script fallback faces later without granting the
+sandbox access to host font files or network sources.
