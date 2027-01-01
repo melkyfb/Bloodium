@@ -795,3 +795,27 @@ integrations and the reference-localization regression passed. All six
 earlier IANA, portfolio and LendLoop desktop/mobile screenshots are
 byte-identical. Lint continues to report warnings; this is not a
 general conformance or daily-use security claim.
+
+### Bounded SVG scanline winding and smooth curves
+
+SVG paths now support absolute/relative smooth cubic and quadratic
+commands (S/s and T/t), with reflection only within the corresponding
+previous curve family. Other segments reset that control state.
+
+Compound path fills accumulate nonzero-winding edge crossings per
+scanline instead of repeating every edge test for every pixel. The
+existing two-million-unit work ceiling and the 256 flattened-point/path,
+128 shape/document and static-image size limits remain; the charged row
+cost includes edge traversal and both row initialization and painting.
+Clipping, sample-center coverage, opposing contour holes and transparent
+backgrounds are preserved. The XML allowlist and rejection of active
+constructs are unchanged.
+
+The W3C Standards snapshot now shows both search and account SVG icons;
+243 desktop pixels changed, confined to their header regions, with no
+other desktop changes. The mobile capture changed 228 pixels. Six
+earlier IANA, portfolio and LendLoop desktop/mobile PNGs remain
+byte-identical. 269 Blood tests, check, native renderer build and
+session/viewport/link integrations passed. Lint still reports existing
+warnings. General SVG transforms, CSS integration, clipping paths and
+anti-aliasing remain incomplete.

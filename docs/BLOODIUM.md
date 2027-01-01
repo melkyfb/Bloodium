@@ -163,3 +163,8 @@ positioning offsets the visual subtree without relocating normal-flow
 siblings. Provably empty clips suppress painting and hit targets while
 leaving DOM/layout intact. RTL/vertical writing modes and full clipping
 geometry are not implemented.
+
+The inert SVG path renderer supports reflected smooth cubic/quadratic
+controls and bounded scanline nonzero winding for compound fills. The
+existing point, shape, work and static raster limits remain in force;
+no external references or active SVG constructs are enabled.

@@ -384,3 +384,9 @@ query-aware reference asset localization. 267 tests passed; fresh W3C
 standards and example.com captures rendered, with all six prior site
 viewports unchanged. CJK/punctuation fallback, SVG details and fuller
 clipping remain open.
+
+Next development branch: bounded scanline SVG compound path fills and
+smooth cubic/quadratic commands. 269 tests passed; the W3C search and
+account icons now render while all six prior site viewports are
+byte-identical. SVG transforms, full clipping and anti-aliasing remain
+open.

@@ -147,3 +147,12 @@ test "external SVG policy rejects active and malformed constructs" {
         assert decode_static_svg(std.bytes.of_str(s)).is_none()
     }
 }
+
+test "external SVG large compound path retains the oppositely wound hole" {
+    let svg="<svg viewBox='0 0 512 512'><path fill='#336699' d='M0 0 H128 H256 H384 H512 V128 V256 V384 V512 H384 H256 H128 H0 V384 V256 V128 Z M128 128 V384 H384 V128 Z'/></svg>"
+    let .Some(img)=decode_static_svg(std.bytes.of_str(svg)) else {assert false;return}
+    assert img.w==512u64 && img.h==512u64
+    assert img.px[(64u64*512u64+64u64)*4u64]==51u8
+    assert img.px[(256u64*512u64+256u64)*4u64+3u64]==0u8
+    assert img.px[(448u64*512u64+448u64)*4u64+3u64]==255u8
+}

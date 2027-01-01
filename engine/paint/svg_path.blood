@@ -98,6 +98,8 @@ fn parse_svg_path(value:str)->Option<Vec<SvgContour>> {
     let cur=SvgPoint{x:0.0,y:0.0}
     let begin=cur
     let cmd=0u8
+    let previous_curve=0u8
+    let previous_control=cur
     while true {
         r.at=engine.css.svg_skip(r.s,r.at)
         if r.at>=r.s.len() {break}
@@ -111,6 +113,7 @@ fn parse_svg_path(value:str)->Option<Vec<SvgContour>> {
             points.clear()
             cur=begin
             cmd=0u8
+            previous_curve=0u8
             continue
         }
         if upper==77u8 {
@@ -120,6 +123,7 @@ fn parse_svg_path(value:str)->Option<Vec<SvgContour>> {
             begin=cur
             if !path_append(mut points,mut count,cur) {return .None}
             cmd=if relative {108u8} else {76u8}
+            previous_curve=0u8
             continue
         }
         if points.is_empty() {return .None}
@@ -133,13 +137,20 @@ fn parse_svg_path(value:str)->Option<Vec<SvgContour>> {
         } else if upper==86u8 {
             let .Some(a)=path_values(mut r,1u64) else {return .None}
             next=SvgPoint{x:cur.x,y:if relative {cur.y+a[0u64]} else {a[0u64]}}
-        } else if upper==67u8 || upper==81u8 {
-            let cubic=upper==67u8
-            let .Some(a)=path_values(mut r,if cubic {6u64} else {4u64}) else {return .None}
-            let b=path_target(a[0u64],a[1u64],relative,cur)
-            let c=path_target(a[2u64],a[3u64],relative,cur)
-            let d=if cubic {path_target(a[4u64],a[5u64],relative,cur)} else {c}
+        } else if upper==67u8 || upper==81u8 || upper==83u8 || upper==84u8 {
+            let cubic=upper==67u8 || upper==83u8
+            let smooth=upper==83u8 || upper==84u8
+            let .Some(a)=path_values(mut r,if smooth {if cubic {4u64} else {2u64}} else {if cubic {6u64} else {4u64}}) else {return .None}
+            let family=if cubic {67u8} else {81u8}
+            let b=if smooth {
+                if previous_curve==family {SvgPoint{x:2.0*cur.x-previous_control.x,y:2.0*cur.y-previous_control.y}} else {cur}
+            } else {path_target(a[0u64],a[1u64],relative,cur)}
+            let offset=if smooth {0u64} else {2u64}
+            let c=path_target(a[offset],a[offset+1u64],relative,cur)
+            let d=if cubic {path_target(a[offset+2u64],a[offset+3u64],relative,cur)} else {c}
             if !path_curve(mut points,mut count,cur,b,c,d,cubic) {return .None}
+            previous_curve=family
+            previous_control=if cubic {c} else {b}
             cur=d
             continue
         } else if upper==65u8 {
@@ -150,10 +161,12 @@ fn parse_svg_path(value:str)->Option<Vec<SvgContour>> {
             next=path_target(end[0u64],end[1u64],relative,cur)
             if !path_arc(mut points,mut count,cur,next,a[0u64],a[1u64],a[2u64],large,sweep) {return .None}
             cur=next
+            previous_curve=0u8
             continue
         } else {return .None}
         if !path_append(mut points,mut count,next) {return .None}
         cur=next
+        previous_curve=0u8
     }
     if !points.is_empty() {contours.push(SvgContour{points:points,closed:false})}
     if contours.is_empty() {return .None}
@@ -180,23 +193,41 @@ fn paint_svg_path(mut img:gfx.raster.Image,v:SvgViewport,raw:str,style:SvgPaint,
     // Fill all contours together so opposing winding forms holes.
     if engine.css.color_alpha(style.fill)>0u8 && count>=3u64 {
         let clip=svg_bounds(v,l,t,r,b)
-        if svg_consume(mut budget,clip,count) {
-            for y in clip.t.to_u64()..(clip.b+0.999).to_u64() {
-                for x in clip.l.to_u64()..(clip.r+0.999).to_u64() {
-                    let px=x.to_f64()+0.5
+        // Accumulate edge crossings in one bounded row. This preserves the
+        // nonzero winding rule without visiting every edge at every pixel.
+        if clip.r>clip.l && clip.b>clip.t {
+            let x0=clip.l.to_u64()
+            let x1=(clip.r+0.999).to_u64()
+            let y0=clip.t.to_u64()
+            let y1=(clip.b+0.999).to_u64()
+            let width=x1-x0
+            let height=y1-y0
+            let row_cost=2u64*width+count+1u64
+            if width>0u64 && row_cost<=budget.work && height<=budget.work/row_cost {
+                budget.work-=height*row_cost
+                for y in y0..y1 {
                     let py=y.to_f64()+0.5
-                    if px<clip.l || px>=clip.r || py<clip.t || py>=clip.b {continue}
+                    if py<clip.t || py>=clip.b {continue}
+                    let changes=Vec.filled(width+1u64,0i64)
                     let winding=0i64
-                    for c in contours {
-                        for i in 0u64..c.points.len() {
-                            let a=c.points[i]
-                            let b=c.points[(i+1u64)%c.points.len()]
+                    for contour in contours {
+                        for i in 0u64..contour.points.len() {
+                            let a=contour.points[i]
+                            let b=contour.points[(i+1u64)%contour.points.len()]
                             if (a.y<=py && b.y>py)||(b.y<=py && a.y>py) {
-                                if a.x+(py-a.y)*(b.x-a.x)/(b.y-a.y)>px {winding+=if b.y>a.y {1i64} else {-1i64}}
+                                let crossing=a.x+(py-a.y)*(b.x-a.x)/(b.y-a.y)
+                                let index=std.num.clamp(std.f64.ceil(crossing-0.5)-x0.to_f64(),0.0,width.to_f64()).to_u64()
+                                let direction=if b.y>a.y {1i64} else {-1i64}
+                                winding+=direction
+                                changes[index]-=direction
                             }
                         }
                     }
-                    if winding!=0i64 {svg_pixel(mut img,x,y,style.fill)}
+                    for i in 0u64..width {
+                        winding+=changes[i]
+                        let px=(x0+i).to_f64()+0.5
+                        if winding!=0i64 && px>=clip.l && px<clip.r {svg_pixel(mut img,x0+i,y,style.fill)}
+                    }
                 }
             }
         }
@@ -211,4 +242,14 @@ test "SVG paths accept adjacent signed values, repeated relative commands and re
     assert p[1u64].points[1u64].x==13.0 && p[1u64].points[1u64].y==14.0
     assert parse_svg_path("M0 0 X100 100").is_none()
     assert parse_svg_path("M0 0 A8 8 0 2 1 18 10").is_none()
+}
+
+test "SVG smooth cubic and quadratic curves reflect only matching previous controls" {
+    let .Some(smooth)=parse_svg_path("M0 8 C2 0 6 0 8 8 S14 16 16 8 s6 -8 8 0 L26 8 T30 8 Q32 0 34 8 t4 0") else {assert false;return}
+    let .Some(explicit)=parse_svg_path("M0 8 C2 0 6 0 8 8 C10 16 14 16 16 8 C18 0 22 0 24 8 L26 8 Q26 8 30 8 Q32 0 34 8 Q36 16 38 8") else {assert false;return}
+    assert smooth[0u64].points.len()==explicit[0u64].points.len()
+    for i in 0u64..smooth[0u64].points.len() {
+        assert std.f64.abs(smooth[0u64].points[i].x-explicit[0u64].points[i].x)<0.000001
+        assert std.f64.abs(smooth[0u64].points[i].y-explicit[0u64].points[i].y)<0.000001
+    }
 }
