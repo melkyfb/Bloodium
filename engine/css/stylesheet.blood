@@ -942,8 +942,10 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         },
         "white-space" => {
             let low = std.text.ascii_lower_str(v.clone())
-            if low == "pre" || low == "pre-wrap" || low == "break-spaces" { s.white_space = WhiteSpace.Pre }
-            else if low == "nowrap" || low == "pre-line" { s.white_space = WhiteSpace.NoWrap }
+            if low == "pre" || low == "break-spaces" { s.white_space = WhiteSpace.Pre }
+            else if low == "pre-wrap" { s.white_space = WhiteSpace.PreWrap }
+            else if low == "pre-line" { s.white_space = WhiteSpace.PreLine }
+            else if low == "nowrap" { s.white_space = WhiteSpace.NoWrap }
             else if low == "normal" { s.white_space = WhiteSpace.Normal }
         },
         "text-decoration-line" => {

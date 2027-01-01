@@ -940,6 +940,26 @@ Chinese/Japanese glyphs because its bundle has no CJK face. A trusted
 portable script fallback remains the next prerequisite; do not use
 unrestricted system-font filesystem access.
 
+### CSS pre-wrap and pre-line flow
+
+The bounded inline engine now distinguishes both whitespace modes
+from the previous aliases to `pre` and `nowrap`. Pre-line collapses
+ordinary spaces and preserves explicit line breaks, including empty
+lines; pre-wrap preserves space positions and supports soft wrap after
+spaces. CRLF is a single forced segment break. Per-text-node intrinsic
+width measures the longest forced line, respecting the selected glyph
+advances. Existing four-space tab approximation is retained.
+
+Three new unit regressions check exact line positions, whitespace and
+intrinsic widths. A native IPC test observes the red marker block's
+actual pixel position after the paragraph (60px for pre-wrap; 100px
+for pre-line). 280 Blood tests passed, offline check/build and native
+session/viewport/link passed. Eight prior public-site captures were
+byte-identical. IANA's acquired CSS includes pre-wrap declarations;
+the captured viewport did not change. Complex mixed-font/node
+intrinsic line measurement, full hanging-space and break-spaces
+semantics, tab stops and Unicode line breaking remain pending.
+
 ### Trusted portable East Asian fallback
 
 The licensed embedded subset of Droid Sans Fallback Full covers

@@ -81,3 +81,28 @@ for bad in [command(2, 3, 320, 10), command(2, 3, 10, 240),
     finally:
         stop(p)
 print("ok - malformed resize, pre-negotiation input, stale epoch, replay, out-of-bounds clicks and downgrade rejected")
+
+# The block after each wrapping paragraph must move with the actual line
+# boxes, not merely with a text dump or the declared fixed width.
+for mode, text, marker_y in [
+        ("pre-wrap", "aa  bb cc\r\n  dd", 60),
+        ("pre-line", "aa  bb cc\n  dd\n\n ee", 100)]:
+    html = (f"<style>body{{margin:0;background:#fff;font-size:16px}}"
+            f"p{{white-space:{mode};width:48px;margin:0;line-height:20px}}"
+            "div{width:80px;height:6px;background:#ff0000}</style>"
+            f"<p>{text}</p><div></div>").encode()
+    p = subprocess.Popen([str(renderer)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        send(p, command(1, 1, version=1, body=html))
+        pixels = receive(p, 1, 800, 600, 1)
+        def rgb(x,y):
+            return pixels[(y*800+x)*4:(y*800+x)*4+3]
+        assert rgb(70, marker_y-1) == b"\xff\xff\xff", mode
+        assert rgb(70, marker_y) == b"\xff\x00\x00", mode
+        assert rgb(70, marker_y+5) == b"\xff\x00\x00", mode
+        assert rgb(70, marker_y+6) == b"\xff\xff\xff", mode
+        p.stdin.close()
+        assert p.wait(timeout=5) == 0
+    finally:
+        stop(p)
+print("ok - pre-wrap and pre-line produce correct downstream block position")

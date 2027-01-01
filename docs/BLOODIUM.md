@@ -58,6 +58,17 @@ gates remain unchanged. Extension support is independent.
 No Chromium source was copied. If later porting code rather than implementing from standards, record source file, pinned commit, applicable license, attribution, and review before incorporation; do not assume the top-level license covers every third-party dependency.
 
 
+## CSS white-space wrapping profile
+
+The inline layout now distinguishes `pre-line` (collapse horizontal
+whitespace, preserve segment breaks and permit soft wrapping) and
+`pre-wrap` (preserve horizontal whitespace and segment breaks, allow
+soft wrapping after spaces). The simple per-text-node intrinsic width
+uses the longest forced line. CRLF is treated as one break. This is
+not complete CSS Text whitespace: precise hanging-space alignment,
+tab stops, cross-node intrinsic line measurement, break-spaces and
+international line breaking remain outside this profile.
+
 ## Extension platform direction
 
 Chrome Manifest V3 compatibility is now an explicit requirement. Keep extension
