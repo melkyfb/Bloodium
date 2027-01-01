@@ -33,6 +33,5 @@ Workspace {
         "app/extension_lab",
         "app/extension_registry_lab",
         "app/extension_profile_lab",
-        "app/browser",
     ]
 }

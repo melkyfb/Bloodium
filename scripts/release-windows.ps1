@@ -5,7 +5,7 @@ Set-Location $root
 $out = [IO.Path]::GetFullPath($OutDir)
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $work = Join-Path ([IO.Path]::GetTempPath()) ('bloodium-release-' + [guid]::NewGuid().ToString('N'))
-$bundle = Join-Path $work 'hemato-browser-windows-x86_64-headless'
+$bundle = Join-Path $work 'bloodium-windows-x86_64-headless'
 New-Item -ItemType Directory -Force -Path $bundle | Out-Null
 if (-not $env:BLOOD_JOBS) { $env:BLOOD_JOBS='2' }
 if (-not $env:BLOOD_DB) { $env:BLOOD_DB=Join-Path $work 'db' }
@@ -14,7 +14,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or $version -notmatch 'blood 0\.0\.28 ') { throw "Unexpected Blood compiler: $version" }
     # Windows is headless only. Do not compile or distribute the Linux X11 or
     # seccomp renderer/broker programs under a false Windows GUI claim.
-    $exe = Join-Path $bundle 'hemato-headless.exe'
+    $exe = Join-Path $bundle 'bloodium-headless.exe'
     & blood build --offline --release app.headless.main -o $exe
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { throw 'Native Windows build failed' }
     $env:BIN=$exe
@@ -26,7 +26,7 @@ try {
     $sha = & git rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve source revision' }
     Set-Content -Path (Join-Path $bundle 'SOURCE_COMMIT') -Value $sha -Encoding ascii
-    $name='hemato-browser-windows-x86_64-headless.zip'
+    $name='bloodium-windows-x86_64-headless.zip'
     $archive=Join-Path $out $name
     Compress-Archive -Path $bundle -DestinationPath $archive -Force
     $hash=(Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()

@@ -6,40 +6,26 @@ out=$(realpath -m -- "${1:-dist}")
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-bundle="$work/hemato-browser-linux-x86_64"
+bundle="$work/bloodium-linux-x86_64"
 mkdir -p "$bundle/bin"
 export BLOOD_JOBS="${BLOOD_JOBS:-2}"
 export BLOOD_DB="${BLOOD_DB:-$work/db}"
 blood --version | grep -F 'blood 0.0.28 '
 blood check --offline
 blood test --offline
-for target in headless renderer session_renderer broker browser network extension_inspect extension_lab extension_registry_lab extension_profile_lab sandbox_probe; do
+for target in headless renderer session_renderer broker network extension_inspect extension_lab extension_registry_lab extension_profile_lab sandbox_probe; do
     bin=${target//_/-}
-    blood build --offline --release "app.$target.main" -o "$bundle/bin/hemato-$bin"
+    blood build --offline --release "app.$target.main" -o "$bundle/bin/bloodium-$bin"
 done
-export BIN="$bundle/bin/hemato-headless" RENDERER="$bundle/bin/hemato-renderer" SESSION_RENDERER="$bundle/bin/hemato-session-renderer" BROKER="$bundle/bin/hemato-broker" NETWORK="$bundle/bin/hemato-network" BROWSER="$bundle/bin/hemato-browser" INSPECTOR="$bundle/bin/hemato-extension-inspect" EXTENSION_LAB="$bundle/bin/hemato-extension-lab" REGISTRY_LAB="$bundle/bin/hemato-extension-registry-lab" PROFILE_LAB="$bundle/bin/hemato-extension-profile-lab" SANDBOX_PROBE="$bundle/bin/hemato-sandbox-probe"
+export BIN="$bundle/bin/bloodium-headless" RENDERER="$bundle/bin/bloodium-renderer" SESSION_RENDERER="$bundle/bin/bloodium-session-renderer" BROKER="$bundle/bin/bloodium-broker" NETWORK="$bundle/bin/bloodium-network" INSPECTOR="$bundle/bin/bloodium-extension-inspect" EXTENSION_LAB="$bundle/bin/bloodium-extension-lab" REGISTRY_LAB="$bundle/bin/bloodium-extension-registry-lab" PROFILE_LAB="$bundle/bin/bloodium-extension-profile-lab" SANDBOX_PROBE="$bundle/bin/bloodium-sandbox-probe"
 python3 -B tests/reference_bundle_test.py
 for suite in integration ipc_integration sandbox_integration raster_integration session_integration link_integration viewport_integration scroll_patch_integration network_integration public_web_integration extensions_integration extension_realm_integration extension_registry_integration extension_profile_integration; do
     python3 "tests/$suite.py"
 done
-if [[ ${RELEASE_GUI_TESTS:-1} == 1 ]]; then
-    for suite in browser_integration navigation_integration session_gui_integration link_gui_integration link_policy_integration web_gui_integration viewport_gui_integration scroll_gui_integration; do
-        REQUIRE_GUI_RESIZE=1 xvfb-run -a -s '-screen 0 1280x800x24' python3 "tests/$suite.py"
-    done
-else
-    echo 'GUI validation skipped: local packaging check only, not eligible for publication.'
-fi
 cp -a examples "$bundle/examples"
 cp docs/RELEASES.md "$bundle/RELEASES.md"
 cp -a docs/licenses "$bundle/licenses"
 git rev-parse HEAD > "$bundle/SOURCE_COMMIT"
-cat > "$bundle/run-demo.sh" <<'RUN'
-#!/usr/bin/env bash
-set -euo pipefail
-root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-exec "$root/bin/hemato-browser" --trusted-session-ui "$root/bin/hemato-session-renderer" --script < "$root/examples/interactive.html"
-RUN
-chmod +x "$bundle/run-demo.sh"
-archive=hemato-browser-linux-x86_64.tar.gz
-tar -C "$work" -czf "$out/$archive" hemato-browser-linux-x86_64
+archive=bloodium-linux-x86_64.tar.gz
+tar -C "$work" -czf "$out/$archive" bloodium-linux-x86_64
 (cd "$out" && sha256sum "$archive" > "$archive.sha256")

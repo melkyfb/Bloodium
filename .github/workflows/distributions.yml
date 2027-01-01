@@ -1,4 +1,4 @@
-name: Native laboratory distributions
+name: Bloodium native engine distributions
 on:
   push:
     branches: [main]
@@ -20,8 +20,8 @@ jobs:
       BLOOD_JOBS: '2'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Install native build and GUI-test dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang lld libx11-dev xvfb xauth x11-utils rpm cpio desktop-file-utils binutils
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang lld binutils
       - name: Download and verify pinned Blood toolchain
         shell: bash
         run: |
@@ -44,23 +44,10 @@ jobs:
           blood pkg fetch --frozen
       - name: Build, test and package Linux
         run: bash scripts/release-linux.sh dist
-      - name: Build and test Linux installers from the validated archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=v0.1.0-alpha.0
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="$GITHUB_REF_NAME"; fi
-          python3 -B tests/installer_version_test.py
-          bash scripts/package-linux-installers.sh dist "$version"
-          VALIDATE_INSTALLER_GUI=1 bash tests/linux_installer_integration.sh dist "$version"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: linux-x86_64
-          path: |
-            dist/hemato-browser-linux-x86_64.tar.gz*
-            dist/hemato-browser-linux-x86_64.deb*
-            dist/hemato-browser-linux-x86_64.rpm*
-            dist/hemato-browser-linux-x86_64.bin*
+          path: dist/bloodium-linux-x86_64.tar.gz*
           if-no-files-found: error
   windows:
     runs-on: windows-2025
@@ -100,22 +87,10 @@ jobs:
           $env:Path="C:\Program Files\LLVM\bin;$env:Path"
           if (-not (Get-Command clang -ErrorAction SilentlyContinue) -or -not (Get-Command lld-link -ErrorAction SilentlyContinue)) { throw 'Clang/LLD unavailable' }
           & .\scripts\release-windows.ps1 -OutDir dist
-      - name: Build and exercise Windows headless MSI and EXE installers
-        shell: pwsh
-        run: |
-          $version = 'v0.1.0-alpha.0'
-          if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME }
-          & python -B tests/installer_version_test.py
-          if ($LASTEXITCODE -ne 0) { throw 'Version regression test failed' }
-          & .\scripts\package-windows-installers.ps1 -OutDir dist -Version $version
-          & .\tests\windows_installer_integration.ps1 -OutDir dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: windows-x86_64-headless
-          path: |
-            dist/hemato-browser-windows-x86_64-headless.zip*
-            dist/hemato-browser-windows-x86_64-headless.exe*
-            dist/hemato-browser-windows-x86_64-headless.msi*
+          path: dist/bloodium-windows-x86_64-headless.zip*
           if-no-files-found: error
   prerelease:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v0.')
@@ -136,8 +111,8 @@ jobs:
           set -euo pipefail
           cd dist
           assets=()
-          for file in hemato-browser-linux-x86_64.{tar.gz,deb,rpm,bin} hemato-browser-windows-x86_64-headless.{zip,exe,msi}; do
+          for file in bloodium-linux-x86_64.tar.gz bloodium-windows-x86_64-headless.zip; do
             sha256sum -c "$file.sha256"
             assets+=("$file" "$file.sha256")
           done
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "Bloodium $GITHUB_REF_NAME (laboratory)" --notes 'Pre-alpha trusted-fixture laboratory. Linux: experimental X11/XWayland GUI and DEB/RPM/portable BIN installers. Windows: headless CLI only, no GUI or renderer sandbox; EXE contains the same MSI offered separately. Both native build and installer integration jobs passed. Packages are unsigned; SHA-256 is not authentication. Do not use for personal or untrusted browsing.' "${assets[@]}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "Bloodium $GITHUB_REF_NAME (laboratory)" --notes 'Pre-alpha trusted-fixture laboratory. Linux: standalone headless engine and experimental workers. Windows: headless CLI only, no GUI or renderer sandbox. Both native build and integration jobs passed. Packages are unsigned; SHA-256 is not authentication. Do not use for personal or untrusted browsing.' "${assets[@]}"

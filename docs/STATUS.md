@@ -1,6 +1,6 @@
 # Compatibility status — pre-alpha
 
-Canonical requirements and gates: [technical specification v2](SPECIFICATION_V2.md) and [browser-first acceptance roadmap](BROWSER_FIRST.md).
+Canonical requirements and gates: [technical specification v2](https://github.com/melkyfb/HematoBrowser/blob/main/docs/SPECIFICATION_V2.md) and [browser-first acceptance roadmap](https://github.com/melkyfb/HematoBrowser/blob/main/docs/BROWSER_FIRST.md).
 
 Scope: trusted local/loopback laboratory plus explicit static public HTTPS CLI experiment; no production/untrusted browsing. This is not a standards-conformance or production-readiness report. Original specification phases P0/A are incomplete. B is partial. C/D are pending.
 
@@ -33,7 +33,7 @@ The dedicated renderer installs a closed x86-64 Linux syscall filter with no_new
 
 ## Latest implementation: graphical laboratory preview
 
-58 Blood unit tests, 24 headless, 21 IPC, 4 sandbox, 7 raster transport and 3 live X11/XWayland checks passed (117 total aggregated checks). Linux release builds and workspace check passed. The preview displays verified RGBA pixels from the isolated renderer; test samples a pixel from the app's own live window and verifies window-manager close. The external UI package and its failed C shim were removed. This is not a production GUI. See [desktop preview](DESKTOP_PREVIEW.md).
+58 Blood unit tests, 24 headless, 21 IPC, 4 sandbox, 7 raster transport and 3 live X11/XWayland checks passed (117 total aggregated checks). Linux release builds and workspace check passed. The preview displays verified RGBA pixels from the isolated renderer; test samples a pixel from the app's own live window and verifies window-manager close. The external UI package and its failed C shim were removed. This is not a production GUI. See [desktop preview](https://github.com/melkyfb/HematoBrowser/blob/main/docs/DESKTOP_PREVIEW.md).
 
 
 ## Latest implementation: local navigation shell

@@ -1,277 +1,39 @@
-# HematoBrowser and Bloodium
+# Bloodium
 
-HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reusable web engine and, eventually, its standalone browser platform. Both live in this monorepo; they are not Chromium forks and do not embed Chromium, Blink, V8 or WebKit. Chromium's architecture is a reference, while web standards and reproducible conformance suites define behavior.
+Bloodium is an independent browser engine and platform implemented in Blood, inspired by Chromium's architecture and driven by web standards. It is not a Chromium fork, and does not embed Chromium, Blink, V8 or WebKit. [HematoBrowser](https://github.com/melkyfb/HematoBrowser) is the first embedder.
 
-**Status: pre-alpha laboratory software.** Trusted local fixtures and loopback HTTP are supported; an experimental headless HTTPS path now renders static public UTF-8 HTML with the pinned, unaudited Blood TLS 1.3 provider. Remote scripts are disabled. No production security or standards-conformance claim; do not enter credentials. Renderer children use preliminary Linux x86-64 seccomp and resource limits. The X11/XWayland laboratory supports bounded static public HTTPS pages with restricted same-origin resources, native navigation, keyboard shortcuts and up to four independent tabs. The legacy viewport is fixed at 800×600; an opt-in responsive mode supports bounded live reflow up to 1920×1200. Full CSS/JS conformance, general Internet navigation and native Windows GUI remain pending.
+**Pre-alpha laboratory software.** Remote scripts are disabled. The HTTPS provider is experimental and unaudited; do not use for personal or untrusted browsing or enter credentials. Linux renderer sandboxing is preliminary; Windows currently supports only headless execution.
 
-**Priority:** complete the five [browser-first acceptance gates](docs/BROWSER_FIRST.md) before resuming work on Chrome extensions.
+## Components
 
-## Bloodium browser preview
+- `engine/`: URL, DOM, HTML, CSS, JavaScript subset, layout and paint.
+- `gfx/raster/`: CPU raster, glyphs, images and retained scrolling.
+- `bloodium/`: reusable render and session API.
+- `core/`: typed IPC, broker and preliminary sandbox.
+- `net/`: HTTP and experimental bounded web resource acquisition.
+- `extensions/`: experimental MV3-compatible labs, not full Chrome extension support.
+- `app/`: headless CLI, isolated renderer, network and broker workers, test tools.
+- `tests/`: native integration, reference fixtures and raster benchmarks.
 
-![Bloodium rendering melky.tech at 1600×900](docs/screenshots/melky-tech-responsive-desktop.png)
+The engine has no dependency on HematoBrowser or its UI. Its workspace exposes the existing package names and entry points; the host is responsible for windowing, browser chrome, user permissions and agent consent. See [architecture and limitations](docs/BLOODIUM.md) and [status](docs/STATUS.md).
 
-<details>
-<summary>Narrow responsive viewport (480×800)</summary>
+## Build and verify
 
-![Bloodium rendering melky.tech at 480×800](docs/screenshots/melky-tech-responsive-narrow.png)
-
-</details>
-
-Actual experimental HTTPS renderer frames from Pop!_OS, not mockups or
-screenshots of another engine. These images show **post-alpha.7 development**,
-not the binaries in the alpha.7 release. The engine remains written in Blood.
-
-<details>
-<summary>LendLoop case study: desktop and mobile</summary>
-
-![Bloodium rendering the LendLoop case study at 1600×900](docs/screenshots/lendloop-desktop.png)
-
-![Bloodium rendering the LendLoop case study at 480×800](docs/screenshots/lendloop-narrow.png)
-
-</details>
-
-<details>
-<summary>Independent public site: IANA reserved domains, Bloodium vs Firefox</summary>
-
-**Bloodium, 1600×900**
-
-![Bloodium rendering IANA reserved domains](docs/screenshots/iana-reserved-domains.png)
-
-**Firefox static reference, 1600×900**
-
-![Firefox rendering the same bounded IANA resource bundle](docs/screenshots/iana-firefox-reference.png)
-
-Both above use the same acquired HTML, CSS and font bundle; scripts and
-out-of-bundle network resources are disabled for the comparison. Firefox
-is an independent test reference, not part of the Bloodium runtime.
-The captured IANA header boundary is now at y=87 (Firefox y=88), and
-the table starts at y=477 (Firefox y=479). Table metrics, complex-script
-glyphs and other standards remain incomplete.
-
-![Bloodium rendering IANA at 480×800](docs/screenshots/iana-reserved-domains-narrow.png)
-
-</details>
-
-### W3C Web Standards: latest real-domain rendering
-
-![Bloodium rendering W3C Web Standards at 1600×900](docs/screenshots/w3c-standards-desktop.png)
-
-The engine now lays out the main hero and following section near the
-independent static reference, draws the search and account SVG icons,
-renders typographic dash characters using its portable fallback font,
-and clips the account avatar and primary button to circular corners.
-Japanese and Chinese labels now use real glyphs from the bounded portable
-East Asian fallback subset. Advanced per-corner geometry, some navigation
-spacing and complete SVG/HTML/CSS conformance remain missing.
-
-<details>
-<summary>W3C desktop and narrow comparisons with Firefox</summary>
-
-**Bloodium, 480×800**
-
-![Bloodium rendering the same W3C bundle at 480×800](docs/screenshots/w3c-standards-narrow.png)
-
-**Firefox test reference, 1600×900 and 480×800**
-
-![Firefox rendering the W3C bundle at 1600×900](docs/screenshots/w3c-firefox-reference.png)
-
-![Firefox rendering the W3C bundle at 480×800](docs/screenshots/w3c-firefox-reference-narrow.png)
-
-Both engines use the same static public HTML/CSS, font and SVG resource
-bundle. The test harness serves localized, query-preserving asset URLs
-over loopback and blocks out-of-bundle requests and scripts. Firefox is
-a test-only reference; no Firefox or Chromium engine is embedded in
-Bloodium. These captures are not a general compatibility claim.
-
-</details>
-
-### Implemented through alpha.7
-
-- Measured letter spacing, bounded text balancing, improved font ascent/descent,
-  final-font-size geometry and computed line-height inheritance.
-- Author glyph masks at 64×96, nearest variable WOFF2 weight instances
-  (400/550/700), static WOFF1/WOFF2 and original TrueType. Up to 32
-  source-selected Latin extended, Greek and Cyrillic scalars supplement
-  29 fixed punctuation candidates. Upright font sources are preferred on
-  equal coverage. Raw TrueType is capped at 2 MiB each and 2.5 MiB total;
-  compressed WOFF inputs/reconstruction remain capped at 512 KiB.
-- Block auto margins and adjacent sibling margin collapse; mixed auto/fr grid
-  tracks and bounded row spans; Flexbox basis, auto margins, cross-axis
-  alignment, row-reverse and a bounded intrinsic minimum.
-- Shared rectangular HTML table columns and row groups; literal pseudo-element
-  strings, directional arrow fallback, leaf quarter-turn paint and inverse hit
-  testing. CSS typed scalar multiplication/division, modern RGB and OKLCH
-  (clipped sRGB, not perceptual gamut mapping), and missing-image alternatives.
-- Inert external SVG decoding with bounded XML parsing, compound path
-  scanline winding, smooth cubic/quadratic curves and rejection of active
-  or external-reference constructs. No expanded SVG authority.
-- Float-only row layout, formatting-context overflow containment, bounded
-  single-word inline decorations and matching link hit targets.
-- Horizontal LTR logical properties, relative visual position offsets,
-  empty clipping that suppresses paint and hit-testing, and natural
-  line-height from selected author font metrics.
-- Portable fallback font assets now include 26 extra Unicode punctuation/
-  symbol glyphs each, generated from the same pinned OFL font files.
-  Original Latin-1 masks and advances are byte-identical.
-- Static real-domain testing of melky.tech, its LendLoop case study,
-  iana.org, example.com and W3C Web Standards. **270 Blood tests passed
-  locally**, plus native renderer build and session, viewport, link and
-  reference-bundle regressions. Six original IANA, portfolio and LendLoop
-  desktop/mobile captures remained byte-identical in the last two steps.
-  This does not imply general WPT, Test262, performance or security conformance.
-
-### Development after alpha.7
-
-- Uniform solid rounded borders and direct image masks; ordinary nested
-  overflow clips at padding edges, with shared descendant hit testing
-  and cumulative viewport bounds.
-- Missing author glyphs fall back to the trusted bundled regular/bold
-  face with matching advances and coverage in layout and paint. Explicit
-  monospace and covered author glyphs retain their previous behavior.
-- The W3C primary button and profile avatar now render rounded, and
-  LendLoop arrows use genuine glyphs and advances. 275 tests passed
-  locally, along with offline check, native renderer build and session,
-  viewport and link integrations. General multi-face font resolution
-  and complex-script shaping remain pending.
-
-### East Asian author-font experiment
-
-![Bloodium rendering a local synthetic Japanese and Chinese text sample with an author-supplied font](docs/screenshots/cjk-author-font-demo.png)
-
-The engine now selects bounded BMP Han, kana, precomposed Hangul and
-East Asian punctuation/form scalars from the document when an author
-font supplies their actual glyphs. The 32 source-glyph ceiling remains
-unchanged. The example uses a real, licensed Droid Sans Fallback font
-subset supplied by the test page, not a system font or another engine.
-A subsequent stage embeds a reproducible Apache-2.0 East Asian subset
-(5,361 mapped scalars; GB2312/JIS X 0208 level 1 plus kana and forms).
-Only selected glyphs are decoded into the portable sans atlases, preserving
-existing author precedence, resource limits and sandbox boundaries.
-277 Blood tests passed; W3C and IANA captures now display selected real
-Chinese/Japanese labels. Four portfolio/LendLoop frames are byte-identical.
-Korean fallback, remaining Han, complex shaping and bidi are still pending.
-
-### Still required before a general-purpose browser
-
-| Area | Remaining work |
-| --- | --- |
-| Rendering | Full HTML/CSS standards, mixed inline/float flow, table spans/borders, transform composition, full SVG/clip geometry and anti-aliasing, independent scroll containers and positioned overflow semantics, responsive images, multi-face fallback/shaping/bidi for Arabic/Indic/CJK, vertical writing and RTL, full paint/compositing and accessible semantics. |
-| JavaScript and Wasm | Broad ECMAScript and DOM APIs, promises/modules, event loop, validated Wasm and standards suites; remote JavaScript stays disabled until isolation gates pass. |
-| Navigation and state | Broader HTTP/PKI behavior, asynchronous rendering, origin-scoped storage/cookies, cache, downloads, persistent history/session, privacy and permission policy. |
-| Security and platforms | Independent crypto/TLS review, robust site isolation and adversarial tests, network containment, native Windows GUI and sandbox, signed release/update chain. |
-| Interface and performance | Modern polished native UI, accessible keyboard workflows, settings/history/bookmarks/downloads, high-DPI handling, reproducible startup/latency/frame/memory measurements. |
-| Extensions | MV3 compatibility remains paused until the browser-first acceptance gates pass. |
-
-See [rendering fidelity](docs/RENDERING_FIDELITY.md), [current status](docs/STATUS.md)
-and the [browser-first gates](docs/BROWSER_FIRST.md).
-
-## Pre-alpha distributions
-
-The native distribution pipeline produces a Linux X11/XWayland laboratory
-archive and a Windows x86-64 headless-only archive after their independent CI
-checks pass. The installer pipeline adds Linux DEB/RPM/per-user BIN and Windows
-headless MSI/offline EXE formats to subsequent verified releases. See [distribution instructions](docs/RELEASES.md). Neither package
-is a production web browser; Windows has no GUI/sandbox implementation yet.
-Installers are unsigned laboratory artifacts. Automatic updates require the
-[signed update architecture](docs/UPDATES.md), not blind execution of a GitHub download.
-
-## Build and test
-
-The verified compiler is Blood v0.0.28. The lock pins the first-party pure-Blood HTTP/TLS and Brotli packages to the v0.0.28 source commit and BLAKE3 hashes; the Linux preview links the system X11 client library.
+Use the pinned Blood 0.0.28 toolchain and package lock.
 
 ```sh
-blood pkg fetch # first checkout: retrieve dependencies already fixed in package.lock
-blood pkg fetch --frozen # verify existing cache and provenance
+blood pkg fetch
+blood pkg fetch --frozen
 blood check --offline
 blood test --offline
 mkdir -p build
-blood build --offline app.headless.main -o build/hemato-headless
-BIN="$PWD/build/hemato-headless" python3 tests/integration.py
-build/hemato-headless --dump-dom examples/hello.html
-# Experimental public static HTML only, no remote JS or credentials.
-build/hemato-headless --dump-text https://example.com/
-build/hemato-headless --no-js --screenshot /tmp/hemato.png examples/hello.html
+blood build --offline --release app.headless.main -o build/bloodium-headless
+BIN="$PWD/build/bloodium-headless" python3 tests/integration.py
+build/bloodium-headless --no-js --screenshot /tmp/bloodium.png examples/hello.html
 ```
 
-Always rebuild from source before testing: the initial repository included a historical executable. Python is only a fixture/test harness, not part of the browser implementation.
+On Linux, `bash scripts/release-linux.sh dist` produces the standalone engine and workers with integration tests. Windows uses `scripts/release-windows.ps1` for headless-only packaging. Release provenance records the exact commit and archive SHA-256; binaries are unsigned.
 
-## Repository layout
+## History
 
-| Path | Role |
-| --- | --- |
-| `bloodium/` | Reusable engine facade, pure already-acquired HTML rendering API |
-| `engine/` | URL, DOM, HTML, CSS, JS subset, layout and paint |
-| `gfx/raster/` | Software RGBA raster and PNG encoding |
-| `net/http/` | Strict experimental loopback HTTP/1.1 client, separate from rendering |
-| `net/web/` | Bounded public HTTPS acquisition, static HTML only |
-| `app/headless/` | CLI and host resource acquisition/output |
-| `app/network/` | Bounded worker for explicitly registered loopback HTTP acquisition |
-| `app/browser/` | Trusted X11/XWayland local navigation (Blood implementation; no HTML parser in the shell) |
-| `core/ipc/`, `app/broker/`, `app/renderer/` | Experimental one-shot subprocess protocol, trusted laboratory only |
-
-See the canonical [technical specification v2](docs/SPECIFICATION_V2.md) ([PDF](docs/Bloodium_HematoBrowser_Technical_Specification_v2.pdf)), [architecture](docs/BLOODIUM.md), and [current status](docs/STATUS.md). The [original specification v1](Blood_Browser_Especificacao_Tecnica_v1.pdf) is retained as historical context. All development and canonical technical documentation use English.
-
-## Experimental process boundary
-
-The new [IPC v1 protocol](docs/IPC_V1.md) launches a dedicated renderer for a trusted local HTML fixture. The renderer installs the preliminary [Linux seccomp sandbox](docs/SANDBOX_LINUX.md) before reading input; other platforms fail closed. See the protocol document for build and negative tests. It is not a complete browser safety boundary.
-
-
-## Open the local GUI preview
-
-On Linux x86-64 with an X11 or XWayland display and the system X11 development library installed:
-
-```sh
-mkdir -p build
-blood build --offline --release app.renderer.main -o build/hemato-renderer
-blood build --offline --release app.broker.main -o build/hemato-broker
-blood build --offline --release app.browser.main -o build/hemato-browser
-blood build --offline --release app.session_renderer.main -o build/hemato-session-renderer
-build/hemato-browser --trusted-session-ui "$PWD/build/hemato-session-renderer" --script < examples/interactive.html
-```
-
-Use Home/Demo, Back/Forward/Reload or type about:home / about:demo and press Enter. On Demo, click the button and use the mouse wheel; the count persists until reload or navigation. At the end of the demo use the internal Home link or try the blocked external link. Only these two addresses are allowed. The supplied fixture becomes about:demo; no arbitrary file or web access is enabled. The one-shot navigation mode --trusted-local-ui and direct preview --trusted-local-rgba remain available. The session mode accepts trusted fixtures up to 4,072 bytes; scripts require --script. See [session protocol](docs/SESSION_PROTOCOL.md). Only use trusted fixtures. The shared broker validates type, dimensions, size and request correlation before delivering pixels. The shell receives no HTML or renderer pointers. See [desktop preview](docs/DESKTOP_PREVIEW.md) for limits and tests.
-
-
-## Trusted loopback HTTP laboratory
-
-The default local GUI still has no arbitrary web URL navigation. An explicit operator-selected
-IPv4 loopback origin can now be acquired by the separate network worker, via the
-bounded broker, and then passed to the isolated renderer. Tests use synthetic
-local servers; never use an arbitrary Internet page with this experimental mode.
-
-```sh
-blood build --offline --release app.network.main -o build/hemato-network
-blood build --offline --release app.broker.main -o build/hemato-broker
-# Replace the URL only with an authorized local server.
-build/hemato-broker --trusted-loopback "$PWD/build/hemato-network" http://127.0.0.1:8000/index.html
-```
-
-See [network laboratory architecture and limits](docs/NETWORK_LAB.md).
-
-
-## Experimental graphical HTTPS
-
-```sh
-build/hemato-browser --responsive-web-ui "$PWD/build/hemato-session-renderer" "$PWD/build/hemato-network"
-# Fixed 800×600 compatibility mode: --experimental-web-ui
-```
-
-Type a public HTTPS URL (e.g. `https://example.com/`) or press Ctrl+L. Use Ctrl+T for a new tab, Ctrl+Tab to switch, Ctrl+W to close and Ctrl+R to reload. The separate network
-worker supplies a bounded, verified final URL and HTML to the broker, and the
-sandboxed renderer runs with scripts disabled. UTF-8 HTML is limited to 64 KiB; same-origin CSS, PNG/JPEG/WebP, restricted inert SVG and TrueType/WOFF resources have separate strict budgets and MIME/redirect checks. The four-tab laboratory reloads the selected document from its verified snapshot; responsive mode reflows the active document; full asynchronous renderer scheduling remains pending. Do not enter credentials or browse private data.
-
-
-## Chrome extension compatibility foundation
-
-Manifest V3 compatibility is a future target; development is paused until the browser-first gates pass. The current Blood-only
-laboratory inspects manifests and requested permissions, evaluates conservative
-URL patterns and simulated explicit origin grants, and demonstrates a
-sandboxed isolated one-shot content script changing a DOM snapshot. The trusted in-memory registry also models local package identity, explicit
-origin/API consent, revocable document tickets, and isolated transactional JSON
-storage. A trusted disposable profile lab persists synthetic package settings
-across processes using validated snapshots and durable atomic replacement. It
-also experiments with native `chrome.runtime.getManifest()` and callback-based
-`chrome.storage.local.get/set/remove/clear` in a separate, permission-checked synthetic realm.
-No real extension install, production profile management, background
-workers, or store compatibility.
-See [MV3 architecture, tests, and roadmap](docs/EXTENSIONS_MV3.md).
+This repository retains the original public HematoBrowser commit ancestry up to the extraction. No source was mechanically copied from Chromium. See [migration decision](docs/REPOSITORY_SPLIT.md) and [font attribution](docs/licenses/).

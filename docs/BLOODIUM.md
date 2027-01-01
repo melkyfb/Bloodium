@@ -1,10 +1,10 @@
 # Bloodium architecture decision
 
-**ADR-001 — same monorepo, distinct public engine boundary — accepted for the initial architecture.**
+**Historical ADR-001; superseded by [ADR-003](REPOSITORY_SPLIT.md).**
 
-Bloodium is an independent Blood implementation of browser-platform behavior, inspired by Chromium's process and layering architecture. It is not Chromium translated mechanically and makes no compatibility, affiliation, or ABI claim. HematoBrowser is the first embedder. HematoOS may later embed Bloodium through a constrained host interface after the portable contract stabilizes. Keep one source of truth and one test suite until the engine has an actual stable distribution boundary.
+Bloodium is an independent Blood implementation of browser-platform behavior, inspired by Chromium's process and layering architecture. It is not Chromium translated mechanically and makes no compatibility, affiliation, or ABI claim. HematoBrowser is the first embedder. HematoOS may later embed Bloodium through a constrained host interface after the portable contract stabilizes. The engine now owns its own source and test suite; HematoBrowser pins it as a submodule.
 
-The full [v2 engineering specification](SPECIFICATION_V2.md) defines 32 requirement domains, release gates, and verification evidence.
+The full [historical v2 engineering specification](https://github.com/melkyfb/HematoBrowser/blob/main/docs/SPECIFICATION_V2.md) defines 32 requirement domains, release gates, and verification evidence.
 
 ## Working boundary
 
@@ -33,11 +33,11 @@ Resource acquisition, files, and current HTTP/1.1 remain outside Bloodium.
 
 The first [one-shot broker/renderer protocol](IPC_V1.md) has now been implemented, verified in the laboratory. It is supplemented by the preliminary [Linux renderer seccomp filter](SANDBOX_LINUX.md), not a complete audited sandbox or persistent service layer. The next milestone is not feature parity: split navigation coordination from rendering, add a deny-by-default renderer process with bounded IPC and authenticated document epochs, and implement Blood platform adapters in Linux/Windows. Require tests proving a hostile renderer cannot access files or network, malformed IPC is rejected, and a crash leaves the shell alive. Then connect CPU surface, address bar, tabs and local navigation. Only after those gates extend HTML/CSS, script & event-loop semantics, external resources, Wasm, and TLS. Continue reference-driven standards tests and fuzzing; defer JIT, GPU, HTTP/3 and advanced APIs. Never port a C shim as a shortcut; fix missing Blood capabilities upstream or in the fork.
 
-See [the four-part delivery](BROWSER_VERTICAL_SLICE.md) for current verified milestones. Next prioritize actual page fidelity (font metrics/shaping, higher-resolution font rasterization, complete variable-font selection, SVG, CSS line wrapping and responsive layout), then deeper tab/document isolation, asynchronous renderer scheduling and native platform adapters, before additional extension work.
+See [the historical four-part delivery](https://github.com/melkyfb/HematoBrowser/blob/main/docs/BROWSER_VERTICAL_SLICE.md) for current verified milestones. Next prioritize actual page fidelity (font metrics/shaping, higher-resolution font rasterization, complete variable-font selection, SVG, CSS line wrapping and responsive layout), then deeper tab/document isolation, asynchronous renderer scheduling and native platform adapters, before additional extension work.
 
 ## Native agent interface (accepted direction, not implemented)
 
-[ADR-002: Hemato Agent Bridge](AGENT_BRIDGE.md) defines a first-party MCP
+[ADR-002: Hemato Agent Bridge](https://github.com/melkyfb/HematoBrowser/blob/main/docs/AGENT_BRIDGE.md) defines a first-party MCP
 server in Blood with scoped, revocable agent grants, headless or visible
 presentation of a shared live session, and exclusive human handoff for
 login or other user-required interaction. An agent may propose a mode;
@@ -106,7 +106,7 @@ Installers are packaging around the same native binaries, never a separate
 browser implementation. Linux system packages use the package manager's
 ownership and privilege boundary; the portable installer is per-user and
 non-overwriting. Windows Installer manages the headless CLI, with the EXE
-wrapping the same MSI. The [update architecture](UPDATES.md) keeps release
+wrapping the same MSI. The [update architecture](https://github.com/melkyfb/HematoBrowser/blob/main/docs/UPDATES.md) keeps release
 discovery separate from privileged installation and prohibits unsigned
 automatic execution. The engine remains independent of GitHub, package
 managers and native installer tooling.

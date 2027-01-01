@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end integration tests for the HematoBrowser headless CLI.
+"""End-to-end integration tests for the Bloodium headless CLI.
 
 Builds app.headless.main with the Blood toolchain (unless BIN is set), starts an in-process
 HTTP/1.1 test server and verifies the HTML/CSS/JS/layout/paint/HTTP pipeline end to end.
@@ -22,7 +22,7 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BIN = os.environ.get("BIN") or str(ROOT / "build" / "hemato-headless")
+BIN = os.environ.get("BIN") or str(ROOT / "build" / "bloodium-headless")
 
 PAGE = (
     "<!doctype html><html><head><title>Integration</title>"
