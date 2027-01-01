@@ -18,18 +18,72 @@ HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reu
 </details>
 
 Actual experimental HTTPS renderer frames from Pop!_OS, not mockups or
-screenshots of another engine. The alpha.6 rendering preview shows bounded
-viewport reflow, gap-aware flex sizing, grid alignment, gradients, rounded
-backgrounds, atomic inline margins and subpixel wrap correction. The real
-Instrument Sans and Hanken Grotesk Latin variable WOFF2 faces are selected
-within the unchanged two-font download budget. Bloodium renders a bounded
-single-axis weight profile (400/700) with 64×96 author glyph masks.
-Static WOFF2 (null-transform and transformed glyf/loca) and WOFF1 TrueType
-are separately verified against equivalent TTF faces.
-The [previous project-card capture](docs/screenshots/melky-tech-project-cards.png)
-shows the earlier static SVG and grid implementation. Full CSS layout,
-active scripts and web standards compliance remain in development.
-See [rendering fidelity](docs/RENDERING_FIDELITY.md).
+screenshots of another engine. These images show **post-alpha.6 development**,
+not the binaries in the alpha.6 release. The engine remains written in Blood.
+
+<details>
+<summary>LendLoop case study: desktop and mobile</summary>
+
+![Bloodium rendering the LendLoop case study at 1600×900](docs/screenshots/lendloop-desktop.png)
+
+![Bloodium rendering the LendLoop case study at 480×800](docs/screenshots/lendloop-narrow.png)
+
+</details>
+
+<details>
+<summary>Independent public site: IANA reserved domains, Bloodium vs Firefox</summary>
+
+**Bloodium, 1600×900**
+
+![Bloodium rendering IANA reserved domains](docs/screenshots/iana-reserved-domains.png)
+
+**Firefox static reference, 1600×900**
+
+![Firefox rendering the same bounded IANA resource bundle](docs/screenshots/iana-firefox-reference.png)
+
+Both above use the same acquired HTML, CSS and font bundle; scripts and
+out-of-bundle network resources are disabled for the comparison. Firefox
+is an independent test reference, not part of the Bloodium runtime.
+Notice the remaining header spacing, table metrics and unsupported
+complex-script glyphs. This is not a full browser compatibility result.
+
+</details>
+
+### Implemented since alpha.6
+
+- Measured letter spacing, bounded text balancing, improved font ascent/descent,
+  final-font-size geometry and computed line-height inheritance.
+- Author glyph masks at 64×96, nearest variable WOFF2 weight instances
+  (400/550/700), static WOFF1/WOFF2 and original TrueType. Up to 32
+  source-selected Latin extended, Greek and Cyrillic scalars supplement
+  29 fixed punctuation candidates. Upright font sources are preferred on
+  equal coverage. Raw TrueType is capped at 2 MiB each and 2.5 MiB total;
+  compressed WOFF inputs/reconstruction remain capped at 512 KiB.
+- Block auto margins and adjacent sibling margin collapse; mixed auto/fr grid
+  tracks and bounded row spans; Flexbox basis, auto margins, cross-axis
+  alignment, row-reverse and a bounded intrinsic minimum.
+- Shared rectangular HTML table columns and row groups; literal pseudo-element
+  strings, directional arrow fallback, leaf quarter-turn paint and inverse hit
+  testing. CSS typed scalar multiplication/division, modern RGB and OKLCH
+  (clipped sRGB, not perceptual gamut mapping), and missing-image alternatives.
+- Static real-domain testing of melky.tech, its LendLoop case study and
+  iana.org. **253 Blood tests passed locally**, plus native builds and public-web,
+  session, viewport and link integrations. This does not imply general WPT,
+  Test262, performance or security conformance.
+
+### Still required before a general-purpose browser
+
+| Area | Remaining work |
+| --- | --- |
+| Rendering | Full HTML/CSS standards, floats, table spans/borders, transform composition, external static SVG and responsive images, font fallback/shaping/bidi for Arabic/Indic/CJK, full paint/compositing and accessible semantics. |
+| JavaScript and Wasm | Broad ECMAScript and DOM APIs, promises/modules, event loop, validated Wasm and standards suites; remote JavaScript stays disabled until isolation gates pass. |
+| Navigation and state | Broader HTTP/PKI behavior, asynchronous rendering, origin-scoped storage/cookies, cache, downloads, persistent history/session, privacy and permission policy. |
+| Security and platforms | Independent crypto/TLS review, robust site isolation and adversarial tests, network containment, native Windows GUI and sandbox, signed release/update chain. |
+| Interface and performance | Modern polished native UI, accessible keyboard workflows, settings/history/bookmarks/downloads, high-DPI handling, reproducible startup/latency/frame/memory measurements. |
+| Extensions | MV3 compatibility remains paused until the browser-first acceptance gates pass. |
+
+See [rendering fidelity](docs/RENDERING_FIDELITY.md), [current status](docs/STATUS.md)
+and the [browser-first gates](docs/BROWSER_FIRST.md).
 
 ## Pre-alpha distributions
 
