@@ -18,11 +18,11 @@ for target in headless renderer session_renderer broker browser network extensio
     blood build --offline --release "app.$target.main" -o "$bundle/bin/hemato-$bin"
 done
 export BIN="$bundle/bin/hemato-headless" RENDERER="$bundle/bin/hemato-renderer" SESSION_RENDERER="$bundle/bin/hemato-session-renderer" BROKER="$bundle/bin/hemato-broker" NETWORK="$bundle/bin/hemato-network" BROWSER="$bundle/bin/hemato-browser" INSPECTOR="$bundle/bin/hemato-extension-inspect" EXTENSION_LAB="$bundle/bin/hemato-extension-lab" REGISTRY_LAB="$bundle/bin/hemato-extension-registry-lab" PROFILE_LAB="$bundle/bin/hemato-extension-profile-lab" SANDBOX_PROBE="$bundle/bin/hemato-sandbox-probe"
-for suite in integration ipc_integration sandbox_integration raster_integration session_integration link_integration link_policy_integration network_integration extensions_integration extension_realm_integration extension_registry_integration extension_profile_integration; do
+for suite in integration ipc_integration sandbox_integration raster_integration session_integration link_integration network_integration extensions_integration extension_realm_integration extension_registry_integration extension_profile_integration; do
     python3 "tests/$suite.py"
 done
 if [[ ${RELEASE_GUI_TESTS:-1} == 1 ]]; then
-    for suite in browser_integration navigation_integration session_gui_integration link_gui_integration; do
+    for suite in browser_integration navigation_integration session_gui_integration link_gui_integration link_policy_integration; do
         xvfb-run -a -s '-screen 0 1280x800x24' python3 "tests/$suite.py"
     done
 else

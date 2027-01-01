@@ -29,5 +29,5 @@ try {
     $archive=Join-Path $out $name
     Compress-Archive -Path $bundle -DestinationPath $archive -Force
     $hash=(Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
-    Set-Content -Path "$archive.sha256" -Value "$hash  $name" -Encoding ascii
+    [IO.File]::WriteAllText("$archive.sha256", "$hash  $name`n", [Text.Encoding]::ASCII)
 } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
