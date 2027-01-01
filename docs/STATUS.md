@@ -293,3 +293,7 @@ The actual default HTTP client also rejects test DNS answers resolving to
 loopback; the production path retains system roots and real DNS, with no
 trust overrides. These tests are not evidence of a complete PKI/crypto audit.
 No remote JS, credentials or private browsing. See [network lab](NETWORK_LAB.md).
+
+Post-alpha.4 layout polish: bounded Grid item alignment and row-local
+measurement, with single-row preferred artwork height. See
+[rendering fidelity](RENDERING_FIDELITY.md) for verified tests and limits.

@@ -364,6 +364,7 @@ pub struct Style {
     pub item_order:i64
     pub justify_content: Justify
     pub align_items: Align
+    pub justify_items: Align
     pub gap: f64
     pub flex_grow: f64
     pub line_height: f64
@@ -429,6 +430,7 @@ pub fn Style.initial() -> Style {
         item_order:0i64
         justify_content: Justify.Start
         align_items: Align.Stretch
+        justify_items: Align.Stretch
         gap: 0.0
         flex_grow: 0.0
         line_height: 1.25

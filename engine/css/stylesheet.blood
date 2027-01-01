@@ -581,6 +581,16 @@ fn parse_border_width(value: str, fs: f64, root_fs: f64, vw: f64, vh: f64) -> Op
     }
 }
 
+fn parse_item_align(value:str)->Option<Align> {
+    match std.text.ascii_lower_str(value) {
+        "center"=>.Some(Align.Center),
+        "end"|"flex-end"=>.Some(Align.End),
+        "start"|"flex-start"=>.Some(Align.Start),
+        "stretch"|"normal"=>.Some(Align.Stretch),
+        _=>.None,
+    }
+}
+
 fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: f64, vw: f64, vh: f64) {
     let fs = s.font_size
     let v = value.trim()
@@ -801,12 +811,15 @@ fn apply_property(mut s: Style, name: str, value: str, parent_fs: f64, root_fs: 
             else if low == "space-between" { s.justify_content = Justify.SpaceBetween }
             else if low == "flex-start" || low == "start" || low == "left" { s.justify_content = Justify.Start }
         },
-        "align-items" => {
-            let low = std.text.ascii_lower_str(v.clone())
-            if low == "center" { s.align_items = Align.Center }
-            else if low == "flex-end" || low == "end" { s.align_items = Align.End }
-            else if low == "flex-start" || low == "start" { s.align_items = Align.Start }
-            else if low == "stretch" { s.align_items = Align.Stretch }
+        "align-items" => {if parse_item_align(v) is .Some(a) {s.align_items=a}},
+        "justify-items" => {if parse_item_align(v) is .Some(a) {s.justify_items=a}},
+        "place-items" => {
+            let parts=split_tokens(v)
+            if parts.len()==1u64 || parts.len()==2u64 {
+                let a=parse_item_align(parts[0u64])
+                let j=if parts.len()==2u64 {parse_item_align(parts[1u64])} else {a}
+                if a is .Some(align) && j is .Some(justify) {s.align_items=align;s.justify_items=justify}
+            }
         },
         "grid-column" => {if parse_grid_span(value) is .Some(span) {s.grid_span=span}},
         "grid-template-columns" => {if parse_grid_tracks(v) is .Some(tracks) {s.grid_tracks=tracks}}

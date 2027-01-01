@@ -736,7 +736,10 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
     } else if style.display is engine.css.Display.Flex || style.display is engine.css.Display.InlineFlex {
         flow_bottom = layout_flex_children(mut box, doc, cs)
     } else if style.display is engine.css.Display.Grid {
-        flow_bottom=layout_grid_children(mut box,doc,cs)
+        let preferred=if explicit_h is .Some(h) {h} else if style.aspect_ratio>0.0 {
+            std.num.max(0.0,if style.box_sizing_border {(content_w+hb)/style.aspect_ratio-vb} else {content_w/style.aspect_ratio})
+        } else {0.0}
+        flow_bottom=layout_grid_children(mut box,doc,cs,preferred)
     } else {
         let kids = engine.dom.children_of(doc, node)
         let cur_y = box.content_y
@@ -861,8 +864,21 @@ fn ordered_layout_nodes(doc:engine.dom.Document,cs:engine.css.ComputedStyles,par
     nodes
 }
 
+/// A row is measured before its children are aligned. Positive free space only;
+/// full CSS Grid track sizing, distributed rows and self-alignment are deferred.
+fn flush_grid_row(mut box:LayoutBox,placed:Vec<LayoutBox>,height:f64,y:f64)->f64 {
+    for item in placed {
+        let child=item.clone()
+        let spare=std.num.max(0.0,height-child.h-child.margin_top-child.margin_bottom)
+        if box.style.align_items is engine.css.Align.Center {translate_box(mut child,0.0,spare/2.0)}
+        else if box.style.align_items is engine.css.Align.End {translate_box(mut child,0.0,spare)}
+        box.children.push(child)
+    }
+    y+height
+}
+
 /// Equal or weighted fractional explicit tracks, row-major auto placement.
-fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles)->f64 {
+fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles,preferred:f64)->f64 {
     let tracks=box.style.grid_tracks
     let n=std.num.clamp(tracks.count,1u64,8u64)
     let gap=std.num.max(0.0,box.style.gap)
@@ -870,27 +886,51 @@ fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
     let sum=0.0
     for i in 0u64..n {sum+=tracks.weights[i]}
     if sum<=0.0 {return box.content_y}
+    let nodes=ordered_layout_nodes(doc,cs,box.node,false)
+    let total_span=0u64
+    for node in nodes {
+        let span=cs.get(node).grid_span
+        total_span+=if span==0u64 {n} else {std.num.clamp(span,1u64,n)}
+        if total_span>n {break}
+    }
+    let single_row=total_span<=n
     let col=0u64
     let x=box.content_x
     let y=box.content_y
     let row_h=0.0
     let bottom=y
-    for node in ordered_layout_nodes(doc,cs,box.node,false) {
-        if engine.dom.kind(doc,node) is engine.dom.NodeKind.Element {
-            let st=cs.get(node)
-            let span=if st.grid_span==0u64 {n} else {std.num.clamp(st.grid_span,1u64,n)}
-            if col+span>n {col=0u64;x=box.content_x;y+=row_h+gap;row_h=0.0}
-            let cell=gap*(span-1u64).to_f64()
-            for i in col..col+span {cell+=width*tracks.weights[i]/sum}
-            let child=layout_block(doc,cs,node,x,y,cell,0.0,.None)
-            row_h=std.num.max(row_h,child.y+child.h+child.margin_bottom-y)
-            bottom=y+row_h
-            box.children.push(child)
-            col+=span
-            if col==n {col=0u64;x=box.content_x;y=bottom+gap;row_h=0.0}
-            else {x+=cell+gap}
+    let placed:Vec<LayoutBox>=[]
+    for node in nodes {
+        let st=cs.get(node)
+        let span=if st.grid_span==0u64 {n} else {std.num.clamp(st.grid_span,1u64,n)}
+        if col+span>n {
+            bottom=flush_grid_row(mut box,placed,row_h,y)
+            placed.clear()
+            col=0u64;x=box.content_x;y=bottom+gap;row_h=0.0
         }
+        let cell=gap*(span-1u64).to_f64()
+        for i in col..col+span {cell+=width*tracks.weights[i]/sum}
+        let ov:Option<f64>=if st.width is engine.css.Dim.Auto && !(box.style.justify_items is engine.css.Align.Stretch) {
+            .Some(shrink_content_width(doc,cs,node,st,cell))
+        } else {.None}
+        let child=layout_block(doc,cs,node,x,y,cell,0.0,ov)
+        let ce=edges_of(st,cell)
+        let spare=std.num.max(0.0,cell-child.w-child.margin_left-child.margin_right)
+        if !ce.ml_auto && !ce.mr_auto {
+            if box.style.justify_items is engine.css.Align.Center {translate_box(mut child,spare/2.0,0.0)}
+            else if box.style.justify_items is engine.css.Align.End {translate_box(mut child,spare,0.0)}
+        }
+        row_h=std.num.max(row_h,child.y+child.h+child.margin_bottom-y)
+        if single_row {row_h=std.num.max(row_h,preferred)}
+        placed.push(child)
+        col+=span
+        if col==n {
+            bottom=flush_grid_row(mut box,placed,row_h,y)
+            placed.clear()
+            col=0u64;x=box.content_x;y=bottom+gap;row_h=0.0
+        } else {x+=cell+gap}
     }
+    if placed.len()>0u64 {bottom=flush_grid_row(mut box,placed,row_h,y)}
     bottom
 }
 
@@ -1285,4 +1325,25 @@ test "aspect ratio with logical spacing creates correct artwork box" {
     let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".art"))??r.root
     assert b.x==3.0 && b.w==130.0 && b.h==62.0
     assert b.content_w==100.0 && b.content_h==50.0 && b.content_y==5.0
+}
+
+test "grid place-items centers a percentage-width panel inside an aspect-ratio artwork" {
+    let doc=engine.html.parse("<style>body{margin:0}.art{display:grid;width:100px;aspect-ratio:2;place-items:center}.panel{width:20%;height:10px}</style><div class=art><div class=panel></div></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,100.0)
+    let r=layout_document(doc,cs,200.0,100.0)
+    let art=find_box(r.root,engine.css.query_selector(doc,doc.root,".art"))??r.root
+    let p=find_box(r.root,engine.css.query_selector(doc,doc.root,".panel"))??r.root
+    assert art.content_h==50.0 && p.w==20.0 && p.h==10.0
+    assert p.x==40.0 && p.y==20.0
+}
+
+test "grid aligns rows independently with mixed height and spanning items" {
+    let doc=engine.html.parse("<style>body{margin:0}.g{display:grid;width:210px;grid-template-columns:1fr 1fr;gap:10px;place-items:end center}.g div{width:20px;height:10px}.g .tall{height:30px}.g .span{grid-column:1/-1}</style><div class=g><div></div><div class=tall></div><div class=span></div></div>")
+    let cs=engine.css.compute_document_styles(doc,400.0,200.0)
+    let r=layout_document(doc,cs,400.0,200.0)
+    let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".g"))??r.root
+    assert b.children.len()==3u64 && b.content_h==50.0
+    assert b.children[0u64].x==40.0 && b.children[0u64].y==20.0
+    assert b.children[1u64].x==150.0 && b.children[1u64].y==0.0
+    assert b.children[2u64].x==95.0 && b.children[2u64].y==40.0
 }

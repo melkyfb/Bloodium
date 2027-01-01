@@ -112,3 +112,10 @@ test results, not compatibility percentages. Extension work remains deferred.
   one/two-value shorthands map to horizontal LTR physical sides; vertical
   writing modes are not supported. Regression for artwork box dimensions,
   179 Blood tests and session integration passed.
+- Grid item alignment now supports bounded `justify-items`, `align-items`
+  and one/two-value `place-items`; row-local alignment measures children
+  first, and one-row artwork honors its preferred explicit/aspect-ratio
+  height. Auto-width non-stretch items shrink to measured content.
+  Full track sizing, multi-row height distribution and self alignment remain
+  pending. Two red/green geometry regressions; 181 Blood tests, session/link
+  integration, and actual portfolio artwork alignment verified.

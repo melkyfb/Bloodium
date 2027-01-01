@@ -68,3 +68,6 @@ Validate on the real desktop with a focused text editor, a synthetic background
 navigation that must not steal focus, then an explicit user-opened link that
 must activate the intended browser. No global focus policy changes are required
 for this milestone; visual redesign remains deferred.
+
+Grid and flex presentation advances are tracked in
+[rendering fidelity](RENDERING_FIDELITY.md), with explicit subset limits.
