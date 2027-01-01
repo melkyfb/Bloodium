@@ -22,6 +22,7 @@ pub struct WebPage {
     pub html:str
     pub status:u16
     pub redirects:u64
+    @std.Json(omit_empty) pub styles:Vec<bloodium.ipc.StylesheetResource> = []
 }
 
 fn valid_target(raw:str)->bool {

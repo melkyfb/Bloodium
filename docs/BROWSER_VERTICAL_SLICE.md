@@ -24,6 +24,6 @@ release without separate authorization.
 
 ## Status
 - 1 implemented: BLS2 static-public load mode and bounded href response, epoch/id validation, user-click only, strict same-origin URL resolution, same-origin-only redirects at worker and broker, local GUI verified. 139 Blood tests passed; full regression to rerun at final gate.
-- 2 pending.
+- 2 in progress: linked static CSS implemented with four same-origin resources, 128 KiB per sheet / 256 KiB total, 2.5s aggregate, MIME/redirect checks and BLS2 separated canonical bundle. Cascade order verified; forged cross-origin/oversized/duplicate payloads rejected. Real IANA (8,673 HTML + 123,648 CSS bytes), melky.tech/en (32,470 HTML + 33,611 CSS bytes) returned HTTP 200 and isolated 800×600 RGBA after UTF-8 scanner fix. Images and fonts pending.
 - 3 pending.
 - 4 pending.

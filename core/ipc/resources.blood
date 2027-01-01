@@ -1,0 +1,38 @@
+/// Bounded static resource bundle. Resource data is never inserted into
+/// HTML source and grants no filesystem/network capability to the renderer.
+namespace bloodium.ipc
+
+pub const MAX_STYLESHEETS:u64=4u64
+pub const MAX_STYLESHEET_BYTES:u64=131072u64
+pub const MAX_STYLES_TOTAL:u64=262144u64
+pub const MAX_PUBLIC_BUNDLE:u64=(MAX_REQUEST+MAX_STYLES_TOTAL+MAX_STYLESHEETS*4096u64)*6u64+4096u64
+
+@derive(std.Json)
+pub struct StylesheetResource {
+    pub href:str
+    pub url:str
+    pub css:str
+}
+
+@derive(std.Json)
+pub struct PublicDocument {
+    pub html:str
+    pub styles:Vec<StylesheetResource>
+}
+
+pub fn styles_valid(styles:Vec<StylesheetResource>)->bool {
+    if styles.len()>MAX_STYLESHEETS {return false}
+    let total=0u64
+    let seen:Vec<str>=[]
+    for item in styles {
+        if item.href.len()==0u64 || item.href.len()>2048u64 || item.url.len()==0u64 || item.url.len()>2048u64 || item.css.len()>MAX_STYLESHEET_BYTES || seen.contains(item.href) {return false}
+        total+=item.css.len()
+        if total>MAX_STYLES_TOTAL {return false}
+        seen.push(item.href.clone())
+    }
+    true
+}
+
+pub fn public_document_valid(doc:PublicDocument)->bool {
+    doc.html.len()<=MAX_REQUEST && styles_valid(doc.styles)
+}

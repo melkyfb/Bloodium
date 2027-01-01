@@ -56,22 +56,27 @@ fn top_level_split(input: str, sep: u8) -> Vec<str> {
 }
 
 fn split_tokens(input: str) -> Vec<str> {
-    let out: Vec<str> = []
-    let cur = ""
-    let i: u64 = 0
-    let depth: i64 = 0
-    while i < input.len() {
-        let b = input.byte(i)
-        if b == '(' { depth = depth + 1; cur.push_byte(b) }
-        else if b == ')' { if depth > 0 { depth = depth - 1 }; cur.push_byte(b) }
-        else if depth == 0 && (b == ' ' || b == '\t' || b == '\n' || b == '\r') {
-            if cur.len() > 0 { out.push(cur.clone()); cur.clear() }
-        } else {
-            cur.push_byte(b)
+    let out:Vec<str>=[]
+    let start=0u64
+    let i=0u64
+    let depth=0i64
+    let quote=0u8
+    let escaped=false
+    while i<input.len() {
+        let b=input.byte(i)
+        if escaped {escaped=false}
+        else if b==92u8 {escaped=true}
+        else if quote!=0u8 {if b==quote {quote=0u8}}
+        else if b==34u8 || b==39u8 {quote=b}
+        else if b==40u8 {depth+=1i64}
+        else if b==41u8 {if depth>0i64 {depth-=1i64}}
+        else if depth==0i64 && (b==32u8 || b==9u8 || b==10u8 || b==13u8) {
+            if i>start {out.push(input[start..i].clone())}
+            start=i+1u64
         }
-        i = i + 1
+        i+=1u64
     }
-    if cur.len() > 0 { out.push(cur.clone()) }
+    if start<input.len() {out.push(input[start..input.len()].clone())}
     out
 }
 
@@ -241,21 +246,34 @@ pub fn parse_declarations_block(input: str) -> Vec<Declaration> {
 // Stylesheet parser
 // ---------------------------------------------------------------------------
 
-fn strip_comments(input: str) -> str {
-    let out = ""
-    let i: u64 = 0
-    while i < input.len() {
-        if i + 1 < input.len() && input.byte(i) == '/' && input.byte(i + 1) == '*' {
-            let j = i + 2
-            while j + 1 < input.len() && !(input.byte(j) == '*' && input.byte(j + 1) == '/') { j = j + 1 }
-            i = if j + 1 < input.len() { j + 2 } else { input.len() }
-            out.push(" ")
-        } else {
-            out.push_byte(input.byte(i))
-            i = i + 1
+fn strip_comments(input:str)->str {
+    let out=std.bytes.Bytes.new()
+    let i=0u64
+    let start=0u64
+    let quote=0u8
+    let escaped=false
+    while i<input.len() {
+        let ch=input.byte(i)
+        if escaped {escaped=false;i+=1u64;continue}
+        if ch==92u8 {escaped=true;i+=1u64;continue}
+        if quote!=0u8 {
+            if ch==quote {quote=0u8}
+            i+=1u64
+            continue
         }
+        if ch==34u8 || ch==39u8 {quote=ch;i+=1u64;continue}
+        if i+1u64<input.len() && ch==47u8 && input.byte(i+1u64)==42u8 {
+            // ASCII delimiters always occur on UTF-8 boundaries.
+            out.push_str(input[start..i].clone())
+            let j=i+2u64
+            while j+1u64<input.len() && !(input.byte(j)==42u8 && input.byte(j+1u64)==47u8) {j+=1u64}
+            i=if j+1u64<input.len() {j+2u64} else {input.len()}
+            out.push_str(" ")
+            start=i
+        } else {i+=1u64}
     }
-    out
+    out.push_str(input[start..input.len()].clone())
+    try {out.to_str()?} catch {std.Malformed{..}=>""}
 }
 
 /// Parses a CSS stylesheet. Nested at-rule blocks (`@media`, `@supports`, `@keyframes`) are
@@ -780,21 +798,33 @@ fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_sty
 
 /// Convenience: gathers `<style>` elements from the document, parses them and computes styles.
 pub fn compute_document_styles(doc: engine.dom.Document, vw: f64, vh: f64) -> ComputedStyles {
-    let sheets: Vec<Stylesheet> = []
-    collect_style_sheets(doc, doc.root, mut sheets)
-    compute_styles(doc, sheets, vw, vh)
+    compute_document_styles_external(doc,vw,vh,[])
 }
 
-fn collect_style_sheets(doc: engine.dom.Document, id: engine.dom.NodeId, mut out: Vec<Stylesheet>) {
+pub struct ExternalStyle {pub href:str,pub css:str}
+
+pub fn compute_document_styles_external(doc:engine.dom.Document,vw:f64,vh:f64,external:Vec<ExternalStyle>)->ComputedStyles {
+    let sheets:Vec<Stylesheet>=[]
+    collect_style_sheets(doc,doc.root,external,mut sheets)
+    compute_styles(doc,sheets,vw,vh)
+}
+
+fn collect_style_sheets(doc:engine.dom.Document,id:engine.dom.NodeId,external:Vec<ExternalStyle>,mut out:Vec<Stylesheet>) {
     if engine.dom.kind(doc, id) is engine.dom.NodeKind.Element {
         let tag = engine.dom.tag_name(doc, id)
         if tag == "style" {
             let css_text = engine.dom.text_content(doc, id)
             out.push(parse_stylesheet(css_text, 1u8))
+        } else if tag=="link" {
+            if engine.dom.static_stylesheet_href(doc,id) is .Some(href) {
+                for style in external {
+                    if style.href==href {out.push(parse_stylesheet(style.css,1u8));break}
+                }
+            }
         }
     }
     for c in engine.dom.children_of(doc, id) {
-        collect_style_sheets(doc, c, mut out)
+        collect_style_sheets(doc, c,external, mut out)
     }
 }
 
@@ -865,4 +895,11 @@ test "important beats normal and author important beats ua important" {
     let cs = compute_styles(doc, sheets, 800.0, 600.0)
     // Inline important and author important are both author-origin; inline wins.
     assert cs.get(p).color == rgba(255, 0, 0, 255)
+}
+
+test "CSS scanner preserves split UTF-8 and quoted comment text" {
+    assert strip_comments("/*é*/ p {font-family:'Café';content:'/*x*/'}")=="  p {font-family:'Café';content:'/*x*/'}"
+    assert split_tokens("1px 'Café com leite' 2px")==["1px","'Café com leite'","2px"]
+    let result=parse_stylesheet("body {font-family:'Café';color:red}",1u8)
+    assert result.rules.len()==1u64
 }

@@ -33,6 +33,11 @@ fn read_frame(allow_stream:bool) -> ReadFrame needs { std.sys.Stdio } {
                 index+=1u16
             }
             let html=try {body.to_str()?} catch {std.Malformed{..}=>return .Bad}
+            if data.view_of()[6]==3u8 {
+                let bundle=try {std.json.decode<bloodium.ipc.PublicDocument>(html)?} catch {std.json.Bad{..}=>return .Bad}
+                if std.json.encode(bundle)!=html || !bloodium.ipc.public_document_valid(bundle) {return .Bad}
+                return .Message(bloodium.ipc.SessionRequest{kind:1u8,id:1u32,epoch:initial_epoch,x:0u16,y:0u16,run_js:false,html:bundle.html.clone(),remote:true,styles:bundle.styles.clone()})
+            }
             return .Message(bloodium.ipc.SessionRequest{kind:1u8,id:1u32,epoch:initial_epoch,x:0u16,y:0u16,run_js:false,html:html,remote:data.view_of()[6]==2u8})
         }
     }
@@ -58,7 +63,9 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
     if !provide { bloodium.sandbox.Kernel } { bloodium.sandbox.install() } { return 5u8 }
     let .Message(load) = read_frame(true) else { return 2u8 }
     if load.kind != 1u8 { return 2u8 }
-    let doc = bloodium.open_session(load.html, 800u64, 600u64, load.run_js)
+    let styles:Vec<engine.css.ExternalStyle>=[]
+    for item in load.styles {styles.push(engine.css.ExternalStyle{href:item.href.clone(),css:item.css.clone()})}
+    let doc = bloodium.open_session_styles(load.html, 800u64, 600u64, load.run_js,styles)
     let id = 1u32
     let epoch = load.epoch
     if !respond(doc, id, epoch, bloodium.ipc.LinkIntent.Noop) { return 3u8 }

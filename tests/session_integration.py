@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Persistent trusted-local session; every input and output is a bounded frame."""
-import os, struct, subprocess, select, time
+import os, struct, subprocess, select, time, json
 from pathlib import Path
 renderer=Path(os.environ['SESSION_RENDERER']).resolve()
 H=struct.Struct('<4sBBBBIIHHI')
@@ -102,8 +102,8 @@ CAP=65536
 CHUNK=4072
 def stream_head(kind,epoch,index,size,flags=0):
     return H.pack(b'BLS2',2,kind,flags,0,1,epoch,index,0,size)
-def stream_load(body,epoch=21):
-    return stream_head(1,epoch,0,len(body))+b''.join(
+def stream_load(body,epoch=21,flags=0):
+    return stream_head(1,epoch,0,len(body),flags=flags)+b''.join(
         stream_head(5,epoch,i,len(body[pos:pos+CHUNK]))+body[pos:pos+CHUNK]
         for i,pos in enumerate(range(0,len(body),CHUNK)))
 prefix=b'<!--'
@@ -134,3 +134,26 @@ for bad in [
         assert p.wait(timeout=5)!=0 and not p.stdout.read()
     finally:stop(p)
 print('ok - BLS2 rejects oversized, scripts, stale epoch, sequence, length, truncated or invalid UTF-8')
+
+# Separate CSS resource envelope; no raw HTML concatenation.
+doc={'html':'<link rel="stylesheet" href="/a.css"><style>body{background:#332211;margin:0}</style><p>safe</p>',
+     'styles':[{'href':'/a.css','url':'https://example.com/a.css','css':'body{background:#998877}'}]}
+data=json.dumps(doc,separators=(',',':')).encode()
+p=start()
+try:
+    send(p,stream_load(data,flags=3))
+    _,_,pixels=reply(p,1,21)
+    assert rgb(pixels,700,140)=='332211', 'inline sheet after external must win'
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+print('ok - separate CSS bundle preserves source order')
+for bad in [
+    b'{"html":"x","styles":[],"styles":[]}',
+    json.dumps({'html':'x','styles':[{'href':'/a','url':'https://example.com/a','css':'x'*131073}]},separators=(',',':')).encode()
+]:
+    p=start()
+    try:
+        send(p,stream_load(bad,flags=3));p.stdin.close()
+        assert p.wait(timeout=5)!=0 and not p.stdout.read()
+    finally:stop(p)
+print('ok - malformed or oversized resource bundle rejected before rendering')

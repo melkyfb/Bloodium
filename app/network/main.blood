@@ -12,6 +12,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Dns
         return provide {tls.Unaudited,http.DnsLookup,http.ClientFetch(http.ClientFetchConfig.default())} {
             let page=try {if args[0]=="--same-origin-https" {net.web.fetch_https_same_origin(args[1],bloodium.ipc.MAX_REQUEST)?} else {net.web.fetch_https_bounded(args[1],bloodium.ipc.MAX_REQUEST)?}} catch {_=>{std.sys.Stdio.eprintln("Public HTTPS acquisition rejected");return 2u8}}
             if page.html.len()>bloodium.ipc.MAX_REQUEST {return 3u8}
+            page.styles=net.web.fetch_stylesheets(page.url,page.html)
             try {std.sys.Stdio.write_out(std.json.encode(page))?;0u8} catch {_=>4u8}
         }
     }

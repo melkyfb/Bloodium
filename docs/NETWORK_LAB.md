@@ -195,3 +195,21 @@ This tests identity and certificate verification behavior, not a cryptographic
 audit, external CA coverage, revocation/OCSP, Certificate Transparency
 policy, or renderer/network sandbox assurance. TLS remains unaudited and
 logins and sensitive browsing remain prohibited.
+
+## Static stylesheet bundles
+
+The explicit public worker discovers supported `link rel=stylesheet` in the
+parsed document and only requests same-origin HTTPS stylesheets. Links with
+unsupported media, disabled/alternate/SRI, credentials, invalid URLs, or
+foreign origins are not used. Four attempts, 128 KiB per sheet, 256 KiB
+aggregate and 2.5 seconds total; at most one same-origin redirect per sheet.
+Only HTTP 200 explicit text/css/UTF-8, with identity content encoding.
+Unsuccessful resources are skipped; total worker deadline is unchanged.
+No CSS @import, font or image acquisition yet.
+
+The broker validates canonical resource metadata and origin; BLS2 begin flag
+3 transports a bounded canonical JSON document with separate HTML and CSS
+data. The renderer validates before decoding and computes cascade in document
+order; no concatenation of external CSS into HTML, no renderer networking.
+Tested against actual IANA and melky.tech public static pages, and synthetic
+pixel/cascade/negative fixtures. Partial CSS standard support remains.

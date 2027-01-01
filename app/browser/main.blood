@@ -199,7 +199,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         bloodium.broker.cancel_public_web(move fetch)
                     } else if bloodium.broker.finish_public_web(move fetch) is .Some(reply) {
                         let final=Page.Web{url:reply.url.clone()}
-                        let started=bloodium.broker.start_public_session(renderer,generation,reply.html)
+                        let started=bloodium.broker.start_public_session(renderer,generation,reply.html,reply.styles)
                         if move started is .Some(start) {
                             let bloodium.broker.SessionStart{session,frame}=move start
                             close_live(mut live)

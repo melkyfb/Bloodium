@@ -4,7 +4,7 @@ namespace bloodium.broker
 
 const PUBLIC_WEB_DEADLINE:u64=12000000000u64
 // JSON escaping may expand each HTML byte up to sixfold.
-const PUBLIC_WEB_MAX_REPLY:u64=bloodium.ipc.MAX_REQUEST*6u64+8192u64
+const PUBLIC_WEB_MAX_REPLY:u64=bloodium.ipc.MAX_PUBLIC_BUNDLE+8192u64
 
 @derive(std.Json)
 pub struct PublicWebReply {
@@ -12,6 +12,7 @@ pub struct PublicWebReply {
     pub html:str
     pub status:u16
     pub redirects:u64
+    @std.Json(omit_empty) pub styles:Vec<bloodium.ipc.StylesheetResource> = []
 }
 
 pub fn parse_public_web_reply(requested:str,raw:str)->Option<PublicWebReply> {
@@ -23,6 +24,12 @@ pub fn parse_public_web_reply(requested:str,raw:str)->Option<PublicWebReply> {
     if std.json.encode(page)!=raw || page.html.len()>bloodium.ipc.MAX_REQUEST || page.status<200u16 || page.status>599u16 || page.redirects>5u64 {return .None}
     let .Some(final)=engine.url.public_https(page.url) else {return .None}
     if engine.url.serialize(final)!=page.url || (page.redirects==0u64 && final!=initial) {return .None}
+    if !bloodium.ipc.styles_valid(page.styles) {return .None}
+    for style in page.styles {
+        if engine.url.public_link_target(page.url,style.href).is_none() {return .None}
+        let .Some(target)=engine.url.public_https(style.url) else {return .None}
+        if engine.url.serialize(target)!=style.url || !engine.url.same_origin(final,target) {return .None}
+    }
     .Some(page)
 }
 

@@ -88,3 +88,21 @@ test "same-origin click refuses cross-origin redirect before following it" {
         assert fetch_https_same_origin("https://example.com/local",65536u64)?.url=="https://example.com/done"
     }
 }
+
+test "external styles use same-origin HTTPS MIME and bounded discovered links" {
+    let css=http.ClientHeaders.new()
+    css.append("content-type","text/css; charset=UTF-8")?
+    let wrong=http.ClientHeaders.new()
+    wrong.append("content-type","text/html")?
+    let redirect=http.ClientHeaders.new()
+    redirect.append("location","https://other.example/evil.css")?
+    let cfg=http.ClientStubConfig.empty()
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/ok.css"},200u16,css,std.bytes.of_str("body { color:red }")))
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/bad.css"},200u16,wrong,std.bytes.of_str("not CSS")))
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/redirect.css"},302u16,redirect,[]))
+    let body="<link rel=stylesheet href=/ok.css><link rel=stylesheet href=/bad.css><link rel=stylesheet href=/redirect.css><link rel=stylesheet href=https://other.example/e.css><link rel=stylesheet href=/ok.css>"
+    provide {http.Client.Stub(cfg),std.sys.Clock.Fixed} {
+        let styles=fetch_stylesheets("https://example.com/index",body)
+        assert styles.len()==1u64 && styles[0].href=="/ok.css" && styles[0].css=="body { color:red }"
+    }
+}

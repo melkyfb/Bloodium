@@ -5,6 +5,7 @@ namespace bloodium
 pub struct DocumentSession {
     vm: engine.js.Session
     scripts_enabled: bool
+    external:Vec<engine.css.ExternalStyle>
     width: u64
     height: u64
     scroll: u64
@@ -13,14 +14,16 @@ pub struct DocumentSession {
     layout: engine.layout.LayoutResult
 }
 
-pub fn open_session(html: str, width: u64, height: u64, run_js: bool) -> DocumentSession {
+pub fn open_session(html:str,width:u64,height:u64,run_js:bool)->DocumentSession {open_session_styles(html,width,height,run_js,[])}
+
+pub fn open_session_styles(html: str, width: u64, height: u64, run_js: bool,external:Vec<engine.css.ExternalStyle>) -> DocumentSession {
     let doc = engine.html.parse(html)
     let scripts = if run_js { collect_scripts(doc).inline.clone() } else { [] }
     let vm = engine.js.start_session(doc, scripts)
     doc = engine.js.session_document(vm)
-    let cs = engine.css.compute_document_styles(doc, width.to_f64(), height.to_f64())
+    let cs = engine.css.compute_document_styles_external(doc,width.to_f64(),height.to_f64(),external)
     let res = engine.layout.layout_document(doc, cs, width.to_f64(), height.to_f64())
-    DocumentSession { vm: vm, scripts_enabled: run_js, width: width, height: height, scroll: 0u64, doc: doc, styles: cs, layout: res }
+    DocumentSession { vm: vm, scripts_enabled: run_js,external:external.clone(), width: width, height: height, scroll: 0u64, doc: doc, styles: cs, layout: res }
 }
 
 pub fn session_failed(s: DocumentSession) -> bool { engine.js.session_failed(s.vm) }
@@ -96,7 +99,7 @@ pub fn session_click_mode(mut s: DocumentSession, x: u64, y: u64, remote:bool) -
     if s.scripts_enabled {
         canceled = engine.js.session_click(mut s.vm, node)
         s.doc = engine.js.session_document(s.vm)
-        s.styles = engine.css.compute_document_styles(s.doc, s.width.to_f64(), s.height.to_f64())
+        s.styles = engine.css.compute_document_styles_external(s.doc,s.width.to_f64(),s.height.to_f64(),s.external)
         s.layout = engine.layout.layout_document(s.doc, s.styles, s.width.to_f64(), s.height.to_f64())
         s.scroll = std.num.min(s.scroll, session_max_scroll(s))
     }
