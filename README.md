@@ -2,7 +2,7 @@
 
 HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reusable web engine and, eventually, its standalone browser platform. Both live in this monorepo; they are not Chromium forks and do not embed Chromium, Blink, V8 or WebKit. Chromium's architecture is a reference, while web standards and reproducible conformance suites define behavior.
 
-**Status: pre-alpha laboratory software.** Trusted local fixtures and loopback HTTP are supported; an experimental headless HTTPS path now renders static public UTF-8 HTML with the pinned, unaudited Blood TLS 1.3 provider. Remote scripts are disabled. No production security or standards-conformance claim; do not enter credentials. Renderer children use preliminary Linux x86-64 seccomp and resource limits. The fixed X11/XWayland preview supports local pages and navigation; general GUI Internet navigation and native Windows GUI are pending.
+**Status: pre-alpha laboratory software.** Trusted local fixtures and loopback HTTP are supported; an experimental headless HTTPS path now renders static public UTF-8 HTML with the pinned, unaudited Blood TLS 1.3 provider. Remote scripts are disabled. No production security or standards-conformance claim; do not enter credentials. Renderer children use preliminary Linux x86-64 seccomp and resource limits. The fixed X11/XWayland preview supports local pages and navigation; an explicit static HTTPS GUI laboratory supports small public pages; general GUI Internet navigation and native Windows GUI are pending.
 
 **Priority:** complete the five [browser-first acceptance gates](docs/BROWSER_FIRST.md) before resuming work on Chrome extensions.
 
@@ -18,7 +18,8 @@ is a production web browser; Windows has no GUI/sandbox implementation yet.
 The verified compiler is Blood v0.0.28. The lock pins the first-party pure-Blood HTTP/TLS packages to the v0.0.28 source commit and BLAKE3 hashes; the Linux preview links the system X11 client library.
 
 ```sh
-blood pkg fetch --frozen
+blood pkg fetch # first checkout: retrieve dependencies already fixed in package.lock
+blood pkg fetch --frozen # verify existing cache and provenance
 blood check --offline
 blood test --offline
 mkdir -p build
@@ -71,7 +72,7 @@ Use Home/Demo, Back/Forward/Reload or type about:home / about:demo and press Ent
 
 ## Trusted loopback HTTP laboratory
 
-The GUI still has no arbitrary web URL navigation. An explicit operator-selected
+The default local GUI still has no arbitrary web URL navigation. An explicit operator-selected
 IPv4 loopback origin can now be acquired by the separate network worker, via the
 bounded broker, and then passed to the isolated renderer. Tests use synthetic
 local servers; never use an arbitrary Internet page with this experimental mode.
@@ -84,6 +85,19 @@ build/hemato-broker --trusted-loopback "$PWD/build/hemato-network" http://127.0.
 ```
 
 See [network laboratory architecture and limits](docs/NETWORK_LAB.md).
+
+
+## Experimental graphical HTTPS
+
+```sh
+build/hemato-browser --experimental-web-ui "$PWD/build/hemato-session-renderer" "$PWD/build/hemato-network"
+```
+
+Type a public HTTPS URL (e.g. `https://example.com/`). The separate network
+worker supplies a bounded, verified final URL and HTML to the broker, and the
+sandboxed renderer runs with scripts disabled. Very small UTF-8 HTML only;
+the current 4,072-byte initial request cap and synchronous deadline are
+laboratory limitations. Do not enter credentials or browse private data.
 
 
 ## Chrome extension compatibility foundation

@@ -12,7 +12,7 @@ Scope: trusted local/loopback laboratory plus explicit static public HTTPS CLI e
 | JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
 | Network | HTTP/1.1 GET, strict framing, 32 KiB headers, 16 MiB decompression cap, bounded loopback worker with five-second broker deadline and same-origin redirects; experimental HTTPS CLI using pinned unaudited Blood TLS 1.3, no remote JS | HTTP/2/3, full Fetch policies and streams, kernel network isolation, deadlines in legacy direct headless mode, cookies/cache |
-| Browser UI | Real fixed 800×600 X11/XWayland viewport; internal address field, bounded history, reload, page clicks, typed internal link navigation and vertical wheel scroll; persistent one-document sandboxed child | Native Wayland/Windows adapters, general URL navigation, tabs, async transport, resize/reflow, keyboard input, complete hit testing |
+| Browser UI | Real fixed 800×600 X11/XWayland viewport; internal address field, bounded history, reload, page clicks, typed internal link navigation and vertical wheel scroll; persistent one-document sandboxed child; experimental static HTTPS address entry with validated final URL | Native Wayland/Windows adapters, general URL navigation, tabs, async transport, resize/reflow, keyboard input, complete hit testing |
 | Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp and per-process CPU/address-space/core limits with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
 | Release | Linux X11 and Windows headless pre-alpha artifact CI | Windows GUI, dependency/SBOM audit, signed distribution and updates |
 
@@ -253,3 +253,22 @@ same-origin loopback fixtures. No general GUI navigation, resource fetching,
 audited TLS or production browsing yet. The dependency lock pins the official
 Blood v0.0.28 commit and BLAKE3 hashes; CI fetches the locked packages before
 offline builds. See [network laboratory](NETWORK_LAB.md).
+
+
+## Browser-first: HTTPS worker and graphical navigation
+
+130 Blood unit tests and 151 accumulated integration groups (143 previously
+recorded plus four public HTTPS broker and four GUI groups), 281 aggregated
+checks after CI. The explicit web laboratory mode opens public static HTML
+via a distinct bounded network worker and a separate Linux seccomp renderer.
+The broker validates the canonical final address and bounded JSON result;
+no downgrade, credentials, page-initiated networking or scripts. The address
+bar accepts HTTPS, protects the existing page on failure, and records only
+the validated final URL for history/reload. Tested locally on Pop!_OS using
+a synthetic worker and real example.com through the actual XWayland window.
+
+The renderer's initial pipe still caps HTML at 4,072 bytes and the GUI
+currently waits synchronously up to the 12 s broker deadline. Loading status
+is drawn first; real asynchronous navigation/cancellation and larger streaming
+documents are priorities. The network worker has resource and descriptor
+limits, not kernel-level network confinement. The TLS provider is unaudited.

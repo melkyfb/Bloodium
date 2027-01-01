@@ -11,6 +11,10 @@ fn error(message: str) -> u8 needs { std.sys.Stdio } {
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock } {
     let args = std.os.args()
+    if args.len()==3u64 && args[0]=="--experimental-https" {
+        let .Some(page)=bloodium.broker.fetch_public_web(args[1],args[2]) else {return error("public HTTPS acquisition rejected, failed or timed out")}
+        return try {std.sys.Stdio.write_out(std.json.encode(page))?;0u8} catch {_=>error("could not write page")}
+    }
     if args.len() == 3u64 && args[0] == "--trusted-loopback" {
         let .Some(html) = bloodium.broker.fetch_loopback(args[1], args[2]) else { return error("loopback acquisition rejected, failed or timed out") }
         return try { std.sys.Stdio.write_out(html)?; 0u8 } catch { std.sys.IoError { .. } => error("could not write HTML") }

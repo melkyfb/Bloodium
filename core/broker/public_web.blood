@@ -1,0 +1,54 @@
+/// Bounded public HTTPS process boundary; no renderer access to network or
+/// certificates. The worker path is trusted configuration, never page input.
+namespace bloodium.broker
+
+const PUBLIC_WEB_DEADLINE:u64=12000000000u64
+const PUBLIC_WEB_MAX_REPLY:u64=32768u64
+
+@derive(std.Json)
+pub struct PublicWebReply {
+    pub url:str
+    pub html:str
+    pub status:u16
+    pub redirects:u64
+}
+
+pub fn parse_public_web_reply(requested:str,raw:str)->Option<PublicWebReply> {
+    let .Some(initial)=engine.url.public_https(requested) else {return .None}
+    if raw.len()>PUBLIC_WEB_MAX_REPLY {return .None}
+    let page=try {std.json.decode<PublicWebReply>(raw)?} catch {_=>return .None}
+    // Exact canonical trusted worker shape: reject unknown/duplicate fields,
+    // noncanonical URL and ambiguous metadata before using the content.
+    if std.json.encode(page)!=raw || page.html.len()>MAX_INTERACTIVE_HTML || page.status<200u16 || page.status>599u16 || page.redirects>5u64 {return .None}
+    let .Some(final)=engine.url.public_https(page.url) else {return .None}
+    if engine.url.serialize(final)!=page.url || (page.redirects==0u64 && final!=initial) {return .None}
+    .Some(page)
+}
+
+/// Separate process with empty environment, deadline, capped output, and no
+/// shell. Does not permit page-controlled destination, scripts or credentials.
+pub fn fetch_public_web(network:str,url:str)->Option<PublicWebReply> needs {std.sys.Process,std.sys.Clock} {
+    if !network.starts_with("/") || engine.url.public_https(url).is_none() {return .None}
+    let cmd=std.sys.command(network)
+    cmd.args.push("--experimental-https")
+    cmd.args.push(url.clone())
+    cmd.env=.Some([])
+    cmd.timeout_ns=PUBLIC_WEB_DEADLINE
+    let options=std.sys.SpawnOptions.piped()
+    options.stderr=.Null
+    let child=try {std.sys.spawn_io(cmd,options)?} catch {_=>return .None}
+    child.close_stdin()
+    let output=std.bytes.Bytes.new()
+    let start=std.sys.Clock.now()
+    loop {
+        let elapsed=std.sys.Clock.now()-start
+        if elapsed>=PUBLIC_WEB_DEADLINE {child.abort();return .None}
+        let n=try {child.read_stdout_within(mut output,PUBLIC_WEB_DEADLINE-elapsed)?} catch {_=>{child.abort();return .None}}
+        if output.len()>PUBLIC_WEB_MAX_REPLY {child.abort();return .None}
+        if n==0u64 {break}
+    }
+    let status=try {child.wait()?} catch {_=>return .None}
+    if !(status is std.sys.Exit.Code{code:0u8}) {return .None}
+    let raw=try {output.to_str()?} catch {_=>return .None}
+    parse_public_web_reply(url,raw)
+}

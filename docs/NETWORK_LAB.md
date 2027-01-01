@@ -114,7 +114,8 @@ public smoke test is documented separately.
 Manual verification on Pop!_OS (Intel Core Ultra, Blood 0.0.28, 2027-01-01):
 
 ```sh
-blood pkg fetch --frozen
+blood pkg fetch # first checkout: retrieve dependencies already fixed in package.lock
+blood pkg fetch --frozen # verify existing cache and provenance
 blood build --offline --release app.headless.main -o build/hemato-headless
 build/hemato-headless --dump-text https://example.com/
 build/hemato-headless --dump-text https://www.iana.org/domains/reserved
@@ -126,3 +127,35 @@ now scan bytes without slicing Unicode scalars, including raw text and
 comments. The regression covers emoji, accents and non-Latin characters.
 Real pages still lack external resources, complete CSS and full JS. The
 manual checks are not a TLS audit or a benchmark.
+
+
+## Graphical HTTPS laboratory (explicit opt-in)
+
+```sh
+build/hemato-browser --experimental-web-ui "$PWD/build/hemato-session-renderer" "$PWD/build/hemato-network"
+```
+
+Type `https://example.com/` in the address field and press Enter. The browser
+starts a dedicated network worker with an empty environment and a 12-second
+broker deadline. Its response is canonical JSON with final URL, HTML, status
+and redirect count; the broker independently rejects malformed/noncanonical
+metadata, oversize, insecure final address and a changed address without a
+redirect. The existing sandboxed renderer receives only HTML via its limited
+4,072-byte initial pipe, with scripts disabled. The GUI replaces the previous
+frame/history only on success, reloads the final URL and blocks remote link
+intents pending full navigation policy. There is no login or credential entry.
+The broker is synchronous for now; loading status is shown but interaction
+may wait for completion or timeout. Larger pages are rejected, not truncated.
+
+The network process has CPU/address-space/core limits and inherited-FD closure,
+but not yet a network syscall/namespace policy. Native offline tests use an
+authorized synthetic worker, and the public smoke uses the genuine network
+process with system roots. A valid certificate is not proof the unaudited TLS
+implementation is secure. Do not use for private browsing or accounts.
+
+```sh
+BROKER="$PWD/build/hemato-broker" NETWORK="$PWD/build/hemato-network" python3 tests/public_web_integration.py
+BROWSER="$PWD/build/hemato-browser" SESSION_RENDERER="$PWD/build/hemato-session-renderer" NETWORK="$PWD/build/hemato-network" python3 tests/web_gui_integration.py
+# Optional manual public smoke on an active supported X11/XWayland display:
+REAL_WEB_SMOKE=1 BROWSER="$PWD/build/hemato-browser" SESSION_RENDERER="$PWD/build/hemato-session-renderer" NETWORK="$PWD/build/hemato-network" python3 tests/web_gui_integration.py
+```

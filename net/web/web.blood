@@ -16,6 +16,7 @@ pub enum WebError {
     InvalidUtf8
 }
 
+@derive(std.Json)
 pub struct WebPage {
     pub url:str
     pub html:str
@@ -33,21 +34,7 @@ fn valid_target(raw:str)->bool {
 }
 
 pub fn checked_url(raw:str)->engine.url.Url fails {WebError} {
-    if !valid_target(raw) || !raw.starts_with("https://") {fail WebError.BadUrl}
-    let rest=raw[8u64..raw.len()]
-    let end=rest.len()
-    for i in 0u64..rest.len() {
-        if rest.byte(i)==47u8 || rest.byte(i)==63u8 || rest.byte(i)==35u8 {end=i;break}
-    }
-    let authority=rest[0u64..end]
-    if authority.contains("@") || (authority.contains(":") && !authority.ends_with(":443")) {fail WebError.BadUrl}
-    let u=try {engine.url.parse(raw)?} catch {_=>fail WebError.BadUrl}
-    if u.scheme!="https" || u.username.len()>0u64 || u.password.len()>0u64 || u.host.len()==0u64 || u.host.len()>253u64 || (u.port!=0u16 && u.port!=443u16) {fail WebError.BadUrl}
-    for i in 0u64..u.host.len() {
-        let b=u.host.byte(i)
-        if !engine.url.is_ascii_alpha(b) && !engine.url.is_ascii_digit(b) && b!=45u8 && b!=46u8 {fail WebError.BadUrl}
-    }
-    u.fragment=""
+    let .Some(u)=engine.url.public_https(raw) else {fail WebError.BadUrl}
     u
 }
 

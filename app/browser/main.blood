@@ -86,7 +86,8 @@ fn chrome(d: u64, win: u64, gc: u64, entry: str, editing: bool, status: str, nav
     label(d, win, gc, 17i32, 26i32, "Back", if nav.cursor > 0u64 { 0xffffffu64 } else { 0x8fa2b5u64 })
     label(d, win, gc, 65i32, 26i32, "Forward", if nav.cursor + 1u64 < nav.history.len() { 0xffffffu64 } else { 0x8fa2b5u64 })
     label(d, win, gc, 128i32, 26i32, "Reload", 0xffffffu64)
-    label(d, win, gc, 202i32, 26i32, if editing { "${entry}|" } else { entry.clone() }, 0x17243bu64)
+    let visible=if entry.len()>32u64 {if editing {entry[entry.len()-32u64..entry.len()].clone()} else {"${entry[0u64..29u64]}..."}} else {entry.clone()}
+    label(d, win, gc, 202i32, 26i32, if editing {"${visible}|"} else {visible}, 0x17243bu64)
     if status.len() > 0u64 { label(d, win, gc, 414i32, 26i32, status, 0x9c2837u64) }
     label(d, win, gc, 680i32, 26i32, "Home", 0xffffffu64)
     label(d, win, gc, 746i32, 26i32, "Demo", 0xffffffu64)
@@ -117,7 +118,7 @@ fn send_page_event(mut live: Option<bloodium.broker.LiveSession>, kind: u8, x: u
     reply
 }
 
-fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16) -> bool needs { X11, std.sys.Process, std.sys.Clock } {
+fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16) -> bool needs { X11, std.sys.Process, std.sys.Clock } {
     if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) { return false }
     let d = X11.open(0u64)
     if d == 0u64 { return false }
@@ -130,7 +131,7 @@ fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool, session_mod
     let interactive = renderer.len() > 0u64
     let win = X11.create(d, X11.root(d, screen), 0i32, 0i32, WIDTH, if interactive { HEIGHT + CHROME_HEIGHT } else { HEIGHT }, 0u32, 0u64, 0xffffffu64)
     if win == 0u64 { return false }
-    let _ = if interactive { X11.title(d, win, c"HematoBrowser - Bloodium local navigation") } else { X11.title(d, win, c"HematoBrowser - Bloodium local preview") }
+    let _ = if network.len()>0u64 {X11.title(d,win,c"HematoBrowser - Bloodium HTTPS laboratory")} else if interactive { X11.title(d, win, c"HematoBrowser - Bloodium local navigation") } else { X11.title(d, win, c"HematoBrowser - Bloodium local preview") }
     let wm_protocols = X11.atom(d, c"WM_PROTOCOLS", 0i32)
     let wm_delete = X11.atom(d, c"WM_DELETE_WINDOW", 0i32)
     let atom = wm_delete
@@ -197,12 +198,14 @@ fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool, session_mod
                         scroll = frame.scroll
                         max_scroll = frame.max_scroll
                         status = ""
-                        match frame.link {
+                        if current_page(nav) is Page.Web{..} {
+                            if !(frame.link is .Noop) {status="Use address bar"}
+                        } else { match frame.link {
                             .Home => { action = .Some(Action.Navigate(Page.Home)) }
                             .Demo => { action = .Some(Action.Navigate(Page.Demo)) }
                             .Blocked => { status = "Link destination blocked" }
                             .Noop => {}
-                        }
+                        }}
                     } else { status = "Reload to restore renderer" }
                 }
             }
@@ -228,14 +231,14 @@ fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool, session_mod
             let n = X11.lookup(mut event.items.slice_mut(0u64, 24u64), mut buf.items.slice_mut(0u64, 16u64), 16i32, mut keysym, 0u64)
             if keysym == 0xff0du64 {
                 editing = false
-                if resolve_address(entry) is .Some(page) { action = .Some(Action.Navigate(page)) }
-                else { status = "Unknown local address"; entry = address(current_page(nav)) }
+                if resolve_web_address(entry,network.len()>0u64) is .Some(page) { action = .Some(Action.Navigate(page)) }
+                else { status = "Invalid address"; entry = address(current_page(nav)) }
             } else if keysym == 0xff1bu64 {
                 editing = false
                 entry = address(current_page(nav))
             } else if keysym == 0xff08u64 {
                 if entry.len() > 0u64 { entry = entry[0u64..entry.len()-1u64].clone() }
-            } else if n == 1i32 && buf[0] >= 32u8 && buf[0] <= 126u8 && entry.len() < 32u64 {
+            } else if n == 1i32 && buf[0] >= 32u8 && buf[0] <= 126u8 && entry.len() < (if network.len()>0u64 {2048u64} else {32u64}) {
                 if (try std.text.from_utf8_slice(buf[0u64..1u64])) is .Ok(ch) { entry.push(ch) }
             }
         }
@@ -244,23 +247,37 @@ fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool, session_mod
                 if request_id == 0xffffffffu32 { status = "Session request limit" }
                 else {
                     request_id += 1u32
-                    if session_mode {
-                        let started = bloodium.broker.start_session(renderer, request_id, page_html(page, demo), run_js && page is .Demo)
-                        if move started is .Some(start) {
-                            let bloodium.broker.SessionStart { session, frame } = move start
-                            close_live(mut live)
-                            if std.mem.replace(mut live, .Some(move session)) is .Some(old) { bloodium.broker.close_session(move old) }
-                            fill_image(img, frame.pixels)
-                            scroll = frame.scroll
-                            max_scroll = frame.max_scroll
-                            commit_navigation(mut nav, a)
+                    let final=page.clone()
+                    let html=page_html(page,demo)
+                    let available=true
+                    if page is Page.Web{url} {
+                        status="Loading HTTPS"
+                        redraw(d,win,gc,img,interactive,nav,entry,editing,status)
+                        if bloodium.broker.fetch_public_web(network,url) is .Some(reply) {
+                            final=Page.Web{url:reply.url.clone()}
+                            html=reply.html.clone()
+                            status="HTTPS lab"
+                        } else {available=false;status="HTTPS failed"}
+                    }
+                    if available {
+                        if session_mode {
+                            let started = bloodium.broker.start_session(renderer, request_id, html, run_js && final is .Demo)
+                            if move started is .Some(start) {
+                                let bloodium.broker.SessionStart { session, frame } = move start
+                                close_live(mut live)
+                                if std.mem.replace(mut live, .Some(move session)) is .Some(old) { bloodium.broker.close_session(move old) }
+                                fill_image(img, frame.pixels)
+                                scroll = frame.scroll
+                                max_scroll = frame.max_scroll
+                                commit_navigation_result(mut nav,a,final)
+                                if !(current_page(nav) is Page.Web{..}) {status=""}
+                            } else { status = "Renderer failed" }
+                        } else if bloodium.broker.render_rgba(renderer, request_id, request_id, html, run_js && final is .Demo) is .Some(frame) {
+                            fill_image(img, frame)
+                            commit_navigation_result(mut nav,a,final)
                             status = ""
                         } else { status = "Renderer failed" }
-                    } else if bloodium.broker.render_rgba(renderer, request_id, request_id, page_html(page, demo), run_js && page is .Demo) is .Some(frame) {
-                        fill_image(img, frame)
-                        commit_navigation(mut nav, a)
-                        status = ""
-                    } else { status = "Renderer failed" }
+                    }
                 }
             }
             entry = address(current_page(nav))
@@ -274,6 +291,18 @@ fn show_pixels(pixels: [u8], renderer: str, demo: str, run_js: bool, session_mod
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock } {
     let args = std.os.args()
+    if args.len()==3u64 && args[0]=="--experimental-web-ui" {
+        let renderer=args[1].clone()
+        let network=args[2].clone()
+        if !renderer.starts_with("/") || !network.starts_with("/") {return 1u8}
+        let demo="<h1>Bloodium</h1><p>Experimental public HTTPS: type a URL in the address bar. Remote scripts are disabled.</p>"
+        let .Some(start)=bloodium.broker.start_session(renderer,1u32,page_html(Page.Home,demo),false) else {return 4u8}
+        let bloodium.broker.SessionStart{session,frame}=move start
+        let live:Option<bloodium.broker.LiveSession>=.Some(move session)
+        let ok=provide {X11} {show_pixels(frame.pixels,renderer,network,demo,false,true,mut live,frame.max_scroll)}
+        drop_live(move live)
+        return if ok {0u8} else {3u8}
+    }
     if args.len() >= 2u64 && args.len() <= 3u64 && (args[0] == "--trusted-local-ui" || args[0] == "--trusted-session-ui") {
         let session_mode = args[0] == "--trusted-session-ui"
         let renderer = args[1].clone()
@@ -289,25 +318,25 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys
             let .Some(start) = bloodium.broker.start_session(renderer, 1u32, page_html(Page.Home, demo), false) else { return 4u8 }
             let bloodium.broker.SessionStart { session, frame } = move start
             let live: Option<bloodium.broker.LiveSession> = .Some(move session)
-            let ok = provide { X11 } { show_pixels(frame.pixels, renderer, demo, run_js, true, mut live, frame.max_scroll) }
+            let ok = provide { X11 } { show_pixels(frame.pixels, renderer, "", demo, run_js, true, mut live, frame.max_scroll) }
             drop_live(move live)
             return if ok { 0u8 } else { 3u8 }
         }
         let .Some(pixels) = bloodium.broker.render_rgba(renderer, 1u32, 1u32, page_html(Page.Home, demo), false) else { return 4u8 }
         let live: Option<bloodium.broker.LiveSession> = .None
-        let ok = provide { X11 } { show_pixels(pixels, renderer, demo, run_js, false, mut live, 0u16) }
+        let ok = provide { X11 } { show_pixels(pixels, renderer, "", demo, run_js, false, mut live, 0u16) }
         drop_live(move live)
         return if ok { 0u8 } else { 3u8 }
     }
     if args.len() != 1u64 || args[0] != "--trusted-local-rgba" {
-        std.sys.Stdio.eprintln("usage: hemato-browser --trusted-session-ui /absolute/session-renderer OR --trusted-local-ui /absolute/renderer [--script] < demo.html OR --trusted-local-rgba < pixels.rgba")
+        std.sys.Stdio.eprintln("usage: hemato-browser --experimental-web-ui /absolute/session-renderer /absolute/network OR --trusted-session-ui /absolute/session-renderer OR --trusted-local-ui /absolute/renderer [--script] < demo.html OR --trusted-local-rgba < pixels.rgba")
         return 1u8
     }
     let size = bloodium.ipc.MAX_RASTER_BYTES
     let data = try { std.sys.Stdio.read_all_bytes(size)? } catch { std.sys.IoError { .. } => return 2u8 }
     if data.len() != size { return 2u8 }
     let live: Option<bloodium.broker.LiveSession> = .None
-    let ok = provide { X11 } { show_pixels(data.view_of(), "", "", false, false, mut live, 0u16) }
+    let ok = provide { X11 } { show_pixels(data.view_of(), "", "", "", false, false, mut live, 0u16) }
     drop_live(move live)
     if ok { 0u8 } else {
         std.sys.Stdio.eprintln("Could not open supported x86-64 X11/XWayland visual.")
