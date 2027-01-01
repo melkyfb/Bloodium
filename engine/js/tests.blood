@@ -190,3 +190,9 @@ test "extension callbacks have cumulative budget including calls recursively que
     let session = start_extension_session(engine.html.parse("<p>safe</p>"),["function again(){chrome.storage.local.get(null,again);}again();"],context)
     assert session_failed(session)
 }
+
+test "plain object literals work in page scripts without extension authority" {
+    let r=run_scripts(engine.html.parse("<p></p>"),["var o={name:'test','quoted key':{items:[1,2]},name:'last'};console.log(o.name,o['quoted key'].items[1],typeof chrome);"])
+    assert !r.failed
+    assert r.console=="last 2 undefined\n"
+}

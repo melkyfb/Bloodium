@@ -50,9 +50,11 @@ Chrome Manifest V3 compatibility is now an explicit requirement. Keep extension
 principals, permission decisions and worker lifecycle outside the page
 interpreter. A separate trusted profile module owns durable snapshot I/O;
 renderers never acquire filesystem capabilities or restore grants from disk.
-A synthetic isolated realm now exposes only read-only native Chrome API calls
+A synthetic isolated realm now exposes bounded native Chrome API calls
 through a browser-owned, document-bound capability snapshot; no storage or
-manifest data is passed to an ordinary page realm.
+manifest data is passed to an ordinary page realm. The transaction lab
+requires successful execution and a second broker validation before changing
+its own storage and the DOM; durable disk snapshots remain broker-owned.
 See the [MV3 compatibility roadmap](EXTENSIONS_MV3.md).
 
 

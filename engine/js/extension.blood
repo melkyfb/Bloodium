@@ -14,7 +14,7 @@ pub struct ExtensionContext {
 
 struct DeferredCallback {
     callback: Value
-    result: Value
+    args: Vec<Value>
 }
 
 const EXTENSION_API_CALLS: u64 = 128u64
@@ -65,13 +65,14 @@ fn parse_extension_json(mut rt: Runtime, raw: str) -> Value {
 }
 
 fn call_extension_method(mut rt: Runtime, native: u8, name: str, args: Vec<Value>) -> Value {
-    let .Some(context) = rt.extension else { fail_rt(mut rt,"Extension capability denied"); return v_undef() }
+    let .Some(context) = rt.extension.clone() else { fail_rt(mut rt,"Extension capability denied"); return v_undef() }
     if rt.extension_calls >= EXTENSION_API_CALLS { fail_rt(mut rt,"Extension API call budget exceeded"); return v_undef() }
     rt.extension_calls += 1u64
     if native == 10u8 && name == "getManifest" && args.len()==0u64 {
         return parse_extension_json(mut rt,context.manifest_json)
     }
-    if native != 11u8 || name != "get" { fail_rt(mut rt,"Unsupported extension API"); return v_undef() }
+    if native != 11u8 { fail_rt(mut rt,"Unsupported extension API"); return v_undef() }
+    if name != "get" { return write_extension_storage(mut rt,context,name,args) }
     let .Some(entries) = context.storage else { fail_rt(mut rt,"Storage permission denied"); return v_undef() }
     // Only callback-shaped get(keys, callback) and get(callback). Promise and
     // default-object overloads are deliberately not approximated.
@@ -99,23 +100,40 @@ fn call_extension_method(mut rt: Runtime, native: u8, name: str, args: Vec<Value
             rt.objects[result].props.insert(entry.key.clone(),v)
         }
     }
-    rt.callbacks.push(DeferredCallback {callback:cb,result:Value.Object {id:result}})
+    rt.callbacks.push(DeferredCallback {callback:cb,args:[Value.Object {id:result}]})
     v_undef()
 }
 
 /// Execute only a synthetic extension document task. Callbacks are drained
 /// FIFO after the classic scripts finish; this is not a full Chrome event loop.
-pub fn start_extension_session(doc: engine.dom.Document, scripts: Vec<str>, context: ExtensionContext) -> Session {
+fn start_extension_task(doc: engine.dom.Document, scripts: Vec<str>, context: ExtensionContext, writable: bool) -> Session {
     let rt = init_runtime(doc)
     init_extension(mut rt,context)
+    rt.extension_write = writable
     let s = Session {rt:rt}
     session_run_more(mut s,scripts)
     let i = 0u64
     while i<s.rt.callbacks.len() && !s.rt.failed {
         let cb = s.rt.callbacks[i].clone()
-        let _ = call_value(mut s.rt,cb.callback,[cb.result],v_undef())
+        let _ = call_value(mut s.rt,cb.callback,cb.args,v_undef())
         i += 1u64
     }
     s.rt.callbacks = []
     s
+}
+
+/// Legacy preview only: write operations are never silently discarded.
+pub fn start_extension_session(doc: engine.dom.Document, scripts: Vec<str>, context: ExtensionContext) -> Session {
+    start_extension_task(doc,scripts,context,false)
+}
+
+/// The trusted caller owns commit/rollback after the entire task succeeds.
+pub fn start_extension_transaction(doc: engine.dom.Document, scripts: Vec<str>, context: ExtensionContext) -> Session {
+    start_extension_task(doc,scripts,context,true)
+}
+
+pub fn extension_transaction_storage(s: Session) -> Option<Vec<ExtensionSetting>> {
+    if s.rt.failed || !s.rt.extension_write { return .None }
+    let .Some(ctx) = s.rt.extension else { return .None }
+    ctx.storage.clone()
 }

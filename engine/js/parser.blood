@@ -37,6 +37,7 @@ pub enum ExprKind {
     Index { obj: u64, idx: u64 }
     Call { callee: u64, args: Vec<u64> }
     ArrayLit { items: Vec<u64> }
+    ObjectLit { keys: Vec<str>, values: Vec<u64> }
     FuncExpr { fidx: u64 }
     Ternary { cond: u64, a: u64, b: u64 }
 }
@@ -679,6 +680,24 @@ fn parse_primary(mut p: Parser) -> u64 {
             let e = parse_expression(mut p)
             let _ = expect_punct(mut p, ")")
             return e
+        }
+        if t.text == "{" {
+            let _ = advance(mut p)
+            let keys: Vec<str> = []
+            let values: Vec<u64> = []
+            while !is_punct(p,"}") {
+                let key = peek(p)
+                if !(key.kind is TokKind.Ident) && !(key.kind is TokKind.Str) { fail_at(mut p,"unsupported object literal key"); break }
+                if keys.len()>=128u64 { fail_at(mut p,"object literal too large"); break }
+                let _ = advance(mut p)
+                if !expect_punct(mut p,":") { break }
+                keys.push(key.text.clone())
+                values.push(parse_assignment(mut p))
+                if !is_punct(p,",") { break }
+                let _ = advance(mut p)
+            }
+            let _ = expect_punct(mut p,"}")
+            return add_expr(mut p,ExprKind.ObjectLit {keys:keys,values:values})
         }
         if t.text == "[" {
             let _ = advance(mut p)

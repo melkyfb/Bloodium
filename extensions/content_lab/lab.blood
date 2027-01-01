@@ -86,3 +86,32 @@ pub fn run_ticket_api_once(mut page: engine.js.Session, registry: extensions.reg
     engine.js.session_replace_document(mut page,engine.js.session_document(realm))
     true
 }
+
+/// Synthetic transaction: the broker validates the ticket before execution and
+/// again before accepting any proposed storage replacement. No filesystem I/O.
+pub fn run_ticket_transaction_once(mut page:engine.js.Session,mut registry:extensions.registry.Registry,ticket:extensions.registry.ContentTicket,tab:u64,epoch:u64,url:str) -> bool {
+    if engine.js.session_failed(page) { return false }
+    let files = try { extensions.registry.ticket_js(registry,ticket,tab,epoch,url)? } catch { e => { let _=e; return false } }
+    let context = try { extensions.registry.ticket_api_context(registry,ticket,tab,epoch,url)? } catch { e => { let _=e; return false } }
+    let scripts:Vec<str>=[]
+    let total=0u64
+    for file in files {
+        if file.content.len()>MAX_SOURCE_BYTES-total { return false }
+        total+=file.content.len()
+        scripts.push(file.content.clone())
+    }
+    let storage:Option<Vec<engine.js.ExtensionSetting>> = if context.storage is .Some(entries) {
+        let values:Vec<engine.js.ExtensionSetting>=[]
+        for entry in entries { values.push(engine.js.ExtensionSetting{key:entry.key.clone(),json:entry.json.clone()}) }
+        .Some(values)
+    } else { .None }
+    let realm = engine.js.start_extension_transaction(engine.js.session_document(page),scripts,engine.js.ExtensionContext{manifest_json:context.manifest_json.clone(),storage:storage})
+    if engine.js.session_failed(realm) { return false }
+    if engine.js.extension_transaction_storage(realm) is .Some(values) {
+        let candidate:Vec<extensions.registry.StorageEntry>=[]
+        for entry in values { candidate.push(extensions.registry.StorageEntry{key:entry.key.clone(),json:entry.json.clone()}) }
+        try { extensions.registry.replace_ticket_storage(mut registry,ticket,tab,epoch,url,candidate)? } catch { e => { let _=e; return false } }
+    }
+    engine.js.session_replace_document(mut page,engine.js.session_document(realm))
+    true
+}

@@ -181,3 +181,19 @@ test "snapshot rejects corrupt or altered schema and never resurrects removed in
     grant_api(mut recovered,fresh,"storage")?
     assert storage_get(recovered,principal(recovered,fresh)?,"secret")? is .None
 }
+
+test "broker storage replacement rechecks the ticket and validates every proposed record" {
+    let r=new_registry(1u64,10u64)?
+    let id=install(mut r,SAMPLE,fixture("x"))?
+    grant_api(mut r,id,"storage")?
+    grant_origin(mut r,id,"https://a.example.com")?
+    let p=principal(r,id)?
+    storage_set(mut r,p,[StorageEntry{key:"keep",json:"7"}])?
+    let url="https://a.example.com/articles/one"
+    let ticket=plan_content(r,p,1u64,1u64,url)?
+    assert (try replace_ticket_storage(mut r,ticket,1u64,2u64,url,[StorageEntry{key:"keep",json:"8"}])) is .Err(RegistryError.Denied)
+    assert (try replace_ticket_storage(mut r,ticket,1u64,1u64,url,[StorageEntry{key:"keep",json:"8"},StorageEntry{key:"bad",json:"{"}])) is .Err(RegistryError.BadValue)
+    assert storage_get(r,p,"keep")?==.Some("7")
+    revoke_api(mut r,id,"storage")?
+    assert (try replace_ticket_storage(mut r,ticket,1u64,1u64,url,[])) is .Err(RegistryError.Denied)
+}

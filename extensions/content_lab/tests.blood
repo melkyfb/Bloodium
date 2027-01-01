@@ -87,3 +87,69 @@ test "runtime getManifest available without storage grant and returns independen
     let doc = engine.js.session_document(page)
     assert engine.dom.text_content(doc,engine.dom.find_first(doc,doc.root,"p")) == "API fixture undefined"
 }
+
+test "native storage transaction commits set remove clear with read after write and isolation" {
+    let manifest = r###"{"manifest_version":3,"name":"Storage fixture","version":"1","permissions":["storage"],"content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###
+    let r = extensions.registry.new_registry(1u64,1u64)?
+    let src = "chrome.storage.local.clear(function(){chrome.storage.local.set({keep:{list:[1,true,'x']},remove:99},function(){chrome.storage.local.remove('remove',function(){chrome.storage.local.get(null,function(data){document.getElementById('out').textContent=data.keep.list[2]+' '+typeof data.remove;});});});});"
+    let a = extensions.registry.install(mut r,manifest,[extensions.registry.PackageFile {path:"content.js",content:src}])?
+    let b = extensions.registry.install(mut r,manifest,[extensions.registry.PackageFile {path:"content.js",content:""}])?
+    extensions.registry.grant_api(mut r,a,"storage")?
+    extensions.registry.grant_api(mut r,b,"storage")?
+    extensions.registry.grant_origin(mut r,a,"https://example.com")?
+    let pa = extensions.registry.principal(r,a)?
+    let pb = extensions.registry.principal(r,b)?
+    extensions.registry.storage_set(mut r,pa,[extensions.registry.StorageEntry{key:"legacy",json:"true"}])?
+    extensions.registry.storage_set(mut r,pb,[extensions.registry.StorageEntry{key:"keep",json:"7"}])?
+    let ticket = extensions.registry.plan_content(r,pa,1u64,1u64,"https://example.com/demo")?
+    let page = engine.js.start_session(engine.html.parse("<p id='out'>original</p>"),[])
+    assert run_ticket_transaction_once(mut page,mut r,ticket,1u64,1u64,"https://example.com/demo")
+    assert extensions.registry.storage_get(r,pa,"legacy")? is .None
+    assert extensions.registry.storage_get(r,pa,"remove")? is .None
+    assert extensions.registry.storage_get(r,pa,"keep")? == .Some(r###"{"list":[1,true,"x"]}"###)
+    assert extensions.registry.storage_get(r,pb,"keep")? == .Some("7")
+    let doc = engine.js.session_document(page)
+    assert engine.dom.text_content(doc,engine.dom.find_first(doc,doc.root,"p")) == "x undefined"
+    let restored = extensions.registry.decode_snapshot(extensions.registry.encode_snapshot(r)?,1u64,2u64)?
+    let ids = extensions.registry.installed_ids(restored)
+    grant_api_after_restart(mut restored,ids[0])?
+    assert extensions.registry.storage_get(restored,extensions.registry.principal(restored,ids[0])?,"keep")? == .Some(r###"{"list":[1,true,"x"]}"###)
+}
+
+fn grant_api_after_restart(mut r: extensions.registry.Registry,id: extensions.registry.InstallId) fails {extensions.registry.RegistryError} { extensions.registry.grant_api(mut r,id,"storage")? }
+
+test "storage transaction rolls back DOM and settings on error cycle or revoked ticket" {
+    let manifest = r###"{"manifest_version":3,"name":"Storage fixture","version":"1","permissions":["storage"],"content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###
+    let r = extensions.registry.new_registry(1u64,1u64)?
+    let cases = ["chrome.storage.local.set({keep:8},function(){document.getElementById('out').textContent='bad';nonexistent();});", "var x={};x.self=x;chrome.storage.local.set({keep:x},function(){});", "var x={};x.func=function(){};chrome.storage.local.set({keep:x},function(){});"]
+    for src in cases {
+        let id = extensions.registry.install(mut r,manifest,[extensions.registry.PackageFile{path:"content.js",content:src.clone()}])?
+        extensions.registry.grant_api(mut r,id,"storage")?
+        extensions.registry.grant_origin(mut r,id,"https://example.com")?
+        let p = extensions.registry.principal(r,id)?
+        extensions.registry.storage_set(mut r,p,[extensions.registry.StorageEntry{key:"keep",json:"7"}])?
+        let ticket = extensions.registry.plan_content(r,p,1u64,1u64,"https://example.com/demo")?
+        let page = engine.js.start_session(engine.html.parse("<p id='out'>original</p>"),[])
+        assert !run_ticket_transaction_once(mut page,mut r,ticket,1u64,1u64,"https://example.com/demo")
+        assert extensions.registry.storage_get(r,p,"keep")? == .Some("7")
+        let doc = engine.js.session_document(page)
+        assert engine.dom.text_content(doc,engine.dom.find_first(doc,doc.root,"p"))=="original"
+        extensions.registry.revoke_api(mut r,id,"storage")?
+        assert !run_ticket_transaction_once(mut page,mut r,ticket,1u64,1u64,"https://example.com/demo")
+    }
+}
+
+test "storage write quota is enforced before commit and previous state remains intact" {
+    let manifest = r###"{"manifest_version":3,"name":"Storage fixture","version":"1","permissions":["storage"],"content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###
+    let r=extensions.registry.new_registry(1u64,1u64)?
+    let id=extensions.registry.install(mut r,manifest,[extensions.registry.PackageFile{path:"content.js",content:"var s='x';for(var i=0;i<16;i++){s=s+s;}chrome.storage.local.set({too:s},function(){});"}])?
+    extensions.registry.grant_api(mut r,id,"storage")?
+    extensions.registry.grant_origin(mut r,id,"https://example.com")?
+    let p=extensions.registry.principal(r,id)?
+    extensions.registry.storage_set(mut r,p,[extensions.registry.StorageEntry{key:"keep",json:"1"}])?
+    let ticket=extensions.registry.plan_content(r,p,1u64,1u64,"https://example.com/demo")?
+    let page=engine.js.start_session(engine.html.parse("<p>original</p>"),[])
+    assert !run_ticket_transaction_once(mut page,mut r,ticket,1u64,1u64,"https://example.com/demo")
+    assert extensions.registry.storage_get(r,p,"keep")?==.Some("1")
+    assert extensions.registry.storage_get(r,p,"too")? is .None
+}

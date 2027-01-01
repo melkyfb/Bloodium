@@ -16,6 +16,9 @@ struct Report {
     pub page_api_absent: bool
     pub api_denied_after_revoke: bool
     pub failed_api_rollback: bool
+    pub transaction_roundtrip: bool
+    pub transaction_isolated: bool
+    pub transaction_rollback: bool
     pub runtime_enabled: bool
 }
 
@@ -70,6 +73,42 @@ fn api_demo() -> ApiReport fails { extensions.registry.RegistryError } {
     ApiReport {isolated:one && two && first.contains("Synthetic registry demo 42") && second.contains("Synthetic registry demo 7"),deferred:first.contains("42 after") && second.contains("7 after"),page_absent:absent,denied:denied,rollback:rollback}
 }
 
+struct TransactionReport {
+    roundtrip: bool
+    isolated: bool
+    rollback: bool
+}
+
+fn transaction_demo() -> TransactionReport fails { extensions.registry.RegistryError } {
+    let r=extensions.registry.new_registry(3u64,1u64)?
+    let a=extensions.registry.install(mut r,SAMPLE,fixture("chrome.storage.local.clear(function(){chrome.storage.local.set({keep:{list:[1,true,'x']},remove:99},function(){chrome.storage.local.remove('remove',function(){chrome.storage.local.get(null,function(data){document.getElementById('out').textContent=data.keep.list[2]+' '+typeof data.remove;});});});});"))?
+    let b=extensions.registry.install(mut r,SAMPLE,fixture("chrome.storage.local.set({keep:8},function(){document.getElementById('out').textContent='bad';nonexistent();});"))?
+    for id in [a,b] {
+        extensions.registry.grant_api(mut r,id,"storage")?
+        extensions.registry.grant_origin(mut r,id,"https://example.com")?
+    }
+    let pa=extensions.registry.principal(r,a)?
+    let pb=extensions.registry.principal(r,b)?
+    extensions.registry.storage_set(mut r,pa,[extensions.registry.StorageEntry{key:"legacy",json:"true"}])?
+    extensions.registry.storage_set(mut r,pb,[extensions.registry.StorageEntry{key:"keep",json:"7"}])?
+    let url="https://example.com/demo"
+    let ta=extensions.registry.plan_content(r,pa,1u64,1u64,url)?
+    let tb=extensions.registry.plan_content(r,pb,1u64,1u64,url)?
+    let page=engine.js.start_session(engine.html.parse("<p id='out'>before</p>"),[])
+    let applied=extensions.content_lab.run_ticket_transaction_once(mut page,mut r,ta,1u64,1u64,url)
+    let html=engine.html.serialize_document(engine.js.session_document(page))
+    let value=extensions.registry.storage_get(r,pa,"keep")?
+    let expected=r###"{"list":[1,true,"x"]}"###
+    let ok=applied && html.contains("x undefined") && value==.Some(expected.clone()) && extensions.registry.storage_get(r,pa,"legacy")? is .None && extensions.registry.storage_get(r,pa,"remove")? is .None
+    let isolated=extensions.registry.storage_get(r,pb,"keep")?==.Some("7")
+    let rollback=!extensions.content_lab.run_ticket_transaction_once(mut page,mut r,tb,1u64,1u64,url) && extensions.registry.storage_get(r,pb,"keep")?==.Some("7") && engine.html.serialize_document(engine.js.session_document(page))==html
+    let recovered=extensions.registry.decode_snapshot(extensions.registry.encode_snapshot(r)?,3u64,2u64)?
+    let ids=extensions.registry.installed_ids(recovered)
+    extensions.registry.grant_api(mut recovered,ids[0],"storage")?
+    let restored=extensions.registry.storage_get(recovered,extensions.registry.principal(recovered,ids[0])?,"keep")?==.Some(expected.clone())
+    TransactionReport{roundtrip:ok && restored,isolated:isolated,rollback:rollback}
+}
+
 fn demo() -> Report fails { extensions.registry.RegistryError } {
     let r = extensions.registry.new_registry(1u64,1u64)?
     let a = extensions.registry.install(mut r,SAMPLE,fixture("document.getElementById('out').textContent='Registered extension A';"))?
@@ -93,7 +132,8 @@ fn demo() -> Report fails { extensions.registry.RegistryError } {
     extensions.registry.revoke_api(mut r,a,"storage")?
     let revoked_storage_denied = denied(r,fresh)
     let api = api_demo()?
-    Report {native_api_isolated:api.isolated,api_callback_deferred:api.deferred,page_api_absent:api.page_absent,api_denied_after_revoke:api.denied,failed_api_rollback:api.rollback,separate_installations:a != b,default_denied:default_denied,isolated_storage:isolated,applied_content:applied,rendered_dom:html,stale_ticket_denied:stale_ticket_denied,revoked_storage_denied:revoked_storage_denied,runtime_enabled:false}
+    let tx = transaction_demo()?
+    Report {transaction_roundtrip:tx.roundtrip,transaction_isolated:tx.isolated,transaction_rollback:tx.rollback,native_api_isolated:api.isolated,api_callback_deferred:api.deferred,page_api_absent:api.page_absent,api_denied_after_revoke:api.denied,failed_api_rollback:api.rollback,separate_installations:a != b,default_denied:default_denied,isolated_storage:isolated,applied_content:applied,rendered_dom:html,stale_ticket_denied:stale_ticket_denied,revoked_storage_denied:revoked_storage_denied,runtime_enabled:false}
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio } {

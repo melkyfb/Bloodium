@@ -87,6 +87,7 @@ struct Runtime {
     rand_state: u64
     extension: Option<ExtensionContext>
     extension_calls: u64
+    extension_write: bool
     callbacks: Vec<DeferredCallback>
 }
 
@@ -510,6 +511,15 @@ fn eval_expr(mut rt: Runtime, e: u64) -> Value {
             let vals: Vec<Value> = []
             for it in items { vals.push(eval_expr(mut rt, it)) }
             new_array(mut rt, vals)
+        }
+        ExprKind.ObjectLit {keys,values} => {
+            let id = new_obj(mut rt,0u8)
+            for i in 0u64..keys.len() {
+                let v = eval_expr(mut rt,values[i])
+                if rt.failed { return v_undef() }
+                rt.objects[id].props.insert(keys[i].clone(),v)
+            }
+            Value.Object {id:id}
         }
         ExprKind.FuncExpr { fidx } => {
             rt.funcs.push(JsFuncVal { program: rt.program, fidx: fidx, env: rt.cur })
@@ -2198,6 +2208,7 @@ fn init_runtime(doc: engine.dom.Document) -> Runtime {
         rand_state: 88172645463325252u64
         extension: .None
         extension_calls: 0u64
+        extension_write: false
         callbacks: []
     }
     rt.envs.push(Env { vars: empty, parent: Option.None })

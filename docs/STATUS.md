@@ -124,3 +124,18 @@ Real seccomp integration verifies two installations, different values, deferred
 callbacks, absence of Chrome APIs in pages, revocation and failure rollback.
 No write API, Promise/event-loop fidelity, live broker IPC, real install,
 background service worker or production profile support. See [MV3 roadmap](EXTENSIONS_MV3.md).
+
+
+## Native transactional Chrome storage laboratory
+
+96 Blood unit tests and 132 accumulated integration groups (130 previously
+recorded plus 2 native transaction groups), 228 aggregated checks. A bounded
+plain object literal subset enables callback-based `chrome.storage.local.set`,
+`remove` and `clear` in an explicit writable synthetic realm. JSON conversion
+rejects cycles, unsupported values and quota overflow; callback failures leave
+both DOM and broker storage unchanged. Broker revalidates current document
+ticket and storage grant before atomically replacing only the selected store.
+Native seccomp tests cover read-after-write, remove/clear, different installation
+values, snapshot recovery and rollback; ordinary page scripts still have no
+Chrome API global. Durable profile save remains a separate trusted operation.
+No real extension, production messaging, event/Promise fidelity or live IPC yet.

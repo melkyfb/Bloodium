@@ -83,7 +83,7 @@ origin/API consent, revocable document tickets, and isolated transactional JSON
 storage. A trusted disposable profile lab persists synthetic package settings
 across processes using validated snapshots and durable atomic replacement. It
 also experiments with native `chrome.runtime.getManifest()` and callback-based
-`chrome.storage.local.get()` in a separate, permission-checked synthetic realm.
-No real extension install, write APIs, production profile management, background
+`chrome.storage.local.get/set/remove/clear` in a separate, permission-checked synthetic realm.
+No real extension install, production profile management, background
 workers, or store compatibility.
 See [MV3 architecture, tests, and roadmap](docs/EXTENSIONS_MV3.md).

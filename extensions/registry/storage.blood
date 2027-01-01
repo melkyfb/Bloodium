@@ -111,3 +111,19 @@ pub fn storage_clear(mut r: Registry, p: Principal) fails { RegistryError } {
     let i = storage_index(r,p)?
     r.entries[i].storage = []
 }
+
+/// The trusted broker rechecks current ticket and storage authority at commit,
+/// validates the entire proposed replacement, then atomically swaps one store.
+pub fn replace_ticket_storage(mut r:Registry,ticket:ContentTicket,tab:u64,epoch:u64,url:str,values:Vec<StorageEntry>) fails { RegistryError } {
+    let _ = ticket_api_context(r,ticket,tab,epoch,url)?
+    let i = storage_index(r,ticket.principal)?
+    check_quota(values)?
+    let candidate:Vec<StorageEntry>=[]
+    let seen:Set<str>=Set.new()
+    for entry in values {
+        if !valid_key(entry.key) || !seen.insert(entry.key.clone()) { fail RegistryError.BadValue }
+        candidate.push(StorageEntry{key:entry.key.clone(),json:canonical_value(entry.json)?})
+    }
+    check_quota(candidate)?
+    r.entries[i].storage=candidate
+}

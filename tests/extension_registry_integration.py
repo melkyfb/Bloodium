@@ -25,5 +25,9 @@ try:
     print('ok - native callback API provides only the selected extension snapshot')
     assert report['api_denied_after_revoke'] and report['failed_api_rollback']
     print('ok - revoked storage API and unsupported methods fail closed with DOM rollback')
+    assert report['transaction_roundtrip'] and report['transaction_isolated']
+    print('ok - native set/remove/clear and snapshot recovery keep the correct installation settings')
+    assert report['transaction_rollback']
+    print('ok - failed native transaction preserves previous settings and DOM')
 finally:
     if p.poll() is None:p.kill();p.wait()
