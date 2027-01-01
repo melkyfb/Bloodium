@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Persistent trusted-local session; every input and output is a bounded frame."""
-import os, struct, subprocess, select, time, json
+import os, struct, subprocess, select, time, json, base64
 from pathlib import Path
 renderer=Path(os.environ['SESSION_RENDERER']).resolve()
 H=struct.Struct('<4sBBBBIIHHI')
@@ -157,3 +157,26 @@ for bad in [
         assert p.wait(timeout=5)!=0 and not p.stdout.read()
     finally:stop(p)
 print('ok - malformed or oversized resource bundle rejected before rendering')
+
+# Actual decoded PNG inside the isolated renderer (not a CSS placeholder).
+png=bytes.fromhex('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63f8cfc0f01f00050001ff89993d1d0000000049454e44ae426082')
+resource={'src':'/a.png','url':'https://example.com/a.png','mime':'image/png','data':base64.b64encode(png).decode()}
+doc={'html':'<style>body{margin:0;background:#112233}</style><img src="/a.png" width="80" height="60">','styles':[],'images':[resource]}
+p=start()
+try:
+    send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+    _,_,pixels=reply(p,1,21)
+    assert rgb(pixels,20,20)=='ff0000',rgb(pixels,20,20)
+    assert rgb(pixels,100,100)=='112233'
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+print('ok - same-origin PNG decoded and painted at HTML dimensions')
+resource['mime']='image/jpeg'
+p=start()
+try:
+    send(p,stream_load(json.dumps(doc,separators=(',',':')).encode(),flags=3))
+    _,_,pixels=reply(p,1,21)
+    assert rgb(pixels,20,20)=='112233'
+    p.stdin.close();assert p.wait(timeout=5)==0
+finally:stop(p)
+print('ok - mismatched image MIME is not decoded or painted')

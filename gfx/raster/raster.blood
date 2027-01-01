@@ -1,6 +1,6 @@
 /// CPU RGBA rasterizer with an embedded bitmap font and a from-scratch PNG encoder.
 ///
-/// No GPU, image codec library or system font stack is used: pixels are blended in software
+/// No GPU or system font stack is used: pixels are blended in software
 /// and PNG streams are emitted with `std.compress.deflate` plus a local CRC-32 implementation.
 namespace gfx.raster
 
@@ -310,4 +310,14 @@ test "huge rectangles clip before visiting pixels" {
     assert img.px[0] == 0xaau8 && img.px[1] == 0xbbu8 && img.px[2] == 0xccu8
     let last = img.px.len() - 4u64
     assert img.px[last] == 0xaau8 && img.px[last+1u64] == 0xbbu8 && img.px[last+2u64] == 0xccu8
+}
+
+test "bounded image decode verifies claimed format before blitting" {
+    let src=std.enc.hex_decode_vec("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63f8cfc0f01f00050001ff89993d1d0000000049454e44ae426082")?
+    let .Some(decoded)=decode_external_image(src,"image/png") else {assert false;return}
+    assert decoded.w==1u64 && decoded.h==1u64
+    assert decode_external_image(src,"image/jpeg").is_none()
+    let canvas=Image.new(4u64,4u64,0xff000000u32)
+    blit_scaled(mut canvas,decoded,1.0,1.0,2.0,2.0)
+    assert canvas.px[(1u64*4u64+1u64)*4u64]==255u8
 }

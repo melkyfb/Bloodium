@@ -36,7 +36,7 @@ fn read_frame(allow_stream:bool) -> ReadFrame needs { std.sys.Stdio } {
             if data.view_of()[6]==3u8 {
                 let bundle=try {std.json.decode<bloodium.ipc.PublicDocument>(html)?} catch {std.json.Bad{..}=>return .Bad}
                 if std.json.encode(bundle)!=html || !bloodium.ipc.public_document_valid(bundle) {return .Bad}
-                return .Message(bloodium.ipc.SessionRequest{kind:1u8,id:1u32,epoch:initial_epoch,x:0u16,y:0u16,run_js:false,html:bundle.html.clone(),remote:true,styles:bundle.styles.clone()})
+                return .Message(bloodium.ipc.SessionRequest{kind:1u8,id:1u32,epoch:initial_epoch,x:0u16,y:0u16,run_js:false,html:bundle.html.clone(),remote:true,styles:bundle.styles.clone(),images:bundle.images.clone()})
             }
             return .Message(bloodium.ipc.SessionRequest{kind:1u8,id:1u32,epoch:initial_epoch,x:0u16,y:0u16,run_js:false,html:html,remote:data.view_of()[6]==2u8})
         }
@@ -65,7 +65,15 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
     if load.kind != 1u8 { return 2u8 }
     let styles:Vec<engine.css.ExternalStyle>=[]
     for item in load.styles {styles.push(engine.css.ExternalStyle{href:item.href.clone(),css:item.css.clone()})}
-    let doc = bloodium.open_session_styles(load.html, 800u64, 600u64, load.run_js,styles)
+    let images:Vec<engine.paint.ExternalImage>=[]
+    for item in load.images {
+        if (try std.enc.base64_decode_vec(std.bytes.of_str(item.data),.Standard)) is .Ok(raw) {
+            if gfx.raster.decode_external_image(raw,item.mime) is .Some(decoded) {
+                images.push(engine.paint.ExternalImage{src:item.src.clone(),image:decoded})
+            }
+        }
+    }
+    let doc=bloodium.open_session_resources(load.html,800u64,600u64,load.run_js,styles,images)
     let id = 1u32
     let epoch = load.epoch
     if !respond(doc, id, epoch, bloodium.ipc.LinkIntent.Noop) { return 3u8 }

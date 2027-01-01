@@ -205,7 +205,7 @@ foreign origins are not used. Four attempts, 128 KiB per sheet, 256 KiB
 aggregate and 2.5 seconds total; at most one same-origin redirect per sheet.
 Only HTTP 200 explicit text/css/UTF-8, with identity content encoding.
 Unsuccessful resources are skipped; total worker deadline is unchanged.
-No CSS @import, font or image acquisition yet.
+No CSS @import or font acquisition yet.
 
 The broker validates canonical resource metadata and origin; BLS2 begin flag
 3 transports a bounded canonical JSON document with separate HTML and CSS
@@ -213,3 +213,23 @@ data. The renderer validates before decoding and computes cascade in document
 order; no concatenation of external CSS into HTML, no renderer networking.
 Tested against actual IANA and melky.tech public static pages, and synthetic
 pixel/cascade/negative fixtures. Partial CSS standard support remains.
+
+
+## Static raster images
+
+The worker discovers explicit img src references and fetches only same-origin
+HTTPS PNG/JPEG/WebP with exact MIME, HTTP 200, identity encoding, and one
+same-origin redirect at most. Four attempts, 128 KiB per image, 256 KiB raw
+total and shared 2.5-second stylesheet/image resource deadline. Base64 is
+canonical and the broker independently checks source/target origin and
+decoded byte budgets.
+
+The pinned first-party pure Blood image package decodes inside the existing
+isolated renderer, never in the broker or network worker: maximum 1,048,576
+pixels per file, 2,048 per axis, 4,096 chunks, expected format matched to MIME.
+Basic intrinsic/HTML/CSS pixel dimensions and clipped nearest-neighbor
+compositing are supported; SVG, data URI, srcset/object-fit and animated
+formats are not. A mismatched or malformed image is skipped. No decoder
+security audit is claimed. Tests verify actual red PNG pixels, MIME mismatch,
+valid and blocked fetches, and a native GUI image. The public melky.tech
+fixture returned two real same-origin WebP files and a full renderer frame.

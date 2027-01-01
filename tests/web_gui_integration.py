@@ -23,6 +23,7 @@ if url.endswith('/slow') or url.endswith('/timeout'):
     Path({str(log)+'-pid'!r}).write_text(str(os.getpid()))
     time.sleep(30 if url.endswith('/timeout') else 8)
     result.update(html='<style>html,body{{background:#aa0000}}</style>')
+if url.endswith('/image'):result.update(html='<style>body{{margin:0;background:#112233}}</style><img src="/a.png" width="800" height="600">',images=[{{'src':'/a.png','url':'https://example.com/a.png','mime':'image/png','data':'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=='}}])
 if url.endswith('/styles'):result.update(html='<style>body{{margin:0;background:#444444}}</style><link rel="stylesheet" href="/a.css"><p>styled</p>',styles=[{{'href':'/a.css','url':'https://example.com/a.css','css':'body{{background:#287755}}'}}])
 if url.endswith('/forgedstyle'):result.update(html='<style>body{{margin:0;background:#aa0000}}</style><link rel="stylesheet" href="/a.css">',styles=[{{'href':'/a.css','url':'https://other.example/a.css','css':'body{{background:#ff0000}}'}}])
 if url.endswith('/links'):result.update(html='<style>body{{margin:0;background:#315270}}a{{display:block;height:40px;width:160px;background:#226699}}</style><a href="/next">Next</a><a href="https://other.example/">External</a><a href="javascript:alert(1)">Bad</a><a href="/redirectevil">Redirect</a>')
@@ -175,6 +176,8 @@ try:
         before=len(calls());address('https://example.com/forgedstyle');wait_calls(before+1)
         time.sleep(.2);wait_color(0x287755)
         print('ok - linked CSS renders with cascade order; forged resource keeps prior frame')
+        address('https://example.com/image');wait_color(0xff0000)
+        print('ok - isolated GUI paints decoded static image')
         pid=slow()
     protocols=x.XInternAtom(d,b'WM_PROTOCOLS',0);delete=x.XInternAtom(d,b'WM_DELETE_WINDOW',0)
     e=(C.c_ulong*24)();e[0]=33;e[2]=1;e[3]=d;e[4]=w;e[5]=protocols;e[6]=32;e[7]=delete

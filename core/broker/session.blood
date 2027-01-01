@@ -57,16 +57,16 @@ fn send_bounded(mut child:std.sys.IoChild,request:[u8])->bool needs {std.sys.Clo
 }
 
 pub fn start_session(renderer: str, epoch: u32, html: str, run_js: bool) -> Option<SessionStart> needs { std.sys.Process, std.sys.Clock } {
-    start_session_mode(renderer,epoch,html,run_js,false,[])
+    start_session_mode(renderer,epoch,html,run_js,false,[],[])
 }
 
-pub fn start_public_session(renderer:str,epoch:u32,html:str,styles:Vec<bloodium.ipc.StylesheetResource>)->Option<SessionStart> needs {std.sys.Process,std.sys.Clock} {
-    start_session_mode(renderer,epoch,html,false,true,styles)
+pub fn start_public_session(renderer:str,epoch:u32,html:str,styles:Vec<bloodium.ipc.StylesheetResource>,images:Vec<bloodium.ipc.ImageResource>)->Option<SessionStart> needs {std.sys.Process,std.sys.Clock} {
+    start_session_mode(renderer,epoch,html,false,true,styles,images)
 }
 
-fn start_session_mode(renderer:str,epoch:u32,html:str,run_js:bool,remote:bool,styles:Vec<bloodium.ipc.StylesheetResource>)->Option<SessionStart> needs {std.sys.Process,std.sys.Clock} {
+fn start_session_mode(renderer:str,epoch:u32,html:str,run_js:bool,remote:bool,styles:Vec<bloodium.ipc.StylesheetResource>,images:Vec<bloodium.ipc.ImageResource>)->Option<SessionStart> needs {std.sys.Process,std.sys.Clock} {
     if !renderer.starts_with("/") || html.len() > bloodium.ipc.MAX_REQUEST || (run_js && html.len()>MAX_INTERACTIVE_HTML) { return .None }
-    let request = if remote && !styles.is_empty() {bloodium.ipc.session_bundle_load(epoch,bloodium.ipc.PublicDocument{html:html.clone(),styles:styles.clone()})} else if remote {bloodium.ipc.session_public_load(epoch,html)} else if html.len()>MAX_INTERACTIVE_HTML {bloodium.ipc.session_stream_load(epoch,html)} else {bloodium.ipc.session_load(epoch, html, run_js)}
+    let request = if remote && (!styles.is_empty() || !images.is_empty()) {bloodium.ipc.session_bundle_load(epoch,bloodium.ipc.PublicDocument{html:html.clone(),styles:styles.clone(),images:images.clone()})} else if remote {bloodium.ipc.session_public_load(epoch,html)} else if html.len()>MAX_INTERACTIVE_HTML {bloodium.ipc.session_stream_load(epoch,html)} else {bloodium.ipc.session_load(epoch, html, run_js)}
     if request.len() == 0u64 { return .None }
     let cmd = std.sys.command(renderer)
     cmd.env = .Some([])

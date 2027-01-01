@@ -5,7 +5,13 @@ namespace bloodium.ipc
 pub const MAX_STYLESHEETS:u64=4u64
 pub const MAX_STYLESHEET_BYTES:u64=131072u64
 pub const MAX_STYLES_TOTAL:u64=262144u64
-pub const MAX_PUBLIC_BUNDLE:u64=(MAX_REQUEST+MAX_STYLES_TOTAL+MAX_STYLESHEETS*4096u64)*6u64+4096u64
+pub const MAX_IMAGES:u64=4u64
+pub const MAX_IMAGE_BYTES:u64=131072u64
+pub const MAX_IMAGES_TOTAL:u64=262144u64
+pub const MAX_PUBLIC_BUNDLE:u64=(MAX_REQUEST+MAX_STYLES_TOTAL+(MAX_STYLESHEETS+MAX_IMAGES)*4096u64)*6u64+MAX_IMAGES_TOTAL*2u64+4096u64
+
+@derive(std.Json)
+pub struct ImageResource {pub src:str,pub url:str,pub mime:str,pub data:str}
 
 @derive(std.Json)
 pub struct StylesheetResource {
@@ -18,6 +24,7 @@ pub struct StylesheetResource {
 pub struct PublicDocument {
     pub html:str
     pub styles:Vec<StylesheetResource>
+    @std.Json(omit_empty) pub images:Vec<ImageResource> = []
 }
 
 pub fn styles_valid(styles:Vec<StylesheetResource>)->bool {
@@ -33,6 +40,22 @@ pub fn styles_valid(styles:Vec<StylesheetResource>)->bool {
     true
 }
 
+pub fn images_valid(images:Vec<ImageResource>)->bool {
+    if images.len()>MAX_IMAGES {return false}
+    let total=0u64
+    let seen:Vec<str>=[]
+    for item in images {
+        if item.src.len()==0u64 || item.src.len()>2048u64 || item.url.len()==0u64 || item.url.len()>2048u64 || seen.contains(item.src) || item.data.len()==0u64 || item.data.len()>((MAX_IMAGE_BYTES+2u64)/3u64)*4u64 {return false}
+        if item.mime!="image/png" && item.mime!="image/jpeg" && item.mime!="image/webp" {return false}
+        let bytes=try {std.enc.base64_decode_vec(std.bytes.of_str(item.data),.Standard)?} catch {std.Malformed{..}=>return false}
+        if bytes.len()==0u64 || bytes.len()>MAX_IMAGE_BYTES || std.enc.base64_str(bytes,.Standard)!=item.data {return false}
+        total+=bytes.len()
+        if total>MAX_IMAGES_TOTAL {return false}
+        seen.push(item.src.clone())
+    }
+    true
+}
+
 pub fn public_document_valid(doc:PublicDocument)->bool {
-    doc.html.len()<=MAX_REQUEST && styles_valid(doc.styles)
+    doc.html.len()<=MAX_REQUEST && styles_valid(doc.styles) && images_valid(doc.images)
 }

@@ -106,3 +106,18 @@ test "external styles use same-origin HTTPS MIME and bounded discovered links" {
         assert styles.len()==1u64 && styles[0].href=="/ok.css" && styles[0].css=="body { color:red }"
     }
 }
+
+test "external images are bounded same-origin raster resources only" {
+    let png=http.ClientHeaders.new()
+    png.append("content-type","image/png")?
+    let svg=http.ClientHeaders.new()
+    svg.append("content-type","image/svg+xml")?
+    let cfg=http.ClientStubConfig.empty()
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/a.png"},200u16,png,[1u8,2u8,3u8]))
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/b.svg"},200u16,svg,[1u8]))
+    provide {http.Client.Stub(cfg),std.sys.Clock.Fixed} {
+        let assets=fetch_images("https://example.com/","<img src=/a.png><img src=/b.svg><img src=https://other.example/a.png><img src=/a.png>",0u64)
+        assert assets.len()==1u64 && assets[0].mime=="image/png" && assets[0].data=="AQID"
+        assert bloodium.ipc.images_valid(assets)
+    }
+}
