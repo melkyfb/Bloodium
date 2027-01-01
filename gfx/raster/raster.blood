@@ -168,10 +168,8 @@ fn bitmap_mask(glyph:u64,bold:bool)->Vec<u8> {
     mask
 }
 
-fn sized_cell(mut img:Image,mask:[u8],x:f64,y:f64,size:f64,color:u32) {
-    if mask.len!=128u64 || std.f64.is_nan(x) || std.f64.is_nan(y) || std.f64.is_infinite(x) || std.f64.is_infinite(y) || std.f64.is_nan(size) {return}
-    let h=std.num.clamp(size,4.0,256.0)
-    let w=h*0.5
+fn sized_mask(mut img:Image,mask:[u8],sw:u64,sh:u64,x:f64,y:f64,w:f64,h:f64,color:u32) {
+    if sw==0u64 || sh==0u64 || sw>64u64 || sh>64u64 || mask.len!=sw*sh || w<=0.0 || h<=0.0 || std.f64.is_nan(w) || std.f64.is_nan(h) || std.f64.is_nan(x) || std.f64.is_nan(y) || std.f64.is_infinite(x) || std.f64.is_infinite(y) {return}
     if x+w<=0.0 || y+h<=0.0 || x>=img.w.to_f64() || y>=img.h.to_f64() {return}
     let a=((color>>24u32)&255u32).to_u64()
     let r=((color>>16u32)&255u32).to_u8()
@@ -187,14 +185,19 @@ fn sized_cell(mut img:Image,mask:[u8],x:f64,y:f64,size:f64,color:u32) {
             let coverage=0u64
             for sy in 0u64..2u64 {
                 for sx in 0u64..2u64 {
-                    let fx=(xx.to_f64()+0.25+sx.to_f64()*0.5-x)*8.0/w
-                    let fy=(yy.to_f64()+0.25+sy.to_f64()*0.5-y)*16.0/h
-                    if fx>=0.0 && fx<8.0 && fy>=0.0 && fy<16.0 {coverage+=mask[fy.to_u64()*8u64+fx.to_u64()].to_u64()}
+                    let fx=(xx.to_f64()+0.25+sx.to_f64()*0.5-x)*sw.to_f64()/w
+                    let fy=(yy.to_f64()+0.25+sy.to_f64()*0.5-y)*sh.to_f64()/h
+                    if fx>=0.0 && fx<sw.to_f64() && fy>=0.0 && fy<sh.to_f64() {coverage+=mask[fy.to_u64()*sw+fx.to_u64()].to_u64()}
                 }
             }
             blend_pixel(mut img,xx.to_i64(),yy.to_i64(),r,g,b,(coverage*a/(255u64*4u64)).to_u8())
         }
     }
+}
+
+fn sized_cell(mut img:Image,mask:[u8],x:f64,y:f64,size:f64,color:u32) {
+    let h=std.num.clamp(size,4.0,256.0)
+    sized_mask(mut img,mask,8u64,16u64,x,y,h*0.5,h,color)
 }
 
 pub fn draw_sized_text(mut img:Image,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool) -> f64 {

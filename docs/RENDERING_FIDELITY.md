@@ -35,3 +35,22 @@ test results, not compatibility percentages. Extension work remains deferred.
   passed. With the same captured public document/resources, three alternating
   renderer subprocess samples before/after had median 44.37/38.23 ms
   respectively; this is a local smoke measurement, not a performance claim.
+- TrueType face advances now flow through computed styles, intrinsic
+  measurement, word wrapping, and paint in normalized 1/1024-em units. Layout
+  no longer scans the remaining word repeatedly when emergency wrapping.
+  Font fixture verifies the parser's real advance and exact paint advance;
+  proportional W/i layout fixture verifies two different glyph widths.
+- Added portable regular/bold sans fallback, generated in Blood from pinned
+  OFL-licensed Liberation Sans source fonts; 32×48 antialiased masks are
+  bundled as compressed data and decoded with an exact output cap, without
+  reading system fonts at runtime. Named missing author faces select fallback
+  by weight, while explicit generic monospace remains the legacy profile.
+  Both font asset license and provenance accompany future Linux/Windows
+  distributions; see [font atlas license](licenses/FONT_ATLAS.md).
+  Latin-1 only, no full shaping, font-family list resolution, italic face or
+  WOFF/WOFF2 yet. Actual melky.tech/en renders with smooth proportional text
+  and a proper middle dot/cross; SVG and button labels still missing. 163
+  Blood tests plus session/link regressions passed. Three alternating samples
+  on the same acquired document had median 36.53 ms (previous renderer) and
+  35.68 ms (proportional fallback renderer), including process + IPC; not a
+  broad performance benchmark.

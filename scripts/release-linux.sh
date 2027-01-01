@@ -30,6 +30,7 @@ else
 fi
 cp -a examples "$bundle/examples"
 cp docs/RELEASES.md "$bundle/RELEASES.md"
+cp -a docs/licenses "$bundle/licenses"
 git rev-parse HEAD > "$bundle/SOURCE_COMMIT"
 cat > "$bundle/run-demo.sh" <<'RUN'
 #!/usr/bin/env bash

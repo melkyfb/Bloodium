@@ -18,6 +18,15 @@ pub fn font_family_key(raw:str)->u64 {
     std.hash.fnv1a(std.bytes.of_str(name))
 }
 
+/// Generic monospace fallback is kept separate from the proportional sans profile.
+pub fn font_mono_fallback(value:str)->bool {
+    for part in top_level_split(value,44u8) {
+        let family=std.text.ascii_lower_str(part.trim())
+        if family=="monospace" || family=="ui-monospace" {return true}
+    }
+    false
+}
+
 fn font_url(raw:str)->Option<str> {
     for choice in top_level_split(raw,44u8) {
         let part=choice.trim()

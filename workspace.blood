@@ -27,6 +27,7 @@ Workspace {
         "app/session_renderer",
         "app/broker",
         "app/headless",
+        "app/font_atlas_tool",
         "app/network",
         "app/extension_inspect",
         "app/extension_lab",

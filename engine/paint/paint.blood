@@ -109,7 +109,7 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
                 if run.font_family!=0u64 {
                     for font in fonts {
                         if font.key==run.font_family {
-                            gfx.raster.draw_sized_atlas(mut img,font,run.x,run.y-scroll,run.text,run.color,gh,run.bold)
+                            let _=gfx.raster.draw_sized_atlas(mut img,font,run.x,run.y-scroll,run.text,run.color,gh,run.bold)
                             used=true
                             break
                         }
