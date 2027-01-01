@@ -156,6 +156,52 @@ fn unsized_image_alternative(doc:engine.dom.Document,node:engine.dom.NodeId,styl
     alt.trim().clone()
 }
 
+// A restricted float formatting profile: a group of only floated
+// direct children, no intervening inline text or non-floated flow boxes.
+// General exclusion geometry around prose and mixed flow stays unsupported.
+fn float_group(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:engine.dom.NodeId)->Option<Vec<engine.dom.NodeId>> {
+    let (before,after)=engine.css.generated_text(cs,node)
+    if before.trim().len()>0u64 || after.trim().len()>0u64 {return .None}
+    let items:Vec<engine.dom.NodeId>=[]
+    for c in engine.dom.children_of(doc,node) {
+        if engine.dom.kind(doc,c) is engine.dom.NodeKind.Text {
+            if engine.dom.text_data(doc,c).trim().len()>0u64 {return .None}
+            continue
+        }
+        if !(engine.dom.kind(doc,c) is engine.dom.NodeKind.Element) {continue}
+        let st=cs.get(c)
+        if st.display is engine.css.Display.None || out_of_flow(st) {continue}
+        if st.float_side is engine.css.FloatSide.None || items.len()>=128u64 {return .None}
+        items.push(c)
+    }
+    if items.len()==0u64 {return .None}
+    .Some(items)
+}
+
+fn float_clear(cs:engine.css.ClearSide,left:bool,right:bool)->bool {
+    (left && (cs is engine.css.ClearSide.Left || cs is engine.css.ClearSide.Both)) ||
+    (right && (cs is engine.css.ClearSide.Right || cs is engine.css.ClearSide.Both))
+}
+
+fn float_group_intrinsic(doc:engine.dom.Document,cs:engine.css.ComputedStyles,items:Vec<engine.dom.NodeId>)->f64 {
+    let width:f64=0.0
+    let row:f64=0.0
+    let left=false
+    let right=false
+    for c in items {
+        let st=cs.get(c)
+        if float_clear(st.clear_side,left,right) {
+            width=std.num.max(width,row)
+            row=0.0
+            left=false
+            right=false
+        }
+        row+=std.num.max(0.0,box_outer_intrinsic(doc,cs,c,st))
+        if st.float_side is engine.css.FloatSide.Left {left=true} else {right=true}
+    }
+    std.num.max(row,width)
+}
+
 fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: engine.dom.NodeId, style: engine.css.Style) -> f64 {
     let k = engine.dom.kind(doc, node)
     if k is engine.dom.NodeKind.Text {
@@ -181,6 +227,9 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
             n+=1u64
         }
         return width
+    }
+    if !(style.display is engine.css.Display.Grid) && !(style.display is engine.css.Display.Table) {
+        if float_group(doc,cs,node) is .Some(items) {return float_group_intrinsic(doc,cs,items)}
     }
     let (before,after)=engine.css.generated_text(cs,node)
     let width: f64 = 0.0
@@ -976,6 +1025,41 @@ fn layout_table_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css
     y
 }
 
+fn layout_float_group(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles,items:Vec<engine.dom.NodeId>)->f64 {
+    let y=box.content_y
+    let bottom=y
+    let left=box.content_x
+    let right=box.content_x+box.content_w
+    let has_left=false
+    let has_right=false
+    for c in items {
+        let st=cs.get(c)
+        let e=edges_of(st,box.content_w)
+        let preferred:Option<f64>=if st.width is engine.css.Dim.Auto {.Some(shrink_content_width(doc,cs,c,st,box.content_w))} else {.None}
+        let child=layout_block(doc,cs,c,0.0,0.0,box.content_w,0.0,preferred)
+        // CSS auto margins on floats resolve to zero.
+        if e.ml_auto {child.margin_left=0.0}
+        if e.mr_auto {child.margin_right=0.0}
+        let outer=std.num.max(0.0,child.w+child.margin_left+child.margin_right)
+        if float_clear(st.clear_side,has_left,has_right) || ((has_left || has_right) && outer>right-left+0.0000001) {
+            y=bottom
+            left=box.content_x
+            right=box.content_x+box.content_w
+            has_left=false
+            has_right=false
+        }
+        let x=if st.float_side is engine.css.FloatSide.Right {right-child.margin_right-child.w} else {left+child.margin_left}
+        let dx=x-child.x
+        let dy=y+child.margin_top-child.y
+        translate_box(mut child,dx,dy)
+        bottom=std.num.max(bottom,child.y+child.h+child.margin_bottom)
+        if st.float_side is engine.css.FloatSide.Right {right-=outer;has_right=true}
+        else {left+=outer;has_left=true}
+        box.children.push(child)
+    }
+    bottom
+}
+
 fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: engine.dom.NodeId, cb_x: f64, cb_y: f64, cb_w: f64, cb_h: f64, width_override: Option<f64>) -> LayoutBox {
     let style = cs.get(node)
     let box = empty_box(node, style)
@@ -1085,6 +1169,8 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
         flow_bottom=layout_grid_children(mut box,doc,cs,preferred)
     } else if style.display is engine.css.Display.Table && tag=="table" && table_rows(doc,cs,node) is .Some(rows) {
         flow_bottom=layout_table_children(mut box,doc,cs,rows)
+    } else if float_group(doc,cs,node) is .Some(items) {
+        flow_bottom=layout_float_group(mut box,doc,cs,items)
     } else {
         let kids = engine.dom.children_of(doc, node)
         let cur_y = box.content_y
@@ -2311,4 +2397,27 @@ test "missing unsized image renders its bounded alternative text" {
     assert img.text[0].text=="Homepage"
     assert img.w>0.0 && img.h>0.0
     assert img.text[0].w<=img.w+0.000001
+}
+
+test "float-only groups align physical edges and clear to the next row" {
+    let doc=engine.html.parse("<style>body{margin:0}header{display:flow-root;width:300px}#a{float:left;width:80px;height:20px;margin-right:5px}#b{float:right;width:60px;height:30px;margin-right:7px}#c{float:left;clear:both;width:40px;height:10px}</style><header><div id=a>A</div><div id=b>B</div><div id=c>C</div></header>")
+    let cs=engine.css.compute_document_styles(doc,640.0,480.0)
+    let res=layout_document(doc,cs,640.0,480.0)
+    let h=find_box(res.root,engine.dom.find_first(doc,doc.root,"header"))??res.root
+    assert h.children.len()==3u64
+    assert h.children[0].x==0.0 && h.children[0].y==0.0
+    assert h.children[1].x==233.0 && h.children[1].y==0.0
+    assert h.children[2].x==0.0 && h.children[2].y==30.0
+    assert h.h==40.0
+}
+
+test "float-only group wraps when the remaining row width is exhausted" {
+    let doc=engine.html.parse("<style>body{margin:0}header{width:100px}div{float:left;width:45px;height:20px}</style><header><div>A</div><div>B</div><div>C</div></header>")
+    let cs=engine.css.compute_document_styles(doc,640.0,480.0)
+    let res=layout_document(doc,cs,640.0,480.0)
+    let h=find_box(res.root,engine.dom.find_first(doc,doc.root,"header"))??res.root
+    assert h.children[0].x==0.0 && h.children[0].y==0.0
+    assert h.children[1].x==45.0 && h.children[1].y==0.0
+    assert h.children[2].x==0.0 && h.children[2].y==20.0
+    assert h.h==40.0
 }

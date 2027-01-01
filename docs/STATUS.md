@@ -361,3 +361,9 @@ Next development branch: same-origin inert external SVG image subset,
 strict bounded XML token parser, separate transparent raster and active
 construct rejection. 256 tests passed; existing six site captures are
 unchanged. The legacy IANA SVG DTD is deliberately rejected.
+
+Next development branch: bounded float-only sibling groups with
+left/right placement, clear, row wrapping, intrinsic width and height.
+258 tests passed; IANA header is closer to Firefox without changing
+the four previous portfolio/LendLoop screenshots. Mixed text floats
+remain pending.

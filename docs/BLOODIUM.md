@@ -144,3 +144,7 @@ An initial inert external SVG profile uses the pinned Blood XML scanner
 to build a separate allowlisted tree and rasterize it under fixed shape
 and image budgets. It does not import DOM or execute scripts, resolve
 references, expand entities or process DTDs.
+
+A bounded float-only row formatting profile supports physical
+left/right, clear and wrapping for groups of floated siblings; full
+float exclusion around prose remains outside this profile.

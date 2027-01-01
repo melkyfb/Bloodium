@@ -680,14 +680,27 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             "visibility"=>{s.visibility=src.visibility},
             "flex" => {let f=if v=="inherit" {parent} else {Style.initial()};s.flex_grow=f.flex_grow;s.flex_shrink=f.flex_shrink;s.flex_basis=f.flex_basis},
             "flex-basis"=>{s.flex_basis=if v=="inherit" {parent.flex_basis} else {Dim.Auto}},
+            "float"=>{s.float_side=if v=="inherit" {parent.float_side} else {FloatSide.None}},
+            "clear"=>{s.clear_side=if v=="inherit" {parent.clear_side} else {ClearSide.None}},
             _=>(),
         }
         return
     }
     match name {
+        "float" => {
+            if v=="left" {s.float_side=FloatSide.Left}
+            else if v=="right" {s.float_side=FloatSide.Right}
+            else if v=="none" {s.float_side=FloatSide.None}
+        },
+        "clear" => {
+            if v=="left" {s.clear_side=ClearSide.Left}
+            else if v=="right" {s.clear_side=ClearSide.Right}
+            else if v=="both" {s.clear_side=ClearSide.Both}
+            else if v=="none" {s.clear_side=ClearSide.None}
+        },
         "display" => {
             let low = std.text.ascii_lower_str(v.clone())
-            if low == "block" { s.display = Display.Block }
+            if low == "block" || low=="flow-root" { s.display = Display.Block }
             else if low == "inline" { s.display = Display.Inline }
             else if low == "inline-block" { s.display = Display.InlineBlock }
             else if low == "list-item" { s.display = Display.ListItem }

@@ -701,3 +701,25 @@ viewport/link and public-web policy checks passed. The original fixture
 renders red/green shapes with transparent regions; an active script SVG
 produces no image pixels. All six previous public-page viewport PNGs
 remain byte-identical. This is a laboratory subset, not SVG conformance.
+
+### Initial float-only formatting profile
+
+For bounded groups of up to 128 direct floated children (with only
+collapsible whitespace between them), the layout engine now places left
+and right floats on their physical edges, shares row width, and starts a
+new row when width is exhausted or the applicable clear side is present.
+Float-only groups contribute their row intrinsic width and enclosing
+height. The CSS cascade parses float, clear and flow-root; flex/grid
+remain separate formatting contexts. Auto margins on floats resolve to
+zero. General text exclusion, mixed float/block flow, inter-row
+irregular exclusion contours and true BFC margin rules remain outside
+the profile. Groups not fitting the supported structure retain
+ordinary flow rather than pretending to implement full CSS floats.
+
+The IANA header shrank from 123 to 103 pixels in the 1600x900 capture
+(Firefox reference about 89 pixels). Header links share one horizontal
+row with the Homepage alternative, and the main heading moved closer to
+the reference. Inline link decoration spacing and vertical margins
+still differ. 258 Blood tests, check, renderer build and native
+session/viewport/link integrations passed. The four portfolio/LendLoop
+desktop/mobile PNGs are byte-identical.
