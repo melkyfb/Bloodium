@@ -911,3 +911,31 @@ bundled arrow glyph and advance instead of the bitmap replacement;
 both desktop and narrow renders were checked. This foundation permits
 additional bounded script fallback faces later without granting the
 sandbox access to host font files or network sources.
+
+### Bounded East Asian author glyphs
+
+The source-selected supplemental glyph allowlist now includes BMP
+Han (basic/extension A and compatibility ideographs), precomposed
+hiragana/katakana/Hangul syllables, selected East Asian punctuation,
+and fullwidth/halfwidth forms. The resource must actually supply each
+glyph; deduplication, 32 source-selected scalars, 61 maximum additional
+glyphs, byte budgets and raster limits are unchanged. Combining kana
+marks, Jamo, supplementary Han, vertical text and general shaping
+are not supported by this extension.
+
+A deterministic synthetic TTF fixture maps the same original glyph and
+advance to A and individual Han, kana and Hangul codepoints. The native
+renderer yields identical RGBA frames, not just matching text dumps.
+A separate local synthetic page supplied a small TrueType subset of
+Droid Sans Fallback (Apache-2.0; Google Corp., original file SHA-256
+acb6440a713d880a13a21b468ba7cd43f5a2b2934972e51be791c880730777b8).
+The screenshot shows real Japanese and Chinese glyphs, ideographic
+spacing and punctuation. The font file is not bundled or committed;
+the sample resource was generated for offline testing only.
+
+276 Blood tests, offline check, native build and session/viewport/link
+integrations passed on the merged #12 base. Eight prior W3C, IANA,
+portfolio and LendLoop captures are byte-identical. W3C still lacks
+Chinese/Japanese glyphs because its bundle has no CJK face. A trusted
+portable script fallback remains the next prerequisite; do not use
+unrestricted system-font filesystem access.

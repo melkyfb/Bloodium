@@ -60,7 +60,7 @@ The engine now lays out the main hero and following section near the
 independent static reference, draws the search and account SVG icons,
 renders typographic dash characters using its portable fallback font,
 and clips the account avatar and primary button to circular corners.
-Chinese/Japanese glyphs, advanced per-corner geometry, some navigation
+Chinese/Japanese fallback fonts, advanced per-corner geometry, some navigation
 spacing and complete SVG/HTML/CSS conformance remain missing.
 
 <details>
@@ -132,6 +132,18 @@ Bloodium. These captures are not a general compatibility claim.
   locally, along with offline check, native renderer build and session,
   viewport and link integrations. General multi-face font resolution
   and complex-script shaping remain pending.
+
+### East Asian author-font experiment
+
+![Bloodium rendering a local synthetic Japanese and Chinese text sample with an author-supplied font](docs/screenshots/cjk-author-font-demo.png)
+
+The engine now selects bounded BMP Han, kana, precomposed Hangul and
+East Asian punctuation/form scalars from the document when an author
+font supplies their actual glyphs. The 32 source-glyph ceiling remains
+unchanged. The example uses a real, licensed Droid Sans Fallback font
+subset supplied by the test page, not a system font or another engine.
+A bundled multilingual CJK fallback is still pending. 276 Blood tests
+passed locally; eight previous real-domain viewports are byte-identical.
 
 ### Still required before a general-purpose browser
 

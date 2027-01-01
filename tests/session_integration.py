@@ -320,6 +320,17 @@ greek=font_frame(ttf_extra_greek(),'font/ttf')
 assert greek==latin
 print('ok - selected Greek glyph uses matching original pixels')
 
+from fixtures.font_fixture import ttf_extra_bmp
+for cjk in ('中','あ','한'):
+    variable_doc['html']=variable_doc['html'].replace('δδδδ','AAAA')
+    authored=ttf_extra_bmp(ord(cjk))
+    latin=font_frame(authored,'font/ttf')
+    variable_doc['html']=variable_doc['html'].replace('AAAA',cjk*4)
+    assert font_frame(authored,'font/ttf')==latin, cjk
+    variable_doc['html']=variable_doc['html'].replace(cjk*4,'AAAA')
+print('ok - selected Han, kana and Hangul glyphs use matching original pixels')
+
+
 # SVG image data remains isolated from the HTML and JavaScript context.
 # Render original pixels, then reject a script-bearing SVG to the alt path.
 def svg_frame(payload):
