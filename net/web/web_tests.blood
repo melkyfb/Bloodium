@@ -57,3 +57,17 @@ test "HTTPS client rejects downgrade, duplicate content type, unsupported conten
         assert (try fetch_https("https://example.com/encoding")) is .Err(WebError.UnsupportedContent)
     }
 }
+
+test "bounded browser acquisition rejects oversize body and never exceeds global cap" {
+    let headers=http.ClientHeaders.new()
+    headers.append("content-type","text/html; charset=UTF-8")?
+    let cfg=http.ClientStubConfig.empty()
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/content"},200u16,headers,std.bytes.of_str("123456789")))
+    provide {http.Client.Stub(cfg)} {
+        let page=fetch_https_bounded("https://example.com/content",9u64)?
+        assert page.html=="123456789"
+        assert (try fetch_https_bounded("https://example.com/content",8u64)).is_err()
+        assert (try fetch_https_bounded("https://example.com/content",0u64)).is_err()
+        assert (try fetch_https_bounded("https://example.com/content",MAX_PAGE_BYTES+1u64)).is_err()
+    }
+}

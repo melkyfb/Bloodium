@@ -281,3 +281,15 @@ is aborted after a bounded input write deadline. Renderer operations remain
 synchronous (five seconds for write, then five seconds for response);
 asynchronous rendering and larger resource streaming are next. The network worker has resource and descriptor
 limits, not kernel-level network confinement. The TLS provider is unaudited.
+
+## Browser-first: TLS and bounded response verification
+
+The public worker sets the renderable 64 KiB body budget at the HTTP transport
+entry point; the trusted headless laboratory retains its 2 MiB budget.
+Committed offline fixtures exercise the actual pinned TLS service: an
+authenticated successful TLS 1.3 HTTP response and five failure cases (wrong
+hostname, untrusted issuer, distrusted leaf, expired and future certificate).
+The actual default HTTP client also rejects test DNS answers resolving to
+loopback; the production path retains system roots and real DNS, with no
+trust overrides. These tests are not evidence of a complete PKI/crypto audit.
+No remote JS, credentials or private browsing. See [network lab](NETWORK_LAB.md).

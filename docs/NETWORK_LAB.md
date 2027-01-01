@@ -150,7 +150,9 @@ Escape, a new address/navigation, timeout, or window close cancels and reaps
 the owned worker. The previous address and frame remain until validated EOF,
 successful worker exit and a valid renderer frame. Renderer operations
 themselves can still block for up to five seconds of input writing plus five
-seconds of response wait. Pages over 64 KiB are rejected, not truncated.
+seconds of response wait. Pages over 64 KiB are rejected, not truncated. The worker now passes that
+cap to the HTTP client's response budget before the transport starts, rather
+than downloading up to 2 MiB and rejecting afterward.
 The legacy explicit loopback worker stays capped at 4,072 bytes.
 
 The network process has CPU/address-space/core limits and inherited-FD closure,
@@ -165,3 +167,31 @@ BROWSER="$PWD/build/hemato-browser" SESSION_RENDERER="$PWD/build/hemato-session-
 # Optional manual public smoke on an active supported X11/XWayland display:
 REAL_WEB_SMOKE=1 BROWSER="$PWD/build/hemato-browser" SESSION_RENDERER="$PWD/build/hemato-session-renderer" NETWORK="$PWD/build/hemato-network" python3 tests/web_gui_integration.py
 ```
+
+## Deterministic TLS and PKI verification
+
+The exact pinned Blood TLS provider used by the public HTTP client is now
+exercised in an offline TLS 1.3 client/server exchange through
+`tls.Tls` with a private, deterministic test PKI and a fixed clock. A trusted
+matching certificate negotiates HTTP/1.1 ALPN and decrypts an authenticated
+HTTP response. The same service rejects a wrong SAN hostname, a missing
+issuer, an explicitly distrusted leaf, an expired leaf, and a not-yet-valid
+leaf. Rejection must leave the connection not alive and emit a fatal alert.
+No fixture is imported into the OS trust store, no fixture key is used by
+the production path, and no hostname/DNS setting is changed.
+
+A separate test exercises the actual default HTTP transport with a test
+resolver returning only loopback addresses and an empty trust source; it
+requires a typed private-address refusal. Production still uses system roots,
+real DNS and the same pinned fail-closed configuration. Existing downgrade,
+credential, redirect and worker process tests remain.
+
+Sources: `net/web/tls_tests.blood` and deterministic certificate generator
+`tests/fixtures/generate_tls_fixtures.py`. The generator is optional test
+maintenance tooling; no Python or third-party cryptography is required in
+the browser runtime or in CI to run the committed fixture.
+
+This tests identity and certificate verification behavior, not a cryptographic
+audit, external CA coverage, revocation/OCSP, Certificate Transparency
+policy, or renderer/network sandbox assurance. TLS remains unaudited and
+logins and sensitive browsing remain prohibited.
