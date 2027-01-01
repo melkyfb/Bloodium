@@ -146,12 +146,24 @@ fn is_block_display(d: engine.css.Display) -> bool {
 // Intrinsic (max-content) measurement
 // ---------------------------------------------------------------------------
 
+// Alternative text is only substituted for an unsized, unavailable
+// image, not for a decoded resource or an explicitly sized placeholder.
+fn unsized_image_alternative(doc:engine.dom.Document,node:engine.dom.NodeId,style:engine.css.Style)->str {
+    if engine.dom.tag_name(doc,node)!="img" || !(style.width is engine.css.Dim.Auto) || !(style.height is engine.css.Dim.Auto) || style.aspect_ratio>0.0 {return ""}
+    if engine.dom.get_attr(doc,node,"width").is_some() || engine.dom.get_attr(doc,node,"height").is_some() {return ""}
+    let alt=engine.dom.get_attr(doc,node,"alt")??""
+    if alt.len()>256u64 {return ""}
+    alt.trim().clone()
+}
+
 fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: engine.dom.NodeId, style: engine.css.Style) -> f64 {
     let k = engine.dom.kind(doc, node)
     if k is engine.dom.NodeKind.Text {
         return collapsed_width(cs,style,engine.dom.text_data(doc,node))
     }
     if !(k is engine.dom.NodeKind.Element) { return 0.0 }
+    let alternative=unsized_image_alternative(doc,node,style)
+    if alternative.len()>0u64 {return collapsed_width(cs,style,alternative)}
     if style.display is engine.css.Display.Flex || style.display is engine.css.Display.InlineFlex {
         // A flex row's max-content width is the sum of participating items,
         // including definite gaps; a column uses the widest item.
@@ -1048,6 +1060,12 @@ fn layout_block(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: e
             flow_bottom=box.content_y+h
         }
     } else if tag == "img" {
+        let alt=unsized_image_alternative(doc,node,style)
+        if alt.len()>0u64 && content_w>0.0 {
+            let tokens:Vec<InlineToken>=[]
+            push_text_tokens(mut tokens,alt,style)
+            flow_bottom=layout_inline_tokens(mut box,cs,tokens,box.content_x,box.content_y,content_w)
+        }
         // Replaced image box: decoded resource intrinsic size is applied by the session; HTML height is the fallback.
         if explicit_h is .None {
             let ha = engine.dom.get_attr(doc, node, "height")
@@ -2282,4 +2300,15 @@ test "flex basis zero retains bounded intrinsic minimum capped by preferred widt
     assert nav.x==0.0
     assert main.x==180.0
     assert main.w==420.0
+}
+
+test "missing unsized image renders its bounded alternative text" {
+    let doc=engine.html.parse("<style>body{margin:0}</style><a href='/home'><img src='missing.svg' alt='Homepage'></a>")
+    let cs=engine.css.compute_document_styles(doc,400.0,300.0)
+    let res=layout_document(doc,cs,400.0,300.0)
+    let img=find_box(res.root,engine.dom.find_first(doc,doc.root,"img"))??res.root
+    assert img.text.len()==1u64
+    assert img.text[0].text=="Homepage"
+    assert img.w>0.0 && img.h>0.0
+    assert img.text[0].w<=img.w+0.000001
 }

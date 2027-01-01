@@ -129,3 +129,8 @@ CSS math supports bounded scalar products/division before sums. Flex
 row-reverse preserves source order and improves the automatic minimum
 for definite preferred widths. OKLCH uses clipped 8-bit sRGB conversion
 and modern RGB accepts slash alpha. Full standards coverage remains open.
+
+The bounded font-source selector prefers upright faces on equal
+coverage, and an unsized unavailable image can render its HTML alt
+text. Full font-style matching, complex-script shaping and external SVG
+remain outside this profile.

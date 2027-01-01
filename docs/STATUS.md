@@ -347,3 +347,7 @@ Post-alpha.6: typed CSS calc scalar products, row-reverse Flexbox,
 bounded preferred-width automatic flex minimum, OKLCH and modern RGB.
 249 tests and local native integrations passed; IANA content/sidebar
 now align horizontally with the Firefox reference.
+
+Post-alpha.6: unsized missing image alt text and equal-coverage upright
+author font priority. 251 tests passed; fresh IANA HTTPS acquisition and
+all four previous screenshots verified. Resource limits are unchanged.

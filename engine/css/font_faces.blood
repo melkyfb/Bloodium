@@ -2,7 +2,7 @@
 /// identified TrueType, WOFF1 or experimental static WOFF2 URLs; no imports/local/system probing.
 namespace engine.css
 
-pub struct FontSource {pub family:str,pub href:str,pub coverage:u64}
+pub struct FontSource {pub family:str,pub href:str,pub coverage:u64,pub upright:bool}
 
 pub fn font_family_name(raw:str)->str {
     let pieces=top_level_split(raw,44u8)
@@ -140,10 +140,12 @@ pub fn font_sources(css:str)->Vec<FontSource> {
                     let family=""
                     let href=""
                     let range=""
+                    let upright=true
                     for decl in parse_declarations_block(text[start..j].clone()) {
                         if decl.name=="font-family" {family=font_family_name(decl.value)}
                         if decl.name=="src" {href=font_url(decl.value)??""}
                         if decl.name=="unicode-range" {range=decl.value.clone()}
+                        if decl.name=="font-style" {upright=std.text.ascii_lower_str(decl.value.trim())=="normal"}
                     }
                     if family.len()>0u64 && href.len()>0u64 {
                         let coverage=atlas_range_coverage(range)
@@ -151,8 +153,8 @@ pub fn font_sources(css:str)->Vec<FontSource> {
                             let idx=out.len()
                             for k in 0u64..out.len() {if out[k].family==family {idx=k;break}}
                             if idx<out.len() {
-                                if coverage>=out[idx].coverage {out[idx]=FontSource{family:family,href:href,coverage:coverage}}
-                            } else if out.len()<4u64 {out.push(FontSource{family:family,href:href,coverage:coverage})}
+                                if coverage>out[idx].coverage || (coverage==out[idx].coverage && (upright || !out[idx].upright)) {out[idx]=FontSource{family:family,href:href,coverage:coverage,upright:upright}}
+                            } else if out.len()<4u64 {out.push(FontSource{family:family,href:href,coverage:coverage,upright:upright})}
                         }
                     }
                     i=j+1u64
@@ -186,4 +188,9 @@ test "font discovery chooses atlas-compatible Latin subset after other ranges" {
 test "font discovery chooses explicit Latin range over malformed or narrower range" {
     let sources=font_sources("@font-face{font-family:Demo;src:url(bad.woff2);unicode-range:U+XYZ} @font-face{font-family:Demo;src:url(narrow.woff2);unicode-range:U+20-7E, U+20-7E} @font-face{font-family:Demo;src:url(full.woff2);unicode-range:U+0000-00FF}")
     assert sources.len()==1u64 && sources[0].href=="full.woff2"
+}
+
+test "single author face budget prefers upright face on equal coverage" {
+    let s=font_sources("@font-face{font-family:Demo;src:url(regular.ttf)} @font-face{font-family:Demo;src:url(italic.ttf);font-style:italic}")
+    assert s.len()==1u64 && s[0].href=="regular.ttf"
 }

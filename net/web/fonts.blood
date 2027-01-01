@@ -34,7 +34,7 @@ fn prefer_font_candidate(mut sources:Vec<(str,engine.css.FontSource)>,origin:str
     if engine.url.public_link_target(origin,source.href).is_none() {return}
     for i in 0u64..sources.len() {
         if sources[i].1.family==source.family {
-            if source.coverage>=sources[i].1.coverage {sources[i]=(origin.clone(),source.clone())}
+            if source.coverage>sources[i].1.coverage || (source.coverage==sources[i].1.coverage && (source.upright || !sources[i].1.upright)) {sources[i]=(origin.clone(),source.clone())}
             return
         }
     }

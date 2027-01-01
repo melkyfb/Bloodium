@@ -622,3 +622,22 @@ Unicode glyphs and vertical spacing still differ. All four prior
 portfolio/LendLoop PNGs are byte-identical. 249 Blood tests, check,
 native renderer build and session/viewport/link integrations passed.
 Repository lint still reports pre-existing warnings.
+
+### Post-alpha.6: unavailable image alternatives and upright font source
+
+An unsized unavailable image can now contribute its bounded HTML alt
+text to intrinsic width and inline layout without creating DOM nodes.
+Existing decoded resources and explicitly sized placeholders retain
+their existing path. The same-family equal-coverage font candidate now
+prefers a normal/upright face over an italic source (within the existing
+two-face/512 KiB budget), both inside a stylesheet and across sheets.
+IANA's regular IBM Plex Mono is now acquired; the primary Noto Sans
+files are approximately 2.04 and 2.30 MB, exceeding the current budget.
+Full multilingual glyph fallback, shaping, bidirectional text, larger
+font acquisition and external SVG image decoding remain separate work.
+
+Fresh IANA HTTPS acquisition, renderer and broker/worker builds passed,
+with the Homepage alternative and upright domain label visible. 251
+Blood tests, check, native session/viewport/link and public-web policy
+integrations passed. The four prior portfolio/LendLoop PNGs remain
+byte-identical.
