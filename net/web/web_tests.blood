@@ -160,3 +160,16 @@ test "experimental WOFF2 acquisition preserves same-origin MIME and byte limits"
         assert bloodium.ipc.fonts_valid(resources)
     }
 }
+
+test "font acquisition selects better Latin coverage across stylesheet sources" {
+    let h=http.ClientHeaders.new()
+    h.append("content-type","font/woff2")?
+    let cfg=http.ClientStubConfig.empty()
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/latin.woff2"},200u16,h,[1u8,2u8,3u8]))
+    let html="<style>@font-face{font-family:Demo;src:url(/partial.woff2);unicode-range:U+20-7E}</style>"
+    let sheets:Vec<bloodium.ipc.StylesheetResource>=[bloodium.ipc.StylesheetResource{href:"/site.css",url:"https://example.com/site.css",css:"@font-face{font-family:Demo;src:url(/latin.woff2);unicode-range:U+??}"}]
+    provide {http.Client.Stub(cfg),std.sys.Clock.Fixed} {
+        let resources=fetch_fonts("https://example.com/",html,sheets,0u64)
+        assert resources.len()==1u64 && resources[0].href=="/latin.woff2"
+    }
+}

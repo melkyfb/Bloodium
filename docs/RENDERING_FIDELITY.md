@@ -223,3 +223,16 @@ test results, not compatibility percentages. Extension work remains deferred.
 - This does not implement transformed hmtx, variable axes, hinting, general
   Unicode shaping or all WOFF2 fonts. The variable Manrope asset on
   melky.tech still falls back. No native font codec is linked into Bloodium.
+
+### Latin-1 resource selection
+Before fetching a font, rank same-family CSS declarations by validated
+unicode-range coverage of code points 32–255 (including wildcard ranges).
+Skip zero-coverage, malformed and embedded data URLs; retain at most four
+distinct families per CSS scan and eight candidates in the worker, still
+fetching at most two same-origin resources within the original deadlines
+and byte budgets. Across stylesheets prefer higher coverage, then later
+declaration on a tie. This is not general per-character CSS font matching.
+202 tests passed. A fresh HTTPS fetch of melky.tech/en returned HTTP 200
+and selected the same-origin Manrope Latin and Instrument Sans Latin
+WOFF2 URLs instead of the Cyrillic face. Both remain unsupported variable
+fonts until axis/variation handling is implemented.

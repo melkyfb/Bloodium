@@ -1,5 +1,5 @@
 /// The static worker fetches only directly referenced same-origin TrueType
-/// and WOFF1 fonts, plus experimental null-transform WOFF2. local() is excluded.
+/// and WOFF1 fonts, plus bounded static WOFF2. local() and data: are excluded.
 namespace net.web
 
 fn fetch_font(raw:str,cap:u64,started:u64)->Option<(str,str,str)> needs {http.Client,std.sys.Clock} {
@@ -30,22 +30,31 @@ fn fetch_font(raw:str,cap:u64,started:u64)->Option<(str,str,str)> needs {http.Cl
     }
 }
 
+fn prefer_font_candidate(mut sources:Vec<(str,engine.css.FontSource)>,origin:str,source:engine.css.FontSource) {
+    if engine.url.public_link_target(origin,source.href).is_none() {return}
+    for i in 0u64..sources.len() {
+        if sources[i].1.family==source.family {
+            if source.coverage>=sources[i].1.coverage {sources[i]=(origin.clone(),source.clone())}
+            return
+        }
+    }
+    if sources.len()<8u64 {sources.push((origin.clone(),source.clone()))}
+}
 pub fn fetch_fonts(base:str,html:str,styles:Vec<bloodium.ipc.StylesheetResource>,started:u64)->Vec<bloodium.ipc.FontResource> needs {http.Client,std.sys.Clock} {
     if engine.url.public_https(base).is_none() || html.len()>bloodium.ipc.MAX_REQUEST {return []}
     let doc=engine.html.parse(html)
     let sources:Vec<(str,engine.css.FontSource)>=[]
+    let visited=0u64
     for node in engine.dom.get_elements_by_tag_name(doc,"style",doc.root) {
-        if sources.len()>=8u64 {break}
+        if visited>=8u64 {break}
+        visited+=1u64
         for source in engine.css.font_sources(engine.dom.text_content(doc,node)) {
-            if sources.len()>=8u64 {break}
-            sources.push((base.clone(),source.clone()))
+            prefer_font_candidate(mut sources,base,source)
         }
     }
     for sheet in styles {
-        if sources.len()>=8u64 {break}
         for source in engine.css.font_sources(sheet.css) {
-            if sources.len()>=8u64 {break}
-            sources.push((sheet.url.clone(),source.clone()))
+            prefer_font_candidate(mut sources,sheet.url,source)
         }
     }
     let out:Vec<bloodium.ipc.FontResource>=[]
