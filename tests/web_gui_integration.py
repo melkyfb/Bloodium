@@ -110,8 +110,8 @@ try:
                 time.sleep(.1);return True
             time.sleep(.025)
         return False
-    def wait_color(expected):
-        for _ in range(200):
+    def wait_color(expected, attempts=200):
+        for _ in range(attempts):
             img=x.XGetImage(d,w,700,140,1,1,0xffffffff,2);assert img
             actual=x.XGetPixel(img,0,0);x.XDestroyImage(img)
             if actual==expected:return
@@ -139,14 +139,14 @@ try:
     wait_color(0x1d3557)
     # Public shell has a dedicated non-overlapping status strip, unlike
     # the legacy trusted fixture. Inspect only our own test window.
-    img=x.XGetImage(d,w,790,55,1,1,0xffffffff,2);assert img
+    img=x.XGetImage(d,w,790,87,1,1,0xffffffff,2);assert img
     actual=x.XGetPixel(img,0,0);x.XDestroyImage(img)
     assert actual==0x131a24, f'expected dedicated status strip, got {actual:06x}'
     if resize(960,720):
-        img=x.XGetImage(d,w,900,55,1,1,0xffffffff,2);assert img
+        img=x.XGetImage(d,w,900,87,1,1,0xffffffff,2);assert img
         actual=x.XGetPixel(img,0,0);x.XDestroyImage(img)
         assert actual==0x131a24, f'chrome does not track larger window: {actual:06x}'
-        assert resize(800,676), geometry()
+        assert resize(800,708), geometry()
         print('ok - public window resize expands chrome; fixed verified content remains clipped')
     elif os.environ.get('REQUIRE_GUI_RESIZE')=='1':
         raise AssertionError(f'window manager did not allow requested size: {geometry()}')
@@ -214,13 +214,13 @@ try:
         print('ok - full renderer pipe times out, reaps child and preserves prior frame')
         address('https://example.com/links');wait_color(0x315270)
         before=len(calls())
-        click(70,136);time.sleep(.25)
-        click(70,176);time.sleep(.25)
+        click(70,168);time.sleep(.25)
+        click(70,208);time.sleep(.25)
         assert len(calls())==before, 'external or script link sent to network'
-        click(70,96);wait_color(0x614263)
+        click(70,128);wait_color(0x614263)
         assert calls()[-1]=='https://example.com/next'
         click(25);wait_color(0x315270)
-        before=len(calls());click(70,216);wait_calls(before+1)
+        before=len(calls());click(70,248);wait_calls(before+1)
         time.sleep(.25);wait_color(0x315270)
         print('ok - clicks follow same-origin HTTPS links; external, script and forged redirect blocked')
         address('https://example.com/styles');wait_color(0x287755)
@@ -229,6 +229,18 @@ try:
         print('ok - linked CSS renders with cascade order; forged resource keeps prior frame')
         address('https://example.com/image');wait_color(0xff0000)
         print('ok - isolated GUI paints decoded static image')
+        before=len(calls())
+        key(ord('t'),4);wait_color(0x1d3557,20)
+        assert len(calls())==before
+        address('https://example.com/next');wait_color(0x614263)
+        key(0xff09,4);wait_color(0xff0000)
+        wait_calls(before+2);assert calls()[-1]=='https://example.com/image'
+        key(ord('w'),4);wait_color(0x614263)
+        wait_calls(before+3);assert calls()[-1]=='https://example.com/next'
+        pid=slow()
+        key(ord('t'),4);reaped(pid);wait_color(0x1d3557)
+        key(ord('w'),4);wait_color(0x614263)
+        print('ok - bounded tabs retain independent addresses and pixels; switching cancels obsolete acquisitions')
         address('https://example.com/forgedintent');wait_color(0x345678)
         n=len(calls())
         click(300,150)
