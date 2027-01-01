@@ -236,3 +236,33 @@ declaration on a tie. This is not general per-character CSS font matching.
 and selected the same-origin Manrope Latin and Instrument Sans Latin
 WOFF2 URLs instead of the Cyrillic face. Both remain unsupported variable
 fonts until axis/variation handling is implemented.
+
+### Variable-font primitives (not connected to author-font rendering)
+
+Implemented and tested the first bounded one-axis OpenType variation
+primitives against the [fvar](https://learn.microsoft.com/en-us/typography/opentype/spec/fvar),
+[avar](https://learn.microsoft.com/en-us/typography/opentype/spec/avar),
+[common variation formats](https://learn.microsoft.com/en-us/typography/opentype/spec/otvarcommonformats)
+and [gvar](https://learn.microsoft.com/en-us/typography/opentype/spec/gvar)
+specifications:
+
+- Validate a single registered wght axis, signed fixed 16.16 bounds and
+  named instances; normalize CSS weight to F2Dot14 with bounded avar
+  segment interpolation. Unsupported axes/versions and malformed maps
+  fail closed. The Manrope Latin resource declares 200..800 (default 200);
+  independent FontTools normalization gives weight 400 = 5461 and
+  700 = 13653 in F2Dot14, matching the tested Blood implementation.
+- Decode gvar packed point-number and signed byte/word/zero delta runs,
+  including repeated indices and all-points encoding. Reject out-of-range
+  points, truncated or overlong runs, and unsupported delta modes; advance
+  the caller's cursor only after complete decoding.
+- Infer omitted simple-outline deltas contour-by-contour in linear time
+  from original coordinates. Test wrapping across contour ends,
+  single-reference propagation, equal-coordinate cases, and no-reference
+  contours; do not infer phantom/composite point deltas.
+- 208 Blood tests pass. This is a validated implementation foundation only.
+  The next gate is the gvar header/tuple parser, per-region scalar and
+  accumulation, phantom and composite points, HVAR metrics, font-weight
+  propagation and independent static-instance pixel comparison. The
+  renderer still rejects variable WOFF2; no screenshot claim of Manrope
+  instancing is made.
