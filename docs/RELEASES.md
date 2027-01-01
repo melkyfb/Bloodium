@@ -4,7 +4,7 @@ These are experimental test packages, not production browsers. Do not use them
 for untrusted web pages, accounts, passwords or personal browsing. No audited TLS, full web standards or production sandbox
 assurance. In addition to trusted local fixtures and loopback HTTP, Linux
 supports opt-in static public HTTPS through a dedicated worker with remote
-scripting disabled and a 4,072-byte HTML cap. This is not general web browsing.
+scripting disabled and a 64 KiB HTML cap. This is not general web browsing.
 
 | Archive | Platform | Included |
 | --- | --- | --- |

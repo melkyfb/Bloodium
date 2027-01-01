@@ -11,7 +11,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Dns
     if args[0]=="--experimental-https" {
         return provide {tls.Unaudited,http.DnsLookup,http.ClientFetch(http.ClientFetchConfig.default())} {
             let page=try {net.web.fetch_https(args[1])?} catch {_=>{std.sys.Stdio.eprintln("Public HTTPS acquisition rejected");return 2u8}}
-            if page.html.len()>MAX_HTML {return 3u8}
+            if page.html.len()>bloodium.ipc.MAX_REQUEST {return 3u8}
             try {std.sys.Stdio.write_out(std.json.encode(page))?;0u8} catch {_=>4u8}
         }
     }

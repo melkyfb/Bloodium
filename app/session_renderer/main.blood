@@ -4,11 +4,37 @@ namespace app.session_renderer
 
 enum ReadFrame { Eof, Bad, Message(bloodium.ipc.SessionRequest) }
 
-fn read_frame() -> ReadFrame needs { std.sys.Stdio } {
+fn read_exact(mut data:std.bytes.Bytes,length:u64)->bool needs {std.sys.Stdio} {
+    while data.len()<length {
+        let n=try {std.sys.Stdio.read_in_max(mut data,length-data.len())?} catch {std.sys.IoError{..}=>return false}
+        if n==0u64 {return false}
+    }
+    true
+}
+
+fn read_frame(allow_stream:bool) -> ReadFrame needs { std.sys.Stdio } {
     let data = std.bytes.Bytes.new()
     while data.len() < bloodium.ipc.HEADER_SIZE {
         let n = try { std.sys.Stdio.read_in_max(mut data, bloodium.ipc.HEADER_SIZE - data.len())? } catch { std.sys.IoError { .. } => return .Bad }
         if n == 0u64 { return if data.len() == 0u64 { .Eof } else { .Bad } }
+    }
+    if allow_stream {
+        if bloodium.ipc.stream_total(data.view_of()) is .Some(total) {
+            // The BLS2 begin header carries total size, not a body. Read
+            // each exact chunk only after validating its correlated header.
+            let initial_epoch=bloodium.ipc.stream_epoch(data.view_of())
+            let body=std.bytes.Bytes.with_capacity(total)
+            let index=0u16
+            while body.len()<total {
+                let head=std.bytes.Bytes.new()
+                if !read_exact(mut head,bloodium.ipc.HEADER_SIZE) {return .Bad}
+                let .Some(size)=bloodium.ipc.stream_chunk_size(head.view_of(),initial_epoch,index,total-body.len()) else {return .Bad}
+                if !read_exact(mut body,body.len()+size) {return .Bad}
+                index+=1u16
+            }
+            let html=try {body.to_str()?} catch {std.Malformed{..}=>return .Bad}
+            return .Message(bloodium.ipc.SessionRequest{kind:1u8,id:1u32,epoch:initial_epoch,x:0u16,y:0u16,run_js:false,html:html})
+        }
     }
     let .Some(size) = bloodium.ipc.session_request_size(data.view_of()) else { return .Bad }
     let length = bloodium.ipc.HEADER_SIZE + size
@@ -30,14 +56,14 @@ fn respond(s: bloodium.DocumentSession, id: u32, epoch: u32, link: bloodium.ipc.
 
 pub fn main() -> u8 needs { std.sys.Stdio } {
     if !provide { bloodium.sandbox.Kernel } { bloodium.sandbox.install() } { return 5u8 }
-    let .Message(load) = read_frame() else { return 2u8 }
+    let .Message(load) = read_frame(true) else { return 2u8 }
     if load.kind != 1u8 { return 2u8 }
     let doc = bloodium.open_session(load.html, 800u64, 600u64, load.run_js)
     let id = 1u32
     let epoch = load.epoch
     if !respond(doc, id, epoch, bloodium.ipc.LinkIntent.Noop) { return 3u8 }
     loop {
-        let result = read_frame()
+        let result = read_frame(false)
         if result is .Eof { return 0u8 }
         let .Message(req) = result else { return 2u8 }
         if id >= bloodium.ipc.SESSION_MAX_MESSAGES || req.id != id + 1u32 || req.epoch != epoch || req.kind == 1u8 { return 2u8 }

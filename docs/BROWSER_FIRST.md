@@ -27,7 +27,9 @@ claim of completion.
    (implemented first in this milestone); then isolated worker, final URL
    metadata and remote static GUI navigation (implemented). Bounded nonblocking
    acquisition, explicit cancel and worker reaping are now implemented in the
-   Linux lab; streaming larger documents and deterministic TLS fixtures remain.
+   Linux lab; BLS2 raises static HTML to 64 KiB with correlated chunks.
+   Streaming external resources, asynchronous rendering and deterministic TLS
+   fixtures remain.
    Broaden HTTP semantics only
    under explicit policy. Prohibit remote scripting until isolation is proven.
 2. **Web compatibility in vertical slices:** compare reproducible local and

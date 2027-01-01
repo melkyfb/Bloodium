@@ -16,7 +16,8 @@ url=sys.argv[2]; result={{'url':url,'html':'<p>safe</p>','status':200,'redirects
 if url.endswith('/redirect'):result.update(url='https://other.example/final',redirects=1)
 if url.endswith('/forged'):result.update(url='https://other.example/final')
 if url.endswith('/downgrade'):result.update(url='http://example.com/',redirects=1)
-if url.endswith('/large'):result.update(html='x'*4073)
+if url.endswith('/large'):result.update(html='x'*65537)
+if url.endswith('/max'):result.update(html='x'*65536)
 if url.endswith('/duplicate'):print('{{"url":"https://example.com/","html":"","status":200,"redirects":0,"redirects":1}}',end='');sys.exit(0)
 sys.stdout.write(json.dumps(result,separators=(',',':')))
 """)
@@ -27,6 +28,7 @@ sys.stdout.write(json.dumps(result,separators=(',',':')))
     print('ok - HTTPS broker rejects invalid or credentialed addresses before worker spawn')
     r=run(worker,'https://example.com/redirect');assert r.returncode==0 and json.loads(r.stdout)['url']=='https://other.example/final'
     r=run(worker,'https://example.com/ok');assert r.returncode==0 and json.loads(r.stdout)['html']=='<p>safe</p>'
+    r=run(worker,'https://example.com/max');assert r.returncode==0 and len(json.loads(r.stdout)['html'])==65536
     print('ok - public HTTPS acquisition returns bounded validated final URL and HTML')
     for suffix in ['forged','downgrade','large','duplicate']:
         r=run(worker,'https://example.com/'+suffix);assert r.returncode!=0 and not r.stdout,(suffix,r.stdout,r.stderr)

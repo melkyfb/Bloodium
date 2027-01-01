@@ -24,6 +24,8 @@ if url.endswith('/slow') or url.endswith('/timeout'):
     time.sleep(30 if url.endswith('/timeout') else 8)
     result.update(html='<style>html,body{{background:#aa0000}}</style>')
 if url.endswith('/segmented'):result.update(html='<style>html,body{{background:#315270}}</style>')
+if url.endswith('/stallrenderer'):Path({str(log)+'-stall'!r}).touch()
+if url.endswith('/large') or url.endswith('/stallrenderer'):result.update(html='<!--'+'x'*65000+'--><style>body{{margin:0;background:#426384}}</style>')
 raw=json.dumps(result,separators=(',',':'))
 if url.endswith('/segmented'):
     sys.stdout.write(raw[:15]);sys.stdout.flush();time.sleep(.35)
@@ -32,6 +34,21 @@ else:sys.stdout.write(raw)
 """)
 worker.chmod(0o700)
 network=Path(os.environ['NETWORK']).resolve() if real else worker
+if not real:
+    proxy=Path(tmp.name)/'renderer'
+    proxy.write_text(f"""#!/usr/bin/python3
+import os,time
+from pathlib import Path
+marker=Path({str(log)+'-stall'!r})
+if marker.exists():
+    marker.unlink()
+    Path({str(log)+'-rendererpid'!r}).write_text(str(os.getpid()))
+    time.sleep(30)
+else:
+    os.execv({str(renderer)!r},[{str(renderer)!r}])
+""")
+    proxy.chmod(0o700)
+    renderer=proxy
 p=subprocess.Popen([str(browser),'--experimental-web-ui',str(renderer),str(network)],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
 try:
     for _ in range(100):
@@ -128,6 +145,16 @@ try:
         reaped(pid,14)
         wait_color(0x315270)
         print('ok - expired worker is reaped and previous frame survives')
+        address('https://example.com/large');wait_color(0x426384)
+        print('ok - browser renders a large static HTTPS document via BLS2')
+        address('https://example.com/stallrenderer')
+        until=time.monotonic()+3
+        marker=Path(str(log)+'-rendererpid')
+        while not marker.exists() and time.monotonic()<until:time.sleep(.025)
+        assert marker.exists(), 'stalled renderer did not start'
+        reaped(int(marker.read_text()),7)
+        wait_color(0x426384)
+        print('ok - full renderer pipe times out, reaps child and preserves prior frame')
         pid=slow()
     protocols=x.XInternAtom(d,b'WM_PROTOCOLS',0);delete=x.XInternAtom(d,b'WM_DELETE_WINDOW',0)
     e=(C.c_ulong*24)();e[0]=33;e[2]=1;e[3]=d;e[4]=w;e[5]=protocols;e[6]=32;e[7]=delete

@@ -96,3 +96,41 @@ for command in [frame(2,1,9,80,55),frame(2,2,9,800,55),frame(3,2,9,y=16385),fram
         assert p.wait(timeout=5)!=0 and not p.stdout.read()
     finally:stop(p)
 print('ok - replay, out-of-viewport click, oversized scroll and partial command rejected')
+
+# BLS2: a length-bearing static load followed by exact correlated chunks.
+CAP=65536
+CHUNK=4072
+def stream_head(kind,epoch,index,size,flags=0):
+    return H.pack(b'BLS2',2,kind,flags,0,1,epoch,index,0,size)
+def stream_load(body,epoch=21):
+    return stream_head(1,epoch,0,len(body))+b''.join(
+        stream_head(5,epoch,i,len(body[pos:pos+CHUNK]))+body[pos:pos+CHUNK]
+        for i,pos in enumerate(range(0,len(body),CHUNK)))
+prefix=b'<!--'
+suffix=b'--><style>body{margin:0;background:#315270}</style><p>streamed</p>'
+large=prefix+b'x'*(CHUNK-1-len(prefix))+'é'.encode()+b'x'*(CAP-CHUNK-1-len(suffix))+suffix
+assert len(large)==CAP
+p=start()
+try:
+    send(p,stream_load(large))
+    _,_,pixels=reply(p,1,21)
+    assert rgb(pixels,80,55)=='315270'
+    send(p,frame(3,2,21,y=0));reply(p,2,21)
+    p.stdin.close();assert p.wait(timeout=5)==0
+    print('ok - BLS2 loads exactly 64 KiB with subsequent BLS1 commands')
+finally:stop(p)
+for bad in [
+    stream_head(1,21,0,CAP+1),
+    stream_head(1,21,0,5,flags=1),
+    stream_head(1,21,0,5)+stream_head(5,22,0,5)+b'hello',
+    stream_head(1,21,0,5)+stream_head(5,21,1,5)+b'hello',
+    stream_head(1,21,0,5)+stream_head(5,21,0,6)+b'hello!',
+    stream_head(1,21,0,5)+stream_head(5,21,0,5)+b'hell',
+    stream_head(1,21,0,1)+stream_head(5,21,0,1)+b'\xff',
+]:
+    p=start()
+    try:
+        send(p,bad);p.stdin.close()
+        assert p.wait(timeout=5)!=0 and not p.stdout.read()
+    finally:stop(p)
+print('ok - BLS2 rejects oversized, scripts, stale epoch, sequence, length, truncated or invalid UTF-8')

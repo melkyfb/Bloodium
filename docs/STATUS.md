@@ -274,7 +274,10 @@ frame arrive. Escape, newer navigation, or window close abort and reap the
 owned worker. Deadline expiration does likewise. Segmented responses are
 accepted only after EOF and successful process exit; mismatched generations
 cannot commit. Local GUI tests cover stalled workers, supersession, segmented
-output, expiration and close. The renderer's initial pipe still caps HTML
-at 4,072 bytes and renderer operations can block up to five seconds.
-Larger streaming documents and asynchronous rendering are next. The network worker has resource and descriptor
+output, expiration and close. The BLS2 static load now transfers up to 64 KiB in correlated, bounded
+chunks, validates UTF-8 only after assembly, and rejects malformed or truncated
+streams. Legacy BLS1 remains for small/trusted fixtures. A stopped renderer
+is aborted after a bounded input write deadline. Renderer operations remain
+synchronous (five seconds for write, then five seconds for response);
+asynchronous rendering and larger resource streaming are next. The network worker has resource and descriptor
 limits, not kernel-level network confinement. The TLS provider is unaudited.
