@@ -19,6 +19,12 @@ struct Report {
     pub transaction_roundtrip: bool
     pub transaction_isolated: bool
     pub transaction_rollback: bool
+    pub message_fifo: bool
+    pub message_isolated: bool
+    pub message_sender_verified: bool
+    pub message_stale_denied: bool
+    pub message_not_persisted: bool
+    pub message_quota: bool
     pub runtime_enabled: bool
 }
 
@@ -109,6 +115,53 @@ fn transaction_demo() -> TransactionReport fails { extensions.registry.RegistryE
     TransactionReport{roundtrip:ok && restored,isolated:isolated,rollback:rollback}
 }
 
+@derive(Copy)
+struct MessageReport {
+    fifo: bool
+    isolated: bool
+    sender: bool
+    stale: bool
+    ephemeral: bool
+    quota: bool
+}
+
+fn message_demo() -> MessageReport fails { extensions.registry.RegistryError } {
+    let r=extensions.registry.new_registry(4u64,1u64)?
+    let m=r###"{"manifest_version":3,"name":"Message demo","version":"1","background":{"service_worker":"worker.js"},"content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}"###
+    let bundle:Vec<extensions.registry.PackageFile>=[extensions.registry.PackageFile{path:"content.js",content:""},extensions.registry.PackageFile{path:"worker.js",content:""}]
+    let a=extensions.registry.install(mut r,m,bundle)?
+    let b=extensions.registry.install(mut r,m,bundle)?
+    extensions.registry.grant_origin(mut r,a,"https://example.com")?
+    let pa=extensions.registry.principal(r,a)?
+    let pb=extensions.registry.principal(r,b)?
+    let url="https://example.com/demo"
+    let live:Vec<extensions.registry.LiveDocument>=[extensions.registry.LiveDocument{tab:9u64,epoch:2u64,url:url.clone()}]
+    let nav:Vec<extensions.registry.LiveDocument>=[extensions.registry.LiveDocument{tab:9u64,epoch:3u64,url:url.clone()}]
+    let t=extensions.registry.plan_content(r,pa,9u64,2u64,url)?
+    extensions.registry.enqueue_message(mut r,t,9u64,2u64,url,r###"{ "tab": 999, "hello": true }"###)?
+    extensions.registry.enqueue_message(mut r,t,9u64,2u64,url,"42")?
+    let isolated=extensions.registry.take_message(mut r,pb,live)? is .None
+    let .Some(first)=extensions.registry.take_message(mut r,pa,live)? else { fail extensions.registry.RegistryError.BadValue }
+    let .Some(second)=extensions.registry.take_message(mut r,pa,live)? else { fail extensions.registry.RegistryError.BadValue }
+    let fifo=first.json==r###"{"tab":999,"hello":true}"### && second.json=="42" && extensions.registry.take_message(mut r,pa,live)? is .None
+    let sender=first.tab==9u64 && first.epoch==2u64 && first.url==url
+    extensions.registry.enqueue_message(mut r,t,9u64,2u64,url,"1")?
+    let dropped=extensions.registry.take_message(mut r,pa,nav)? is .None
+    let old=(try extensions.registry.enqueue_message(mut r,t,9u64,3u64,url,"1")) is .Err(extensions.registry.RegistryError.Denied)
+    for i in 0u64..extensions.registry.MESSAGE_MAX_COUNT {
+        extensions.registry.enqueue_message(mut r,t,9u64,2u64,url,"$i")?
+    }
+    let quota=(try extensions.registry.enqueue_message(mut r,t,9u64,2u64,url,"99")) is .Err(extensions.registry.RegistryError.Quota)
+    let recovered=extensions.registry.decode_snapshot(extensions.registry.encode_snapshot(r)?,4u64,2u64)?
+    let ids=extensions.registry.installed_ids(recovered)
+    let ephemeral=extensions.registry.take_message(mut recovered,extensions.registry.principal(recovered,ids[0])?,live)? is .None
+    extensions.registry.revoke_origin(mut r,a,"https://example.com")?
+    let revoked=(try extensions.registry.take_message(mut r,pa,live)) is .Err(extensions.registry.RegistryError.Denied)
+    extensions.registry.grant_origin(mut r,a,"https://example.com")?
+    let cleared=extensions.registry.take_message(mut r,extensions.registry.principal(r,a)?,live)? is .None
+    MessageReport{fifo:fifo,isolated:isolated,sender:sender,stale:dropped && old && revoked && cleared,ephemeral:ephemeral,quota:quota}
+}
+
 fn demo() -> Report fails { extensions.registry.RegistryError } {
     let r = extensions.registry.new_registry(1u64,1u64)?
     let a = extensions.registry.install(mut r,SAMPLE,fixture("document.getElementById('out').textContent='Registered extension A';"))?
@@ -133,7 +186,8 @@ fn demo() -> Report fails { extensions.registry.RegistryError } {
     let revoked_storage_denied = denied(r,fresh)
     let api = api_demo()?
     let tx = transaction_demo()?
-    Report {transaction_roundtrip:tx.roundtrip,transaction_isolated:tx.isolated,transaction_rollback:tx.rollback,native_api_isolated:api.isolated,api_callback_deferred:api.deferred,page_api_absent:api.page_absent,api_denied_after_revoke:api.denied,failed_api_rollback:api.rollback,separate_installations:a != b,default_denied:default_denied,isolated_storage:isolated,applied_content:applied,rendered_dom:html,stale_ticket_denied:stale_ticket_denied,revoked_storage_denied:revoked_storage_denied,runtime_enabled:false}
+    let msg = message_demo()?
+    Report {message_fifo:msg.fifo,message_isolated:msg.isolated,message_sender_verified:msg.sender,message_stale_denied:msg.stale,message_not_persisted:msg.ephemeral,message_quota:msg.quota,transaction_roundtrip:tx.roundtrip,transaction_isolated:tx.isolated,transaction_rollback:tx.rollback,native_api_isolated:api.isolated,api_callback_deferred:api.deferred,page_api_absent:api.page_absent,api_denied_after_revoke:api.denied,failed_api_rollback:api.rollback,separate_installations:a != b,default_denied:default_denied,isolated_storage:isolated,applied_content:applied,rendered_dom:html,stale_ticket_denied:stale_ticket_denied,revoked_storage_denied:revoked_storage_denied,runtime_enabled:false}
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio } {

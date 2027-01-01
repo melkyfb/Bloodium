@@ -192,6 +192,38 @@ verify nested values and the callback budget. The native tests also verify write
 installation's unchanged data and rollback on failed callbacks. The full
 runtime remains disabled.
 
+## Broker-owned runtime messaging laboratory
+
+The in-memory registry now models the delivery boundary required for
+`chrome.runtime.sendMessage` / `runtime.onMessage`. It does not expose
+either JavaScript method yet, execute a background worker, or simulate
+responses. A trusted broker can enqueue a canonical JSON message only with a
+current content-script ticket, an active grant and a declared background
+worker. No target installation ID is accepted: the same installation is the
+only possible receiver. The broker binds tab, navigation epoch and URL
+separately from the untrusted payload, which cannot impersonate its sender.
+
+- 16 queued messages per installation; at most 4 KiB canonical JSON and
+  4 KiB sender URL per message. JSON rejects duplicate keys, malformed
+  Unicode/JSON, surplus container depth and oversized data.
+- Delivery consumes the oldest surviving message once. The caller supplies
+  the complete trusted current-document inventory (up to 64 distinct tab
+  IDs). Closed or navigated documents are discarded before delivery.
+  Duplicate tab IDs and invalid inventories are rejected without consuming.
+- Current receiving principal required. Any permission revision or disable
+  clears that installation's pending messages. Uninstall discards the queue;
+  profile snapshots serialize no messages or receiving authority.
+- The current receiver is a trusted in-process fixture, not an authenticated
+  production worker endpoint. A real worker lifecycle, browser-owned tab
+  inventory, interprocess routing, asynchronous replies, event registration,
+  transport timeouts and renderer integration remain future work.
+- External extension IDs, externally connectable web pages and cross-profile
+  routing are not implemented. No background script is executed by this lab.
+
+The real seccomp lab checks same-name installation isolation, ordering,
+sender spoof resistance, stale navigation, revision changes, quota and
+snapshot recovery. Reference: [Chrome message passing](https://developer.chrome.com/docs/extensions/develop/concepts/messaging).
+
 ## Reproduce
 
 ```sh

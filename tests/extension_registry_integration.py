@@ -29,5 +29,9 @@ try:
     print('ok - native set/remove/clear and snapshot recovery keep the correct installation settings')
     assert report['transaction_rollback']
     print('ok - failed native transaction preserves previous settings and DOM')
+    assert report['message_fifo'] and report['message_isolated'] and report['message_sender_verified']
+    print('ok - broker-owned FIFO routes to same installation with verified sender metadata')
+    assert report['message_stale_denied'] and report['message_not_persisted'] and report['message_quota']
+    print('ok - stale documents, permission changes, snapshots and mailbox quotas fail closed')
 finally:
     if p.poll() is None:p.kill();p.wait()

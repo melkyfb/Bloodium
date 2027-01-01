@@ -150,3 +150,16 @@ pre-release when both native build/test jobs succeed. Linux includes the
 registered local X11/XWayland GUI and laboratories; Windows is explicitly
 headless CLI only, with no GUI or renderer sandbox. Windows compatibility is
 not claimed until its native CI succeeds. See [distribution instructions](RELEASES.md).
+
+
+## Runtime messaging broker laboratory
+
+101 Blood unit tests and 134 accumulated integration groups (132 previously
+recorded plus two mailbox groups), 235 aggregated checks. A revision-bound,
+per-installation FIFO accepts only the active content ticket with a declared
+background worker. JSON and sender metadata are independently validated and
+bounded; only the same installation's authorized principal can drain messages.
+Navigation, closed tabs, grants, disable/uninstall and fresh profile recovery
+invalidate queued data. No public JavaScript messaging API, actual background
+worker or production IPC yet. All browser UI and released tags remain unchanged.
+See [extension roadmap](EXTENSIONS_MV3.md).
