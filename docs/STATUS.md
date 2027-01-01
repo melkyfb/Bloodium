@@ -427,3 +427,11 @@ tests passed, native session/viewport/link integrations passed; W3C
 and IANA Chinese/Japanese text renders without site-supplied CJK fonts.
 Four portfolio and LendLoop frames remain byte-identical. No host-font
 file access or author budget changes; Hangul fallback remains pending.
+
+After PR #14: bounded decoded-DOM glyph selection, including numeric
+character references and image alternative text, with initial parsed
+document reused by the session renderer. 278 Blood tests passed; native
+session/viewport/link tests passed, including equal literal and
+character-reference frames. All eight W3C/IANA/portfolio/LendLoop
+captures are byte-identical to PR #14. Computed visibility and dynamic
+font selection remain pending.

@@ -23,10 +23,17 @@ pub fn open_session_styles(html: str, width: u64, height: u64, run_js: bool,exte
 }
 
 pub fn open_session_resources(html:str,width:u64,height:u64,run_js:bool,external:Vec<engine.css.ExternalStyle>,images:Vec<engine.paint.ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>)->DocumentSession {
-    let doc = engine.html.parse(html)
-    let scripts = if run_js { collect_scripts(doc).inline.clone() } else { [] }
-    let vm = engine.js.start_session(doc, scripts)
-    doc = engine.js.session_document(vm)
+    open_session_document_resources(engine.html.parse(html),width,height,run_js,external,images,fonts)
+}
+
+pub fn open_prepared_session_resources(prepared:PreparedDocument,width:u64,height:u64,run_js:bool,external:Vec<engine.css.ExternalStyle>,images:Vec<engine.paint.ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>)->DocumentSession {
+    open_session_document_resources(prepared.doc,width,height,run_js,external,images,fonts)
+}
+
+fn open_session_document_resources(initial_doc:engine.dom.Document,width:u64,height:u64,run_js:bool,external:Vec<engine.css.ExternalStyle>,images:Vec<engine.paint.ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>)->DocumentSession {
+    let scripts = if run_js { collect_scripts(initial_doc).inline.clone() } else { [] }
+    let vm = engine.js.start_session(initial_doc, scripts)
+    let doc = engine.js.session_document(vm)
     let cs = engine.css.compute_document_styles_external(doc,width.to_f64(),height.to_f64(),external)
     apply_image_sizes(doc,mut cs,images)
     apply_font_metrics(mut cs,fonts)
@@ -247,4 +254,51 @@ fn apply_font_metrics(mut cs:engine.css.ComputedStyles,fonts:Vec<gfx.raster.Font
             }
         }
     }
+}
+
+pub struct PreparedDocument {doc:engine.dom.Document,pub glyphs:Vec<u32>}
+
+pub fn prepare_session_document(html:str)->PreparedDocument {
+    let doc=engine.html.parse(html)
+    let glyphs:Vec<u32>=[]
+    if html.len()>65536u64 {return PreparedDocument{doc:doc,glyphs:glyphs}}
+    // Traverse the same decoded initial tree that will be laid out. No
+    // second parse, CSS execution, script evaluation or resource access.
+    // A bounded iterative traversal avoids adding a recursive stack limit.
+    let pending:Vec<engine.dom.NodeId>=[doc.root]
+    let visited=0u64
+    while !pending.is_empty() && glyphs.len()<gfx.raster.MAX_SOURCE_GLYPHS && visited<65536u64 {
+        let .Ok(node)=try pending.pop() else {break}
+        visited+=1u64
+        if !engine.dom.valid(doc,node) {continue}
+        let kind=engine.dom.kind(doc,node)
+        if kind is engine.dom.NodeKind.Text {
+            append_document_glyphs(mut glyphs,engine.dom.text_data(doc,node))
+            continue
+        }
+        if kind is engine.dom.NodeKind.Comment || kind is engine.dom.NodeKind.Doctype {continue}
+        let tag=engine.dom.tag_name(doc,node)
+        if tag=="head" || tag=="script" || tag=="style" || tag=="title" || tag=="template" {continue}
+        if tag=="img" {
+            if engine.dom.get_attr(doc,node,"alt") is .Some(alt) {append_document_glyphs(mut glyphs,alt)}
+        }
+        let i=engine.dom.child_count(doc,node)
+        while i>0u64 && pending.len()<65536u64 {
+            i-=1u64
+            pending.push(engine.dom.child_at(doc,node,i))
+        }
+    }
+    PreparedDocument{doc:doc,glyphs:glyphs}
+}
+
+fn append_document_glyphs(mut glyphs:Vec<u32>,text:str) {
+    for cp in gfx.raster.source_glyphs(text) {
+        if glyphs.len()>=gfx.raster.MAX_SOURCE_GLYPHS {break}
+        if !glyphs.contains(cp) {glyphs.push(cp)}
+    }
+}
+
+test "font preparation selects decoded body text before nonrendering metadata" {
+    let page=prepare_session_document("<html><head><title>Ω</title><style>/* АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ */</style></head><body><!-- δ --><script>var s='Ж';</script><p data-other='β'>&#x4E2D;&#26085; あ</p><img alt='&#x30A2;'></body></html>")
+    assert page.glyphs==[0x4e2du32,0x65e5u32,0x3042u32,0x30a2u32]
 }
