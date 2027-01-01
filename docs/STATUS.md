@@ -458,3 +458,40 @@ flushing earlier drawing requests. It verifies the previous page
 remains visible, the upload destination is offscreen, intermediate
 document offsets are visible, reverse scrolling restores the original
 position, and scrolling does not fetch the page again.
+
+
+## Incremental vertical raster reuse
+
+The persistent renderer keeps at most one raster for a reusable document
+(maximum 1920×1200 RGBA, 9,216,000 bytes retained). Integer vertical scroll
+with overlap moves existing pixel rows in-place using the standard
+overlap-safe copy and paints only the exposed strip. A repeated offset
+reuses the raster without repainting; a jump of at least one viewport,
+a resize, or a JavaScript-driven document/layout mutation requires a
+full repaint. Viewport-dependent fixed-position subtrees, inline SVG
+work budgets and quarter-turn scratch layers use the existing full paint
+path with no retained cache. Eligibility is evaluated once per layout,
+with a bounded traversal. No IPC, CPU, memory or sandbox limit increased.
+
+The native response still transports full validated RGBA frames. The row
+count measures paint area, not presentation FPS; tile indexing, GPU
+layers and asynchronous/damage-only transport remain future work.
+
+Linux release-build local comparison against the alpha.9 renderer,
+11 scroll offsets per fixture, verified 110 byte-identical RGBA frames:
+two synthetic fixtures and four captured public bundle snapshots at
+800×600 and 1600×900. One synthetic 1600×900 run recorded a median
+IPC round trip of 59.67 ms before and 11.53 ms after; W3C's captured
+1600×900 fixture recorded 15.87 ms and 7.87 ms respectively. This is
+an illustrative local measurement, not a browser FPS guarantee.
+The fixed/inline-SVG fallback cases may not get a speedup.
+
+Reproduce synthetic checks with two release-build session renderers:
+
+```sh
+python3 tests/scroll_raster_benchmark.py --baseline /path/to/old-renderer --candidate /path/to/new-renderer
+```
+
+Use `--bundle /path/to/public-document.json` optionally for authorized
+local snapshots (no network). CI additionally checks a continuous BLS3
+scroll chain against a separate renderer forced to fully reflow.

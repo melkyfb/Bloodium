@@ -2,6 +2,11 @@
 /// here, not in the browser shell. External resources and navigation are not fetched.
 namespace bloodium
 
+struct ScrollRaster {
+    offset:u64
+    image:gfx.raster.Image
+}
+
 pub struct DocumentSession {
     vm: engine.js.Session
     scripts_enabled: bool
@@ -14,6 +19,8 @@ pub struct DocumentSession {
     doc: engine.dom.Document
     styles: engine.css.ComputedStyles
     layout: engine.layout.LayoutResult
+    raster_cache:Option<ScrollRaster>
+    scroll_reusable:Option<bool>
 }
 
 pub fn open_session(html:str,width:u64,height:u64,run_js:bool)->DocumentSession {open_session_styles(html,width,height,run_js,[])}
@@ -38,7 +45,7 @@ fn open_session_document_resources(initial_doc:engine.dom.Document,width:u64,hei
     apply_image_sizes(doc,mut cs,images)
     apply_font_metrics(mut cs,fonts)
     let res = engine.layout.layout_document(doc, cs, width.to_f64(), height.to_f64())
-    DocumentSession { vm: vm, scripts_enabled: run_js,external:external.clone(),images:images.clone(),fonts:fonts.clone(), width: width, height: height, scroll: 0u64, doc: doc, styles: cs, layout: res }
+    DocumentSession { vm: vm, scripts_enabled: run_js,external:external.clone(),images:images.clone(),fonts:fonts.clone(), width: width, height: height, scroll: 0u64, doc: doc, styles: cs, layout: res, raster_cache:.None, scroll_reusable:.None }
 }
 
 pub fn session_failed(s: DocumentSession) -> bool { engine.js.session_failed(s.vm) }
@@ -60,6 +67,8 @@ pub fn session_scroll(mut s: DocumentSession, y: u64) {
 /// restarting the document, replaying script or changing its network authority.
 pub fn session_resize(mut s:DocumentSession,w:u64,h:u64)->bool {
     if w==0u64 || h==0u64 || w>1920u64 || h>1200u64 {return false}
+    s.raster_cache=.None
+    s.scroll_reusable=.None
     s.width=w;s.height=h
     s.styles=engine.css.compute_document_styles_external(s.doc,w.to_f64(),h.to_f64(),s.external)
     apply_image_sizes(s.doc,mut s.styles,s.images)
@@ -144,6 +153,8 @@ pub fn session_click_mode(mut s: DocumentSession, x: u64, y: u64, remote:bool) -
     let link = nearest_link(s.doc, node)
     let canceled = false
     if s.scripts_enabled {
+        s.raster_cache=.None
+        s.scroll_reusable=.None
         canceled = engine.js.session_click(mut s.vm, node)
         s.doc = engine.js.session_document(s.vm)
         s.styles = engine.css.compute_document_styles_external(s.doc,s.width.to_f64(),s.height.to_f64(),s.external)
@@ -301,4 +312,55 @@ fn append_document_glyphs(mut glyphs:Vec<u32>,text:str) {
 test "font preparation selects decoded body text before nonrendering metadata" {
     let page=prepare_session_document("<html><head><title>Ω</title><style>/* АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ */</style></head><body><!-- δ --><script>var s='Ж';</script><p data-other='β'>&#x4E2D;&#26085; あ</p><img alt='&#x30A2;'></body></html>")
     assert page.glyphs==[0x4e2du32,0x65e5u32,0x3042u32,0x30a2u32]
+}
+
+/// Fixed-position subtrees are viewport-anchored; inline SVG work budgets
+/// and rotated scratch rasters can depend on the viewport's clip. Keep
+/// those documents on the reference painter until separate layers exist.
+fn scroll_reuse_safe(doc:engine.dom.Document,b:engine.layout.LayoutBox,depth:u64,mut remaining:u64)->bool {
+    if depth>256u64 || remaining==0u64 {return false}
+    remaining-=1u64
+    if b.style.display is engine.css.Display.None || engine.css.completely_clipped(b.style) {return true}
+    if b.style.position is engine.css.Position.Fixed || b.style.quarter_turn!=0u8 || engine.dom.tag_name(doc,b.node)=="svg" {return false}
+    for child in b.children {
+        if !scroll_reuse_safe(doc,child,depth+1u64,mut remaining) {return false}
+    }
+    true
+}
+
+/// Paint a reference viewport or reuse exactly one previously rendered
+/// viewport of the same immutable layout. No full-document allocation.
+/// The row count describes paint area, not CPU time or GPU acceleration.
+pub fn session_raster_cached(mut s:DocumentSession)->(gfx.raster.Image,u64) {
+    let cacheable=s.width>0u64 && s.width<=1920u64 && s.height>0u64 && s.height<=1200u64
+    if !cacheable {s.raster_cache=.None;return (session_raster(s),s.height)}
+    if s.scroll_reusable.is_none() {
+        let remaining=65536u64
+        s.scroll_reusable=.Some(scroll_reuse_safe(s.doc,s.layout.root,0u64,mut remaining))
+    }
+    // Unsupported viewport-dependent paint uses the original full raster path
+    // without a cache allocation or per-frame eligibility-tree walk.
+    if !(s.scroll_reusable??false) {s.raster_cache=.None;return (session_raster(s),s.height)}
+    let old=std.mem.replace(mut s.raster_cache,.None)
+    let painted=s.height
+    let next:Option<gfx.raster.Image>=.None
+    if move old is .Some(cache) {
+        let ScrollRaster{offset,image}=move cache
+        if image.w==s.width && image.h==s.height {
+            let down=s.scroll>=offset
+            let delta=if down {s.scroll-offset} else {offset-s.scroll}
+            if delta==0u64 {
+                next=.Some(move image);painted=0u64
+            } else if delta<s.height {
+                let strip_offset=if down {s.scroll+s.height-delta} else {s.scroll}
+                let strip=engine.paint.paint_scrolled_resources(s.doc,s.styles,s.layout,delta,strip_offset,s.images,s.fonts)
+                next=gfx.raster.merge_scroll_strip(move image,strip,down)
+                if next.is_some() {painted=delta}
+            }
+        }
+    }
+    let img=if move next is .Some(raster) {move raster} else {session_raster(s)}
+    // One cache is retained per renderer, not per tab, page or scroll position.
+    s.raster_cache=.Some(ScrollRaster{offset:s.scroll,image:img.clone()})
+    (move img,painted)
 }

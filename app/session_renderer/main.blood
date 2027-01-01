@@ -51,9 +51,9 @@ fn read_frame(allow_stream:bool) -> ReadFrame needs { std.sys.Stdio } {
     .Message(req)
 }
 
-fn respond(s: bloodium.DocumentSession, id: u32, epoch: u32, link: bloodium.ipc.LinkIntent,responsive:bool) -> bool needs { std.sys.Stdio } {
+fn respond(mut s: bloodium.DocumentSession, id: u32, epoch: u32, link: bloodium.ipc.LinkIntent,responsive:bool) -> bool needs { std.sys.Stdio } {
     if bloodium.session_failed(s) { return false }
-    let img = bloodium.session_raster(s)
+    let (img,_painted_rows) = bloodium.session_raster_cached(mut s)
     let scroll=bloodium.session_offset(s).to_u16()
     let maximum=bloodium.session_max_scroll(s).to_u16()
     let data=if responsive {
@@ -101,7 +101,7 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
     let id = 1u32
     let epoch = load.epoch
     let responsive=false
-    if !respond(doc, id, epoch, bloodium.ipc.LinkIntent.Noop,responsive) { return 3u8 }
+    if !respond(mut doc, id, epoch, bloodium.ipc.LinkIntent.Noop,responsive) { return 3u8 }
     loop {
         let result = read_frame(false)
         if result is .Eof { return 0u8 }
@@ -128,6 +128,6 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
             responsive=true
         }
         else { return 2u8 }
-        if !respond(doc, id, epoch, link,responsive) { return 3u8 }
+        if !respond(mut doc, id, epoch, link,responsive) { return 3u8 }
     }
 }
