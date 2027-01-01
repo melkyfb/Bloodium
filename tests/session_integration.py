@@ -301,3 +301,21 @@ variable_doc['html']=variable_doc['html'].replace('AAAA','‹‹‹‹')
 punctuation=font_frame(ttf_extra_punctuation(),'font/ttf')
 assert punctuation==latin
 print('ok - author Unicode punctuation uses its exact glyph and advance')
+
+# A raw TTF above the former 512 KiB limit still paints the original
+# glyph in the sandbox. The compressed path must retain its smaller cap.
+variable_doc['html']=variable_doc['html'].replace('‹‹‹‹','AAAA')
+raw=ttf()
+large=raw+b'\0'*(600000-len(raw))
+assert font_frame(large,'font/ttf')==font_frame(raw,'font/ttf')
+print('ok - larger raw TrueType renders identical glyph pixels')
+
+# A source-selected Greek glyph must use the exact original outline and
+# advance; the fixed supplemental punctuation set did not cover delta.
+from fixtures.font_fixture import ttf_extra_greek
+variable_doc['html']=variable_doc['html'].replace('‹‹‹‹','AAAA')
+latin=font_frame(ttf_extra_greek(),'font/ttf')
+variable_doc['html']=variable_doc['html'].replace('AAAA','δδδδ')
+greek=font_frame(ttf_extra_greek(),'font/ttf')
+assert greek==latin
+print('ok - selected Greek glyph uses matching original pixels')

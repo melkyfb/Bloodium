@@ -77,13 +77,42 @@ fn outline_mask_profile(edges:Vec<Segment>,advance:f64,ascent:f64,descent:f64,mw
 }
 
 pub fn font_atlas(raw:[u8],key:u64)->Option<FontAtlas> {
-    font_atlas_profile(raw,key,8u64,16u64)
+    font_atlas_profile(raw,key,8u64,16u64,[])
 }
 fn author_font_atlas(raw:[u8],key:u64)->Option<FontAtlas> {
-    font_atlas_profile(raw,key,64u64,96u64)
+    font_atlas_profile(raw,key,64u64,96u64,[])
 }
-fn font_atlas_profile(raw:[u8],key:u64,mw:u64,mh:u64)->Option<FontAtlas> {
-    if raw.len==0u64 || raw.len>524288u64 || key==0u64 {return .None}
+pub const MAX_SOURCE_GLYPHS:u64=32u64
+pub const MAX_AUTHOR_EXTRA_GLYPHS:u64=61u64
+
+fn simple_script_scalar(cp:u32)->bool {
+    (cp>=0x100u32 && cp<=0x24fu32) || (cp>=0x370u32 && cp<=0x3ffu32) ||
+    (cp>=0x400u32 && cp<=0x52fu32) || (cp>=0x1f00u32 && cp<=0x1fffu32)
+}
+
+/// A fixed-size unique set drawn from bounded HTML source; only simple
+/// Latin extended, Greek and Cyrillic scalars. Complex-script shaping,
+/// bidi and arbitrary combining marks are deliberately not inferred.
+pub fn source_glyphs(html:str)->Vec<u32> {
+    if html.len()>65536u64 {return []}
+    let out:Vec<u32>=[]
+    let i=0u64
+    while i<html.len() && out.len()<MAX_SOURCE_GLYPHS {
+        let d=std.text.decode_char(html,i)
+        let cp:u32=d.c
+        if simple_script_scalar(cp) && !out.contains(cp) {out.push(cp)}
+        i+=d.len
+    }
+    out
+}
+
+fn author_font_atlas_selected(raw:[u8],key:u64,selected:Vec<u32>)->Option<FontAtlas> {
+    font_atlas_profile(raw,key,64u64,96u64,selected)
+}
+
+fn font_atlas_profile(raw:[u8],key:u64,mw:u64,mh:u64,selected:Vec<u32>)->Option<FontAtlas> {
+    if raw.len==0u64 || raw.len>2097152u64 || key==0u64 {return .None}
+    if raw.len>524288u64 && std.bytes.load_u32_be(raw,0u64)!=0x00010000u32 {return .None}
     let face=try {text.font.Face.from_bytes(raw)?} catch {text.font.Error{..}=>return .None}
     if face.outline_format()!=text.font.OutlineFormat.TrueType {return .None}
     let metrics=face.metrics()
@@ -100,6 +129,11 @@ fn font_atlas_profile(raw:[u8],key:u64,mw:u64,mh:u64)->Option<FontAtlas> {
     // Selected punctuation and symbols used by ordinary European text.
     // The base Latin-1 indices and bundled asset format remain unchanged.
     for cp in [0x2010u32,0x2011u32,0x2012u32,0x2013u32,0x2014u32,0x2015u32,0x2018u32,0x2019u32,0x201au32,0x201cu32,0x201du32,0x201eu32,0x2022u32,0x2026u32,0x2030u32,0x2032u32,0x2033u32,0x2039u32,0x203au32,0x20acu32,0x2122u32,0x2190u32,0x2191u32,0x2192u32,0x2193u32,0x2212u32,0x2215u32,0x2713u32,0xfffdu32] {codepoints.push(cp)}
+    let added=0u64
+    for cp in selected {
+        if added>=MAX_SOURCE_GLYPHS {break}
+        if simple_script_scalar(cp) && !codepoints.contains(cp) {codepoints.push(cp);added+=1u64}
+    }
     for cp in codepoints {
         let mask=no_mask()
         let advance_em=512u16
@@ -199,7 +233,7 @@ const BUNDLED_COUNT:u64=224u64
 const BUNDLED_BYTES:u64=BUNDLED_COUNT*(3u64+BUNDLED_W*BUNDLED_H)
 
 pub fn bundled_atlas_source(raw:[u8])->Option<str> {
-    let .Some(atlas)=font_atlas_profile(raw,BUNDLED_REGULAR_KEY,BUNDLED_W,BUNDLED_H) else {return .None}
+    let .Some(atlas)=font_atlas_profile(raw,BUNDLED_REGULAR_KEY,BUNDLED_W,BUNDLED_H,[]) else {return .None}
     let bytes=std.bytes.Bytes.new()
     for i in 0u64..BUNDLED_COUNT {
         bytes.push_u16_le(atlas.advances[i])
@@ -330,4 +364,13 @@ test "HTML font masks preserve the face vertical em metric without changing adva
         if fresh {new_rows+=1u64}
     }
     assert new_rows>old_rows+5u64
+}
+
+test "source glyph selection is deduplicated restricted and capped" {
+    let codes=source_glyphs("δδ Привет 中文 العربية")
+    assert codes.contains(0x3b4u32) && codes.contains(0x41fu32)
+    assert codes.len()==7u64
+    assert !codes.contains(0x4e2du32) && !codes.contains(0x627u32)
+    assert source_glyphs("АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежз").len()==MAX_SOURCE_GLYPHS
+    assert source_glyphs(std.text.repeat("δ",40000u64)).len()==0u64
 }

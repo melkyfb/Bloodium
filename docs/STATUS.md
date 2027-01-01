@@ -351,3 +351,8 @@ now align horizontally with the Firefox reference.
 Post-alpha.6: unsized missing image alt text and equal-coverage upright
 author font priority. 251 tests passed; fresh IANA HTTPS acquisition and
 all four previous screenshots verified. Resource limits are unchanged.
+
+Post-alpha.6: bounded larger raw TrueType acquisition, two-font aggregate
+2.5 MiB, unchanged WOFF/WOFF2 caps and up to 32 source-selected simple-script
+glyphs. 253 tests passed; IANA Noto and IBM Plex Mono fetched/rendered,
+Russian and Greek label glyphs now visible; complex scripts remain pending.

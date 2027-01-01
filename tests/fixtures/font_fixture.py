@@ -69,3 +69,20 @@ def ttf_variable_550():
 def ttf_extra_punctuation():
     """Original rectangle fixture mapped to both A and U+2039."""
     return bytes.fromhex("000100000007004000020030636d61704042e0850000010000000034676c796603be067c0000013c0000002268656164c4ee6cbe0000007c0000003668686561057a0193000000b400000024686d747804b00064000000f8000000086c6f63610011000000000134000000066d61787000040006000000d8000000200001000000010000ad640aa05f0f3cf5000003e8000000007c25b08000000000e75d789d00000000025802bc000000080002000000000000000100000320ff38000002580000000002580001000000000000000000000000000000020001000000020004000100000000000200000000000000000000000000000000025800000258006400000001000300010000000c000400280000000600040001000200412039ffff000000412039ffffffc0dfc80001000000000000000000000011000000010064000001f402bc0003000001010101006401900000fe700000000002bc00000000")
+
+def ttf_extra_greek():
+    """Original rectangle font maps A and Greek lowercase delta to one glyph."""
+    raw=bytearray(ttf_extra_punctuation())
+    for i in range(7):
+        tag,_,off,size=struct.unpack_from('>4sIII',raw,12+i*16)
+        if tag==b'cmap':
+            table=bytes(raw[off:off+size]).replace(b'\x20\x39',b'\x03\xb4').replace(b'\xdf\xc8',b'\xfc\x4d')
+            raw[off:off+size]=table
+            struct.pack_into('>I',raw,12+i*16+4,sum(struct.unpack('>13I',table))&0xffffffff)
+        elif tag==b'head':
+            head=off
+    struct.pack_into('>I',raw,head+8,0)
+    padded=raw+b'\0'*((-len(raw))%4)
+    checksum=sum(struct.unpack('>'+('I'*(len(padded)//4)),padded))&0xffffffff
+    struct.pack_into('>I',raw,head+8,(0xb1b0afba-checksum)&0xffffffff)
+    return bytes(raw)

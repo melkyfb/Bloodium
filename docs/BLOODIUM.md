@@ -134,3 +134,8 @@ The bounded font-source selector prefers upright faces on equal
 coverage, and an unsized unavailable image can render its HTML alt
 text. Full font-style matching, complex-script shaping and external SVG
 remain outside this profile.
+
+The raw TrueType input cap is 2 MiB, with 2.5 MiB aggregate and two
+resources; compressed WOFF profiles retain 512 KiB reconstructed caps.
+Up to 32 source-selected simple-script scalars supplement the existing
+fixed glyph set. No change to process authority or sandbox limits.

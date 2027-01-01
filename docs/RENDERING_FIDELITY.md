@@ -641,3 +641,34 @@ with the Homepage alternative and upright domain label visible. 251
 Blood tests, check, native session/viewport/link and public-web policy
 integrations passed. The four prior portfolio/LendLoop PNGs remain
 byte-identical.
+
+### Post-alpha.6: bounded large raw TrueType and source-selected glyphs
+
+The uncompressed single-face TrueType profile permits up to 2 MiB per
+resource, with a 2.5 MiB combined source budget and two attempts. Larger
+raw inputs require the TrueType SFNT signature. Compressed WOFF/WOFF2
+retain the 512 KiB per-source and reconstructed SFNT limits. Worker, IPC
+and broker share the MIME-specific validation; BLS2's maximum canonical
+bundle is 7,983,104 bytes (1,961 chunks), comfortably below the u16 chunk
+index limit. The same 2.5-second resource phase, 12-second broker
+deadline, 512 MiB address space, 15-second CPU limit, seccomp and
+per-glyph outline limits remain unchanged. The pinned text.font parser
+has its own parse-work limit. No new host dependencies or authority.
+
+Each author atlas can add up to 32 unique source-selected Latin extended,
+Greek and Cyrillic scalars to its 29 fixed supplemental candidates. At
+most 285 masks per atlas, or 10,506,240 bytes for six 64x96 author atlases,
+plus metadata. Only present glyphs with accepted outlines are kept.
+Source selection scans bounded HTML, not a shaping engine; escaped
+characters, complex scripts, bidirectional text and unsupplied fonts
+remain work. The synthetic Greek fixture maps delta and A to the same
+outline and verifies identical renderer pixels. The larger TTF fixture
+also renders byte-identically to its original smaller input.
+
+Fresh IANA HTTPS returned both the 2,044,548-byte Noto Sans and 135,580-byte
+IBM Plex Mono. The live renderer now shows Russian and Greek domain
+labels using Noto's glyphs, and curly quotes render correctly. Arabic,
+Hebrew, Indic and East Asian scripts still fall back. All four earlier
+portfolio/LendLoop desktop/mobile PNGs remain byte-identical.
+253 Blood tests, check, native worker/broker/renderer builds and
+session/viewport/link/public-web integrations passed locally.
