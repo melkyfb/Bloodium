@@ -173,3 +173,19 @@ test "font acquisition selects better Latin coverage across stylesheet sources" 
         assert resources.len()==1u64 && resources[0].href=="/latin.woff2"
     }
 }
+
+test "font budget prioritizes visible body and heading over declaration order" {
+    let h=http.ClientHeaders.new()
+    h.append("content-type","font/woff2")?
+    let cfg=http.ClientStubConfig.empty()
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/unused.woff2"},200u16,h.clone(),[1u8]))
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/hidden.woff2"},200u16,h.clone(),[2u8]))
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/body.woff2"},200u16,h.clone(),[3u8]))
+        .with_route(http.StubRoute.ok(.Get,.Url{url:"https://example.com/title.woff2"},200u16,h,[4u8]))
+    let html="<style>@font-face{font-family:Unused;src:url(/unused.woff2)}@font-face{font-family:Hidden;src:url(/hidden.woff2)}@font-face{font-family:Reading;src:url(/body.woff2)}@font-face{font-family:Heading;src:url(/title.woff2)}body{font-family:Reading}h1{font-family:Heading;font-size:72px}.hidden{display:none;font-family:Hidden;font-size:240px}</style><body><div class=hidden>Not visible</div><h1>Title</h1><p>Several visible words in the reading font.</p></body>"
+    provide {http.Client.Stub(cfg),std.sys.Clock.Fixed} {
+        let assets=fetch_fonts("https://example.com/",html,[],0u64)
+        assert assets.len()==2u64 && assets[0u64].family=="reading" && assets[1u64].family=="heading"
+        assert bloodium.ipc.fonts_valid(assets)
+    }
+}
