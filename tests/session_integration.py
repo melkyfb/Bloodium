@@ -330,6 +330,23 @@ for cjk in ('中','あ','한'):
     variable_doc['html']=variable_doc['html'].replace(cjk*4,'AAAA')
 print('ok - selected Han, kana and Hangul glyphs use matching original pixels')
 
+# No font resource is supplied: the trusted portable subset must render
+# distinct actual Han and kana glyphs, not one repeated replacement mask.
+def portable_frame(value, weight=400):
+    doc={'html':f'<style>body{{margin:0;font-family:sans-serif;font-size:48px;font-weight:{weight}}}</style><p>{value}</p>','styles':[]}
+    p=start()
+    try:
+        send(p,stream_load(json.dumps(doc,ensure_ascii=False,separators=(',',':')).encode(),flags=3))
+        _,_,pixels=reply(p,1,21)
+        p.stdin.close();assert p.wait(timeout=5)==0
+        return pixels
+    finally:stop(p)
+for weight in (400,700):
+    frames=[portable_frame(cp,weight) for cp in ('中','日','あ','ア','?')]
+    assert len(set(frames))==len(frames), 'portable CJK glyphs must be distinct'
+print('ok - portable CJK raster differs for Han, hiragana and katakana without author font')
+
+
 
 # SVG image data remains isolated from the HTML and JavaScript context.
 # Render original pixels, then reject a script-bearing SVG to the alt path.

@@ -60,7 +60,8 @@ The engine now lays out the main hero and following section near the
 independent static reference, draws the search and account SVG icons,
 renders typographic dash characters using its portable fallback font,
 and clips the account avatar and primary button to circular corners.
-Chinese/Japanese fallback fonts, advanced per-corner geometry, some navigation
+Japanese and Chinese labels now use real glyphs from the bounded portable
+East Asian fallback subset. Advanced per-corner geometry, some navigation
 spacing and complete SVG/HTML/CSS conformance remain missing.
 
 <details>
@@ -142,8 +143,13 @@ East Asian punctuation/form scalars from the document when an author
 font supplies their actual glyphs. The 32 source-glyph ceiling remains
 unchanged. The example uses a real, licensed Droid Sans Fallback font
 subset supplied by the test page, not a system font or another engine.
-A bundled multilingual CJK fallback is still pending. 276 Blood tests
-passed locally; eight previous real-domain viewports are byte-identical.
+A subsequent stage embeds a reproducible Apache-2.0 East Asian subset
+(5,361 mapped scalars; GB2312/JIS X 0208 level 1 plus kana and forms).
+Only selected glyphs are decoded into the portable sans atlases, preserving
+existing author precedence, resource limits and sandbox boundaries.
+277 Blood tests passed; W3C and IANA captures now display selected real
+Chinese/Japanese labels. Four portfolio/LendLoop frames are byte-identical.
+Korean fallback, remaining Han, complex shaping and bidi are still pending.
 
 ### Still required before a general-purpose browser
 

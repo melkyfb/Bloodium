@@ -95,7 +95,7 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
             }
         }
     }
-    if load.remote {for f in gfx.raster.bundled_fonts() {fonts.push(f.clone())}}
+    if load.remote {for f in gfx.raster.bundled_fonts_selected(selected) {fonts.push(f.clone())}}
     let doc=bloodium.open_session_resources(load.html,800u64,600u64,load.run_js,styles,images,fonts)
     let id = 1u32
     let epoch = load.epoch

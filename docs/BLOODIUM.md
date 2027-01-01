@@ -195,3 +195,13 @@ The bounded source-selected author font profile now also recognizes
 BMP East Asian text scalars where the acquired face contains their
 glyphs. It does not increase resource budgets, infer arbitrary
 complex shaping or probe OS font directories.
+
+A compile-time Apache-2.0 TrueType subset supplies portable selected
+Chinese/Japanese glyphs when an author face is missing them. The subset
+uses GB2312 and JIS X 0208 level 1 plus bounded kana and punctuation/forms,
+not an arbitrary site-specific list. It is decompressed only on demand
+(1 MiB bound) and contributes only up to 32 selected scalars using the
+existing regular/bold atlas profile. The same regular CJK masks are used
+for both weights with portable sans line metrics. No host files,
+arbitrary fallback discovery, extra author bytes or language-specific
+shaping are introduced. See [asset provenance](licenses/CJK_FALLBACK.md).

@@ -939,3 +939,27 @@ portfolio and LendLoop captures are byte-identical. W3C still lacks
 Chinese/Japanese glyphs because its bundle has no CJK face. A trusted
 portable script fallback remains the next prerequisite; do not use
 unrestricted system-font filesystem access.
+
+### Trusted portable East Asian fallback
+
+The licensed embedded subset of Droid Sans Fallback Full covers
+5,361 cmap mappings (GB2312/JIS X 0208 level 1, kana and forms).
+The compiler embeds compressed source; runtime uses the existing
+Blood TrueType decoder and appends only selected glyphs to the portable
+32×48 regular/bold atlases, at most 32 additional selected scalars.
+It retains portable sans line metrics and uses the same regular CJK
+outlines for both weights. Glyph selection is still based on bounded
+literal HTML source and has no language-dependent variants or shaping.
+Uncovered codepoints, including Hangul without an author face, keep the
+legacy replacement behavior. Explicit monospace behavior is unchanged.
+
+The asset regenerates byte-for-byte using documented pinned input and
+tool versions; its Apache-2.0 notices travel in the release license
+directory. No runtime file authority or author budget is added.
+The native integration checks distinct Han/kana pixels without an
+author font, and prior author glyph precedence remains pixel-identical.
+277 Blood tests and offline check/build/session/viewport/link passed.
+W3C Japanese and Chinese labels and IANA Chinese/Japanese table rows
+now show real glyphs across both tested viewports. Four portfolio and
+LendLoop viewports remain byte-identical. The other scripts in the
+IANA table are still incomplete.
