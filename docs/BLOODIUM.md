@@ -33,7 +33,7 @@ Resource acquisition, files, and current HTTP/1.1 remain outside Bloodium.
 
 The first [one-shot broker/renderer protocol](IPC_V1.md) has now been implemented, verified in the laboratory. It is supplemented by the preliminary [Linux renderer seccomp filter](SANDBOX_LINUX.md), not a complete audited sandbox or persistent service layer. The next milestone is not feature parity: split navigation coordination from rendering, add a deny-by-default renderer process with bounded IPC and authenticated document epochs, and implement Blood platform adapters in Linux/Windows. Require tests proving a hostile renderer cannot access files or network, malformed IPC is rejected, and a crash leaves the shell alive. Then connect CPU surface, address bar, tabs and local navigation. Only after those gates extend HTML/CSS, script & event-loop semantics, external resources, Wasm, and TLS. Continue reference-driven standards tests and fuzzing; defer JIT, GPU, HTTP/3 and advanced APIs. Never port a C shim as a shortcut; fix missing Blood capabilities upstream or in the fork.
 
-See [the four-part delivery](BROWSER_VERTICAL_SLICE.md) for current verified milestones. Next prioritize actual page fidelity (font metrics/shaping, transformed/variable WOFF2, SVG, CSS line wrapping and responsive layout), then deeper tab/document isolation, asynchronous renderer scheduling and native platform adapters, before additional extension work.
+See [the four-part delivery](BROWSER_VERTICAL_SLICE.md) for current verified milestones. Next prioritize actual page fidelity (font metrics/shaping, higher-resolution font rasterization, complete variable-font selection, SVG, CSS line wrapping and responsive layout), then deeper tab/document isolation, asynchronous renderer scheduling and native platform adapters, before additional extension work.
 
 ## References and provenance
 
@@ -72,6 +72,10 @@ for this milestone; visual redesign remains deferred.
 Grid and flex presentation advances are tracked in
 [rendering fidelity](RENDERING_FIDELITY.md), with explicit subset limits.
 
+The post-alpha.5 laboratory renderer prioritizes two visible author faces
+within existing acquisition budgets and rasterizes Latin-1 external glyphs
+to bounded 64x96 cells. Atomic inline margins and exact-fit wrap tolerance
+improve real-site layout without any additional product-language runtime.
 
 ## Distribution and updates
 

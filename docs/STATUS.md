@@ -8,7 +8,7 @@ Scope: trusted local/loopback laboratory plus explicit static public HTTPS CLI e
 | --- | --- | --- |
 | HTML/DOM | Tolerant tokenizer, implied tags, common entities, arena IDs with generations, DOM mutations | Full WHATWG insertion modes, streaming, Encoding Standard, WPT |
 | CSS | Subset of selectors, shorthands, cascade, inline styles, linked CSS, inherited custom properties, partial media queries and UA defaults | Complete CSS syntax and CSSOM, dynamic pseudo-classes, broader properties |
-| Layout/paint | Blocks, inlines, wrapping, gap-aware flex and fractional grid, CPU text/background/border, bounded PNG/JPEG/WebP, direct TrueType, WOFF1 and static null-transform WOFF2 | Comprehensive grid, tables, floats, margin collapse, SVG, transformed/variable WOFF2, Unicode shaping, transforms, compositor |
+| Layout/paint | Blocks, inlines, wrapping, gap-aware flex and fractional grid, CPU text/background/border, bounded PNG/JPEG/WebP, direct TrueType, WOFF1 and bounded static and one-axis weight WOFF2 (including transformed glyf/loca) | Comprehensive grid, tables, floats, margin collapse, SVG, transformed hmtx, multi-axis WOFF2 and full weight selection, Unicode shaping, transforms, compositor |
 | JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
 | Network | HTTP/1.1 GET, strict framing, 32 KiB headers, 16 MiB decompression cap, bounded loopback worker with five-second broker deadline and same-origin redirects; experimental HTTPS CLI using pinned unaudited Blood TLS 1.3, no remote JS | HTTP/2/3, full Fetch policies and streams, kernel network isolation, deadlines in legacy direct headless mode, cookies/cache |
@@ -297,3 +297,8 @@ No remote JS, credentials or private browsing. See [network lab](NETWORK_LAB.md)
 Post-alpha.4 layout polish: bounded Grid item alignment and row-local
 measurement, with single-row preferred artwork height. See
 [rendering fidelity](RENDERING_FIDELITY.md) for verified tests and limits.
+
+Post-alpha.5 development: visual author-font priority within the existing
+two-font budget, 64x96 external glyph coverage, atomic inline margin boxes
+and exact-fit rounding tolerance. 218 Blood tests and local session, resize,
+link and public web checks passed. See [rendering fidelity](RENDERING_FIDELITY.md).

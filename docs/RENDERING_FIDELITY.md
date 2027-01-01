@@ -194,3 +194,183 @@ test results, not compatibility percentages. Extension work remains deferred.
   194 Blood tests, 8 verified locked dependencies, three session/link/viewport
   process suites, seven X11 GUI suites, and the optional real-font test
   passed on Pop!_OS. No new release published.
+
+## Static WOFF2 glyph transforms
+
+- Reconstruct bounded static TrueType glyf and loca tables using the
+  [WOFF2 specification](https://www.w3.org/TR/WOFF2/#glyf_table_format).
+  Validate all seven stream extents and exact consumption, 255UInt16 and
+  all 128 coordinate flag forms (including off-curve flags), inferred or
+  explicit bounding boxes, contour endpoints, optional overlap flags,
+  composite argument widths and glyph indices, instruction lengths and
+  short/long loca offsets. Reject unsupported or malformed input; never
+  execute TrueType instructions. Bound output to 512 KiB, glyphs to 16,384,
+  contours to 1,024, points per glyph to 8,192 and components per composite
+  to 128; the downstream TrueType renderer remains independently bounded.
+- Cross-check head indexToLocFormat, maxp glyph count and loca original
+  length. Recompute actual SFNT glyph table length and checksums rather than
+  trusting the WOFF2 declared glyf original length.
+- 199 Blood tests passed, including a synthetic transformed font, exact
+  glyph masks and truncated/substream boundary cases. The session renderer
+  produced identical non-fallback pixels for original TTF, null-transform
+  WOFF2 and transformed WOFF2.
+- Independent FontTools (test-only) transformed Liberation Serif Regular:
+  SHA256 `350f4ffd773cae53560c63dca3d89a5070595614fde12f772bf43feb63d81064`,
+  TTF 393,692 bytes, WOFF2 147,068 bytes (fixed timestamp); rendered phrase pixels equal to TTF
+  and different from fallback. Reproduce in an isolated test venv with
+  `fonttools[woff]` installed:
+  `SESSION_RENDERER=/path/to/hemato-session-renderer python tests/woff2_reference_integration.py /usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf --transformed`.
+- This does not implement transformed hmtx, variable axes, hinting, general
+  Unicode shaping or all WOFF2 fonts. The variable Manrope asset on
+  melky.tech still falls back. No native font codec is linked into Bloodium.
+
+### Latin-1 resource selection
+Before fetching a font, rank same-family CSS declarations by validated
+unicode-range coverage of code points 32–255 (including wildcard ranges).
+Skip zero-coverage, malformed and embedded data URLs; retain at most four
+distinct families per CSS scan and eight candidates in the worker, still
+fetching at most two same-origin resources within the original deadlines
+and byte budgets. Across stylesheets prefer higher coverage, then later
+declaration on a tie. This is not general per-character CSS font matching.
+202 tests passed. A fresh HTTPS fetch of melky.tech/en returned HTTP 200
+and selected the same-origin Manrope Latin and Instrument Sans Latin
+WOFF2 URLs instead of the Cyrillic face. Both remain unsupported variable
+fonts until axis/variation handling is implemented.
+
+### Variable-font primitives (not connected to author-font rendering)
+
+Implemented and tested the first bounded one-axis OpenType variation
+primitives against the [fvar](https://learn.microsoft.com/en-us/typography/opentype/spec/fvar),
+[avar](https://learn.microsoft.com/en-us/typography/opentype/spec/avar),
+[common variation formats](https://learn.microsoft.com/en-us/typography/opentype/spec/otvarcommonformats)
+and [gvar](https://learn.microsoft.com/en-us/typography/opentype/spec/gvar)
+specifications:
+
+- Validate a single registered wght axis, signed fixed 16.16 bounds and
+  named instances; normalize CSS weight to F2Dot14 with bounded avar
+  segment interpolation. Unsupported axes/versions and malformed maps
+  fail closed. The Manrope Latin resource declares 200..800 (default 200);
+  independent FontTools normalization gives weight 400 = 5461 and
+  700 = 13653 in F2Dot14, matching the tested Blood implementation.
+- Decode gvar packed point-number and signed byte/word/zero delta runs,
+  including repeated indices and all-points encoding. Reject out-of-range
+  points, truncated or overlong runs, and unsupported delta modes; advance
+  the caller's cursor only after complete decoding.
+- Infer omitted simple-outline deltas contour-by-contour in linear time
+  from original coordinates. Test wrapping across contour ends,
+  single-reference propagation, equal-coordinate cases, and no-reference
+  contours; do not infer phantom/composite point deltas.
+- 208 Blood tests pass. This is a validated implementation foundation only.
+  The next gate is the gvar header/tuple parser, per-region scalar and
+  accumulation, phantom and composite points, HVAR metrics, font-weight
+  propagation and independent static-instance pixel comparison. The
+  renderer still rejects variable WOFF2; no screenshot claim of Manrope
+  instancing is made.
+
+### One-axis gvar and HVAR table application
+
+- Validate gvar header and shared tuple records, short/long monotonic
+  glyph offsets, bounded embedded/shared peak and intermediate regions,
+  shared/private packed point lists, exact tuple-data consumption and
+  fractional region scalars. Accumulate tuple contributions including
+  phantom points; only simple contours receive IUP inference.
+- Read one-axis HVAR variation-region and item-data tables including
+  packed format-0 glyph index maps, implicit indices and signed byte/word
+  region deltas. Unsupported formats or out-of-range structures fail closed.
+- 211 permanent Blood tests pass. Optional independent FontTools test
+  generator `tests/variable_font_reference.py` produced 16 additional
+  tests using the actual Manrope Latin and Instrument Sans Latin WOFF2
+  resources captured by the broker from melky.tech/en. All 227 passed:
+  12 outline comparisons (A/a/g at 400/700 in both faces) and four HVAR
+  tests (five glyph advances in each, 20 metrics). Maximum permitted
+  deviation is 1.01 design units compared to the independently instantiated
+  static face. No font fragments are committed; FontTools is test-only.
+- Reproduce from a trusted broker JSON containing those font resources,
+  using an isolated test environment with fonttools[woff]:
+  `python tests/variable_font_reference.py /path/to/broker.json gfx/raster/gvar_real_reference_tmp.blood`,
+  `blood test --offline`, then remove that generated test file.
+- These table application routines are not yet connected to author-font
+  rasterization. Full variable-font instances still need reconstruction
+  of adjusted glyph tables, composite offsets, horizontal metrics and
+  bounding boxes; font-weight selection and actual pixel comparisons remain
+  gating criteria. No claim of variable-font display support yet.
+
+### Variable WOFF2 author faces now render (bounded one-axis profile)
+
+- Decode transformed TrueType WOFF2 to SFNT, instantiate one `wght` axis
+  at 400 or 700. Reconstruct simple outline points and XY-only untranslated
+  components, reject unsupported component matrices/point attachment,
+  resolve composite bounds with a bounded dependency pass, rebuild long
+  loca and hmtx records and check SFNT checksum. Drop instructions and
+  variation tables in the internal static instance. Cap at 2,048 glyphs
+  and 512 KiB; reject MVAR/VVAR and HVAR side-bearing maps in this profile.
+- The renderer creates at most two atlases per variable resource. CSS
+  weight >=600 selects the 700 instance, otherwise 400. Static resources
+  retain one atlas. Derived keys cannot collide with bundled or author keys.
+  Intermediate and multi-axis weight selection, general shaping and higher
+  resolution antialiasing remain pending.
+- 212 permanent tests pass, including an original synthetic variable
+  font against an independently generated static TTF, exact session pixels
+  when CSS selects 700, and malformed data regressions. Session, resizing
+  and link integration pass.
+- Real same-origin Manrope Latin and Instrument Sans Latin from melky.tech:
+  at both 400 and 700, each renderer frame was **byte-identical** to the
+  equivalent FontTools static instance and different from fallback (four
+  differential comparisons). The weights also produced different frames.
+  Test-only FontTools was used independently; no native font codec is
+  added to Bloodium. Reproduce with `SESSION_RENDERER=/path/to/renderer
+  python tests/variable_font_pixels.py /path/to/broker.json` in a test venv
+  with fonttools[woff]. Actual responsive website frames were captured at
+  1600x900 and 480x800. The low-resolution atlas remains visibly pixelated;
+  this is a typography milestone, not full browser conformance.
+
+### High-resolution author typography
+
+The author-font atlas now uses 32x48 coverage cells (12x the 8x16
+pixel count), with 2x2 supersampling. Instead of testing every edge for
+every pixel sample, the rasterizer collects and sorts scanline edge
+intersections and sweeps the same nonzero winding rule; it preserves
+sample equality with the former brute-force implementation at both
+resolutions, including curves, an oppositely wound hole and sample-aligned
+edges. Proportional advances are unchanged. The pinned portable atlas
+assets remain unchanged.
+
+214 permanent Blood tests passed. Session, viewport and link integrations
+passed; all four real variable-vs-static pixel comparisons passed again
+at the higher resolution. Fresh HTTP 200 melky.tech/en fetched Manrope
+Latin and Instrument Sans Latin, rendered at 1600x900 and 480x800. The
+initial renderer frame completed in approximately 0.061 seconds in this
+one local run (not a general performance benchmark). The heading can
+still show scaling artifacts and the navigation/CTA layout remains a
+CSS fidelity target.
+
+### Author font prioritization and inline spacing
+
+- The same-origin broker still attempts at most two font downloads, under
+  its existing 512 KiB aggregate font budget and shared deadline. For
+  documents of at most 1,024 DOM nodes and 64 KiB external CSS, it uses
+  computed styles at a representative 1600x900 viewport: select the face
+  with the most visible text bytes, then the largest distinct visible
+  face. Hidden subtrees and unused declarations cannot displace those
+  faces. Larger or unused-font documents retain declaration order. This
+  is a bounded heuristic, not viewport-dependent font fetching.
+- External author glyph masks now have 64x96 cells (four times the
+  previous 32x48 pixel count). At most four author atlases are created;
+  coverage payloads are bounded to 5,505,024 bytes in aggregate, plus
+  metadata. The bundled fallback assets are unchanged. Exact scanline
+  comparison with independent brute winding includes the larger profile.
+- Atomic inline margin boxes now contribute to line width, height and
+  placement; pending whitespace participates in wrapping. A tolerance
+  of 1e-7 CSS px prevents exact-fit words from being split by floating
+  point noise, without allowing perceptible overflow.
+- Fresh HTTPS 200 from melky.tech/en selected Instrument Sans Latin and
+  Hanken Grotesk Latin rather than the first two declarations. Four
+  independent FontTools 400/700 comparisons produced exact non-fallback
+  pixels. Captured actual 1600x900 and 480x800 renderer frames: the CTA
+  gap is visible and IA Tools stays on one line at 1600px. The typography
+  still has limitations: Latin-1, 400/700 weight snapping, no kerning,
+  shaping or CSS letter-spacing, and no complete CSS conformance.
+
+218 Blood tests passed, with no failures or refusals. Session, viewport,
+link and public web integration passed. The native Windows GUI and latest
+branch's full GUI CI suite remain unverified.

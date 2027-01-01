@@ -18,11 +18,14 @@ HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reu
 </details>
 
 Actual experimental HTTPS renderer frames from Pop!_OS, not mockups or
-screenshots of another engine. Alpha.5 shows bounded viewport reflow,
-gap-aware flex sizing, grid alignment, gradients and rounded backgrounds.
-The site's transformed variable Manrope font is not supported yet; these
-frames use Bloodium's portable fallback typography. Static null-transform
-WOFF2 and WOFF1 TrueType are separately verified against equivalent TTF faces.
+screenshots of another engine. The alpha.6 rendering preview shows bounded
+viewport reflow, gap-aware flex sizing, grid alignment, gradients, rounded
+backgrounds, atomic inline margins and subpixel wrap correction. The real
+Instrument Sans and Hanken Grotesk Latin variable WOFF2 faces are selected
+within the unchanged two-font download budget. Bloodium renders a bounded
+single-axis weight profile (400/700) with 64×96 author glyph masks.
+Static WOFF2 (null-transform and transformed glyf/loca) and WOFF1 TrueType
+are separately verified against equivalent TTF faces.
 The [previous project-card capture](docs/screenshots/melky-tech-project-cards.png)
 shows the earlier static SVG and grid implementation. Full CSS layout,
 active scripts and web standards compliance remain in development.

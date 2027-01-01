@@ -454,6 +454,8 @@ fn glyph_height(style: engine.css.Style) -> f64 {
 /// Lays out inline tokens starting at `content_x`; returns the y coordinate after the last
 /// line. Text runs are appended to `box.text`; inline-block boxes to `box.children`.
 fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens: Vec<InlineToken>, content_x: f64, start_y: f64, avail_w: f64) -> f64 {
+    // Ignore only floating-point noise, not a perceptible fraction of a pixel.
+    let fit_epsilon=0.0000001
     let lines: Vec<Line> = []
     let items: Vec<LineItem> = []
     let boxes: Vec<LayoutBox> = []
@@ -493,9 +495,10 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
             continue
         }
         if tok.kind is TokenKind.Box {
-            let bw = tok.box.w
-            let bh = tok.box.h
-            if wrap_allowed && cur_x > 0.0 && cur_x + bw > avail_w {
+            let bw = tok.box.w + tok.box.margin_left + tok.box.margin_right
+            let bh = tok.box.h + tok.box.margin_top + tok.box.margin_bottom
+            let pending_w=if has_pending_space && cur_x>0.0 {engine.css.glyph_width(cs,pending_style,32u32)} else {0.0}
+            if wrap_allowed && cur_x > 0.0 && cur_x + pending_w + bw > avail_w+fit_epsilon {
                 let h = if line_max_h > 0.0 { line_max_h } else { line_height(line_text_style) }
                 lines.push(Line { items: items.clone(), width: cur_x, height: h })
                 items.clear()
@@ -523,7 +526,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
         // bytes and width once, avoiding quadratic rescanning of long words.
         let offset=0u64
         let remaining_w=engine.css.text_advance(cs,st,tok.text)
-        let allow_split=wrap_allowed && (st.word_break_all || (st.overflow_wrap && avail_w>0.0 && remaining_w>avail_w))
+        let allow_split=wrap_allowed && (st.word_break_all || (st.overflow_wrap && avail_w>0.0 && remaining_w>avail_w+fit_epsilon))
         while offset<tok.text.len() {
             let pending_w=if has_pending_space && cur_x>0.0 {engine.css.glyph_width(cs,pending_style,32u32)} else {0.0}
             let room=if wrap_allowed && avail_w>0.0 {avail_w-cur_x-pending_w} else {remaining_w}
@@ -531,8 +534,8 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
             let first=std.text.decode_char(tok.text,offset)
             let cp:u32=first.c
             let first_w=engine.css.glyph_width(cs,st,cp)
-            if wrap_allowed && cur_x>0.0 && remaining_w>room &&
-                (if st.word_break_all {first_w>room} else {legal_boundary || (allow_split && first_w>room)}) {
+            if wrap_allowed && cur_x>0.0 && remaining_w>room+fit_epsilon &&
+                (if st.word_break_all {first_w>room+fit_epsilon} else {legal_boundary || (allow_split && first_w>room+fit_epsilon)}) {
                 let h=if line_max_h>0.0 {line_max_h} else {line_height(line_text_style)}
                 lines.push(Line{items:items.clone(),width:cur_x,height:h})
                 items.clear()
@@ -544,14 +547,14 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
             }
             let cut=tok.text.len()
             let w=remaining_w
-            if allow_split && remaining_w>room {
+            if allow_split && remaining_w>room+fit_epsilon {
                 cut=offset
                 w=0.0
                 while cut<tok.text.len() {
                     let d=std.text.decode_char(tok.text,cut)
                     let cp:u32=d.c
                     let adv=engine.css.glyph_width(cs,st,cp)
-                    if cut>offset && w+adv>room {break}
+                    if cut>offset && w+adv>room+fit_epsilon {break}
                     cut+=d.len
                     w+=adv
                 }
@@ -622,8 +625,8 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
                 let b = boxes[item.box_idx].clone()
                 let old_x = b.x
                 let old_y = b.y
-                let new_x = content_x + shift + item.x
-                let new_y = y + std.num.max<f64>(0.0, (line.height - b.h) / 2.0)
+                let new_x = content_x + shift + item.x + b.margin_left
+                let new_y = y + std.num.max<f64>(0.0, (line.height - b.h - b.margin_top - b.margin_bottom) / 2.0) + b.margin_top
                 translate_box(mut b, new_x - old_x, new_y - old_y)
                 box.children.push(b)
             }
@@ -1479,4 +1482,31 @@ test "flex row respects explicit shrink zero and frozen minimum width" {
     let f=find_box(r.root,engine.css.query_selector(doc,doc.root,".f"))??r.root
     assert f.children[0u64].w==100.0 && f.children[1u64].w==50.0 && f.children[2u64].w==30.0
     assert f.children[1u64].x==110.0 && f.children[2u64].x==170.0
+}
+
+test "atomic inline margins contribute to position width and wrapping" {
+    let doc=engine.html.parse("<style>body{margin:0}#wide{width:180px}#narrow{width:115px}a{display:inline-flex;width:50px;height:20px;margin-left:10px;margin-right:15px}</style><div id=wide><a>A</a><a>B</a></div><div id=narrow><a>A</a><a>B</a></div>")
+    let cs=engine.css.compute_document_styles(doc,300.0,200.0)
+    let r=layout_document(doc,cs,300.0,200.0)
+    let wide=find_box(r.root,engine.css.query_selector(doc,doc.root,"#wide"))??r.root
+    let narrow=find_box(r.root,engine.css.query_selector(doc,doc.root,"#narrow"))??r.root
+    assert wide.children.len()==2u64 && narrow.children.len()==2u64
+    assert wide.children[0u64].x==10.0 && wide.children[1u64].x==85.0
+    assert wide.children[0u64].y==wide.children[1u64].y
+    assert narrow.children[0u64].x==10.0 && narrow.children[1u64].x==10.0
+    assert narrow.children[1u64].y>narrow.children[0u64].y
+}
+
+test "subpixel rounding does not spuriously wrap exact-fit text" {
+    let doc=engine.html.parse("<p>IA Tools</p>")
+    let cs=engine.css.compute_document_styles(doc,400.0,200.0)
+    let style=engine.css.Style.initial()
+    style.font_size=15.01
+    let tokens:Vec<InlineToken>=[]
+    push_text_tokens(mut tokens,"IA Tools",style)
+    let width=collapsed_width(cs,style,"IA Tools")
+    let box=empty_box(doc.root,style)
+    // A previous layout pass can lose a tiny fraction by subtracting margins.
+    let _=layout_inline_tokens(mut box,cs,tokens,0.0,0.0,width-0.00000001)
+    assert box.text.len()==2u64 && box.text[0u64].y==box.text[1u64].y
 }

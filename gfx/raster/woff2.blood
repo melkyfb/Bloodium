@@ -1,5 +1,5 @@
-/// Static, null-transform WOFF2 container profile (W3C WOFF2, 2024).
-/// This is deliberately not a full WOFF2 decoder. Transformed tables,
+/// Bounded static TrueType WOFF2 profile (W3C WOFF2, 2024).
+/// This is deliberately not a full WOFF2 decoder. Transformed hmtx,
 /// collections, variable faces and optional metadata/private blocks fail closed.
 namespace gfx.raster
 
@@ -14,7 +14,7 @@ const WOFF2_TAGS:[u32;63]=[
     0x68737479u32, 0x6a757374u32, 0x6c636172u32, 0x6d6f7274u32, 0x6d6f7278u32, 0x6f706264u32, 0x70726f70u32,
     0x7472616bu32, 0x5a617066u32, 0x53696c66u32, 0x476c6174u32, 0x476c6f63u32, 0x46656174u32, 0x53696c6cu32
 ]
-struct Woff2Table {tag:u32,offset:u64,size:u64}
+struct Woff2Table {tag:u32,offset:u64,size:u64,stored:u64,transformed:bool}
 
 /// Read a canonical bounded UIntBase128 without advancing past the buffer.
 fn woff2_length(raw:[u8],mut at:u64)->Option<u64> {
@@ -31,12 +31,13 @@ fn woff2_length(raw:[u8],mut at:u64)->Option<u64> {
     .None
 }
 
-pub fn decode_woff2_static(raw:[u8])->Option<Vec<u8>> {
+pub fn decode_woff2_static(raw:[u8])->Option<Vec<u8>> {decode_woff2_sfnt(raw,false)}
+fn decode_woff2_sfnt(raw:[u8],variable:bool)->Option<Vec<u8>> {
     if raw.len<48u64 || raw.len>WOFF_LIMIT {return .None}
     if std.bytes.load_u32_be(raw,0u64)!=0x774f4632u32 || std.bytes.load_u32_be(raw,4u64)!=0x00010000u32 {return .None}
     if std.bytes.load_u32_be(raw,8u64).to_u64()!=raw.len {return .None}
     let n=std.bytes.load_u16_be(raw,12u64).to_u64()
-    if n==0u64 || n>64u64 {return .None}
+    if n==0u64 || n>64u64 || std.bytes.load_u16_be(raw,14u64)!=0u16 {return .None}
     // totalSfntSize is informational, not an allocation size.
     let zipped=std.bytes.load_u32_be(raw,20u64).to_u64()
     if zipped==0u64 || zipped>raw.len-48u64 {return .None}
@@ -62,14 +63,23 @@ pub fn decode_woff2_static(raw:[u8])->Option<Vec<u8>> {
         } else {tag=WOFF2_TAGS[id]}
         let version=flags>>6u8
         let glyf_or_loca=tag==0x676c7966u32 || tag==0x6c6f6361u32
-        if version!=(if glyf_or_loca {3u8} else {0u8}) {return .None}
-        if tag==0x66766172u32 || tag==0x67766172u32 || tag==0x43464620u32 || tag==0x43464632u32 {return .None}
+        if glyf_or_loca {if version!=0u8 && version!=3u8 {return .None}} else {if version!=0u8 {return .None}}
+        let transformed=glyf_or_loca && version==0u8
+        if (!variable && (tag==0x66766172u32 || tag==0x67766172u32)) || tag==0x43464620u32 || tag==0x43464632u32 {return .None}
         if tags.contains(tag) {return .None}
         let .Some(size)=woff2_length(raw,mut at) else {return .None}
         if size==0u64 || size>WOFF_LIMIT || woff_pad(size)>WOFF_LIMIT-total {return .None}
-        tables.push(Woff2Table{tag:tag,offset:plain_size,size:size})
+        let stored=size
+        if transformed {
+            let .Some(length)=woff2_length(raw,mut at) else {return .None}
+            stored=length
+            if tag==0x6c6f6361u32 && stored!=0u64 {return .None}
+            if tag==0x676c7966u32 && stored==0u64 {return .None}
+        }
+        if stored>WOFF_LIMIT-plain_size {return .None}
+        tables.push(Woff2Table{tag:tag,offset:plain_size,size:size,stored:stored,transformed:transformed})
         tags.push(tag)
-        plain_size+=size
+        plain_size+=stored
         total+=woff_pad(size)
     }
     if !tags.contains(HEAD_TAG) || !tags.contains(0x676c7966u32) || !tags.contains(0x6c6f6361u32) {return .None}
@@ -80,6 +90,39 @@ pub fn decode_woff2_static(raw:[u8])->Option<Vec<u8>> {
     for i in end..raw.len {if raw[i]!=0u8 {return .None}}
     let plain=try {brotli.decompress(raw[at..end],plain_size)?} catch {_=>return .None}
     if plain.len()!=plain_size {return .None}
+    let glyf_index=n
+    let loca_index=n
+    let head_index=n
+    let maxp_index=n
+    for i in 0u64..n {
+        let t=tables[i]
+        if t.tag==0x676c7966u32 {glyf_index=i}
+        if t.tag==0x6c6f6361u32 {loca_index=i}
+        if t.tag==HEAD_TAG {head_index=i}
+        if t.tag==0x6d617870u32 {maxp_index=i}
+    }
+    if glyf_index==n || loca_index==n || head_index==n || maxp_index==n {return .None}
+    if tables[glyf_index].transformed!=tables[loca_index].transformed {return .None}
+    if tables[glyf_index].transformed {
+        let g=tables[glyf_index]
+        let l=tables[loca_index]
+        let h=tables[head_index]
+        let m=tables[maxp_index]
+        if h.size<54u64 || m.size<6u64 {return .None}
+        let .Some(decoded)=reconstruct_glyph_tables(plain[g.offset..g.offset+g.stored]) else {return .None}
+        if decoded.count!=std.bytes.load_u16_be(plain,m.offset+4u64).to_u64() || decoded.index_format!=std.bytes.load_u16_be(plain,h.offset+50u64) || decoded.loca.len()!=l.size {return .None}
+        if decoded.glyf.len()==0u64 || decoded.glyf.len()>WOFF_LIMIT {return .None}
+        // Original glyf length is only advisory: use the actual reconstructed
+        // table size and enforce a fresh allocation limit after reconstruction.
+        total=total-woff_pad(g.size)
+        if woff_pad(decoded.glyf.len())>WOFF_LIMIT-total {return .None}
+        total+=woff_pad(decoded.glyf.len())
+        tables[glyf_index].offset=plain.len()
+        tables[glyf_index].size=decoded.glyf.len()
+        for b in decoded.glyf {plain.push(b)}
+        tables[loca_index].offset=plain.len()
+        for b in decoded.loca {plain.push(b)}
+    }
     // The compressed stream follows physical directory order, while the
     // reconstructed SFNT directory must be sorted by numeric tag.
     tables.sort_by {a,b=>if a.tag<b.tag {.Less} else if a.tag>b.tag {.Greater} else {.Equal}}

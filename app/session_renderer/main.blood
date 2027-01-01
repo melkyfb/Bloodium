@@ -78,11 +78,18 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
         }
     }
     let fonts:Vec<gfx.raster.FontAtlas>=[]
+    let author_keys:Vec<u64>=[]
+    for item in load.fonts {author_keys.push(engine.css.font_family_key(item.family))}
     for item in load.fonts {
         if (try std.enc.base64_decode_vec(std.bytes.of_str(item.data),.Standard)) is .Ok(raw) {
             let key=engine.css.font_family_key(item.family)
             if key!=gfx.raster.BUNDLED_REGULAR_KEY && key!=gfx.raster.BUNDLED_BOLD_KEY {
-                if gfx.raster.decode_external_font(raw,item.mime,key) is .Some(atlas) {fonts.push(atlas)}
+                for atlas in gfx.raster.decode_font_variants(raw,item.mime,key) {
+                    if atlas.key!=key && author_keys.contains(atlas.key) {continue}
+                    let duplicate=false
+                    for f in fonts {if f.key==atlas.key {duplicate=true;break}}
+                    if !duplicate {fonts.push(atlas.clone())}
+                }
             }
         }
     }

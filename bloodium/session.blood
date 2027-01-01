@@ -186,6 +186,18 @@ fn apply_font_metrics(mut cs:engine.css.ComputedStyles,fonts:Vec<gfx.raster.Font
             if f.key==gfx.raster.BUNDLED_BOLD_KEY {bold=true}
         }
     }
+    // The CSS cascade retains the family key. Resolve the bounded author
+    // weight instance here before layout and painting use the same metrics.
+    for i in 0u64..cs.entries.len() {
+        if cs.entries[i].style.font_weight>=600u16 && !cs.entries[i].style.font_mono_fallback {
+            for f in fonts {
+                if f.family_key==cs.entries[i].style.font_family && f.weight==700u16 {
+                    cs.entries[i].style.font_family=f.key
+                    break
+                }
+            }
+        }
+    }
     // Preserve trusted fixture defaults and any actual author-provided face.
     // A named face missing from the public bundle uses the portable sans
     // fallback unless CSS explicitly requested a monospace fallback.

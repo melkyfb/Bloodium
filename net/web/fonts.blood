@@ -1,5 +1,5 @@
 /// The static worker fetches only directly referenced same-origin TrueType
-/// and WOFF1 fonts, plus experimental null-transform WOFF2. local() is excluded.
+/// and WOFF1 fonts, plus bounded static WOFF2. local() and data: are excluded.
 namespace net.web
 
 fn fetch_font(raw:str,cap:u64,started:u64)->Option<(str,str,str)> needs {http.Client,std.sys.Clock} {
@@ -30,29 +30,87 @@ fn fetch_font(raw:str,cap:u64,started:u64)->Option<(str,str,str)> needs {http.Cl
     }
 }
 
+fn prefer_font_candidate(mut sources:Vec<(str,engine.css.FontSource)>,origin:str,source:engine.css.FontSource) {
+    if engine.url.public_link_target(origin,source.href).is_none() {return}
+    for i in 0u64..sources.len() {
+        if sources[i].1.family==source.family {
+            if source.coverage>=sources[i].1.coverage {sources[i]=(origin.clone(),source.clone())}
+            return
+        }
+    }
+    if sources.len()<8u64 {sources.push((origin.clone(),source.clone()))}
+}
+// Keep resource quotas unchanged. For small documents, prefer the most
+// used visible reading face, then the largest distinct visible face.
+// A reference in an unused @font-face or a hidden subtree is not usage.
+fn collect_font_usage(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:engine.dom.NodeId,keys:Vec<u64>,mut counts:Vec<u64>,mut peaks:Vec<f64>,depth:u64) {
+    if depth>=64u64 {return}
+    let st=cs.get(node)
+    if st.display is engine.css.Display.None {return}
+    for child in engine.dom.children_of(doc,node) {
+        let kind=engine.dom.kind(doc,child)
+        if kind is engine.dom.NodeKind.Text && st.visibility is engine.css.Visibility.Visible {
+            let n=engine.dom.text_data(doc,child).trim().len()
+            if n>0u64 {
+                for i in 0u64..keys.len() {
+                    if keys[i]==st.font_family {
+                        counts[i]+=n
+                        peaks[i]=std.num.max(peaks[i],st.font_size)
+                    }
+                }
+            }
+        } else if kind is engine.dom.NodeKind.Element {collect_font_usage(doc,cs,child,keys,mut counts,mut peaks,depth+1u64)}
+    }
+}
+
+fn prioritize_font_sources(doc:engine.dom.Document,styles:Vec<bloodium.ipc.StylesheetResource>,sources:Vec<(str,engine.css.FontSource)>)->Vec<(str,engine.css.FontSource)> {
+    if sources.len()<=bloodium.ipc.MAX_FONTS || doc.nodes.len()>1024u64 {return sources.clone()}
+    let bytes=0u64
+    let external:Vec<engine.css.ExternalStyle>=[]
+    for style in styles {
+        bytes+=style.css.len()
+        external.push(engine.css.ExternalStyle{href:style.href.clone(),css:style.css.clone()})
+    }
+    if bytes>65536u64 {return sources.clone()}
+    // A representative desktop viewport, not a full viewport-dependent
+    // resource loader: the session may subsequently resize.
+    let cs=engine.css.compute_document_styles_external(doc,1600.0,900.0,external)
+    let keys:Vec<u64>=[]
+    for (_,source) in sources {keys.push(engine.css.font_family_key(source.family))}
+    let counts=Vec.filled(keys.len(),0u64)
+    let peaks=Vec.filled(keys.len(),0.0)
+    collect_font_usage(doc,cs,engine.dom.document_element(doc),keys,mut counts,mut peaks,0u64)
+    let first=0u64
+    for i in 1u64..keys.len() {if counts[i]>counts[first] {first=i}}
+    if counts[first]==0u64 {return sources.clone()}
+    let second=if first==0u64 {1u64} else {0u64}
+    for i in 0u64..keys.len() {if i!=first && peaks[i]>peaks[second] {second=i}}
+    let out:Vec<(str,engine.css.FontSource)>=[sources[first].clone(),sources[second].clone()]
+    for i in 0u64..sources.len() {if i!=first && i!=second {out.push(sources[i].clone())}}
+    out
+}
 pub fn fetch_fonts(base:str,html:str,styles:Vec<bloodium.ipc.StylesheetResource>,started:u64)->Vec<bloodium.ipc.FontResource> needs {http.Client,std.sys.Clock} {
     if engine.url.public_https(base).is_none() || html.len()>bloodium.ipc.MAX_REQUEST {return []}
     let doc=engine.html.parse(html)
     let sources:Vec<(str,engine.css.FontSource)>=[]
+    let visited=0u64
     for node in engine.dom.get_elements_by_tag_name(doc,"style",doc.root) {
-        if sources.len()>=8u64 {break}
+        if visited>=8u64 {break}
+        visited+=1u64
         for source in engine.css.font_sources(engine.dom.text_content(doc,node)) {
-            if sources.len()>=8u64 {break}
-            sources.push((base.clone(),source.clone()))
+            prefer_font_candidate(mut sources,base,source)
         }
     }
     for sheet in styles {
-        if sources.len()>=8u64 {break}
         for source in engine.css.font_sources(sheet.css) {
-            if sources.len()>=8u64 {break}
-            sources.push((sheet.url.clone(),source.clone()))
+            prefer_font_candidate(mut sources,sheet.url,source)
         }
     }
     let out:Vec<bloodium.ipc.FontResource>=[]
     let remaining=bloodium.ipc.MAX_FONTS_TOTAL
     let attempts=0u64
     let seen:Vec<str>=[]
-    for (origin,source) in sources {
+    for (origin,source) in prioritize_font_sources(doc,styles,sources) {
         if attempts>=bloodium.ipc.MAX_FONTS || remaining==0u64 || std.sys.Clock.now()-started>=STYLE_DEADLINE {break}
         if !seen.contains(source.family) {
             seen.push(source.family.clone())
