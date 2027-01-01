@@ -11,6 +11,7 @@ pub struct TextRun {
     pub text: str
     pub color: u32
     pub font_size: f64
+    pub letter_spacing:f64
     pub font_family:u64
     pub bold: bool
     pub italic: bool
@@ -614,6 +615,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
                         text: item.text.clone()
                         color: item.style.color
                         font_size: item.style.font_size
+                        letter_spacing:item.style.letter_spacing
                         font_family:item.style.font_family
                         bold: item.style.font_weight >= 600u16
                         italic: item.style.italic
@@ -1509,4 +1511,15 @@ test "subpixel rounding does not spuriously wrap exact-fit text" {
     // A previous layout pass can lose a tiny fraction by subtracting margins.
     let _=layout_inline_tokens(mut box,cs,tokens,0.0,0.0,width-0.00000001)
     assert box.text.len()==2u64 && box.text[0u64].y==box.text[1u64].y
+}
+
+test "letter spacing controls line fitting and inline text placement" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:20px}p{width:55px;letter-spacing:-2px}p.wide{letter-spacing:2px}</style><p>abc de</p><p class=wide>abc de</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let r=layout_document(doc,cs,200.0,200.0)
+    let tight=find_box(r.root,engine.dom.find_first(doc,doc.root,"p"))??r.root
+    let wide=find_box(r.root,engine.css.query_selector(doc,doc.root,".wide"))??r.root
+    assert tight.text.len()==2u64 && tight.text[0u64].w==24.0 && tight.text[1u64].x==32.0
+    assert tight.text[0u64].y==tight.text[1u64].y
+    assert wide.text[0u64].w==36.0 && wide.text[1u64].y>wide.text[0u64].y
 }

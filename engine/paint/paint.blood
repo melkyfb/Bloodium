@@ -113,13 +113,13 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
                 if run.font_family!=0u64 {
                     for font in fonts {
                         if font.key==run.font_family {
-                            let _=gfx.raster.draw_sized_atlas(mut img,font,run.x,run.y-scroll,run.text,run.color,gh,run.bold)
+                            let _=gfx.raster.draw_spaced_atlas(mut img,font,run.x,run.y-scroll,run.text,run.color,gh,run.bold,run.letter_spacing)
                             used=true
                             break
                         }
                     }
                 }
-                if !used {let _=gfx.raster.draw_sized_text(mut img,run.x,run.y-scroll,run.text.clone(),run.color,gh,run.bold)}
+                if !used {let _=gfx.raster.draw_spaced_text(mut img,run.x,run.y-scroll,run.text.clone(),run.color,gh,run.bold,run.letter_spacing)}
                 if run.underline {
                     gfx.raster.fill_rect(mut img, run.x, run.y - scroll + gh - stroke, run.w, stroke, run.color)
                 }
@@ -198,4 +198,24 @@ test "CSS linear gradient and rounded background paint distinct colors and clipp
     let b=(25u64*120u64+90u64)*4u64
     assert img.px[a]>img.px[a+2u64] && img.px[b+2u64]>img.px[b]
     assert img.px[0u64]==255u8 && img.px[1u64]==255u8 && img.px[2u64]==255u8
+}
+
+test "letter spacing moves glyph positions without stretching their ink" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:20px;letter-spacing:10px;background:white;color:black}</style>AA")
+    let cs=engine.css.compute_document_styles(doc,80.0,40.0)
+    let res=engine.layout.layout_document(doc,cs,80.0,40.0)
+    let img=paint_viewport(doc,cs,res,40u64)
+    let first=0u64
+    let gap=0u64
+    let second=0u64
+    for y in 0u64..40u64 {
+        for x in 0u64..30u64 {
+            if img.px[(y*80u64+x)*4u64]<200u8 {
+                if x<10u64 {first+=1u64}
+                else if x<20u64 {gap+=1u64}
+                else {second+=1u64}
+            }
+        }
+    }
+    assert first>0u64 && gap==0u64 && first==second
 }

@@ -521,11 +521,12 @@ pub fn glyph_width(cs:ComputedStyles,style:Style,cp:u32)->f64 {
     if cp>=32u32 && cp<256u32 && style.font_family!=0u64 {
         for font in cs.font_metrics {
             if font.key==style.font_family && font.advances.len()==224u64 {
-                return height*std.num.min(font.advances[(cp-32u32).to_u64()].to_u64(),4096u64).to_f64()/1024.0
+                let base=height*std.num.min(font.advances[(cp-32u32).to_u64()].to_u64(),4096u64).to_f64()/1024.0
+                return std.num.max(base*0.25,base+style.letter_spacing)
             }
         }
     }
-    height*0.5
+    std.num.max(height*0.125,height*0.5+style.letter_spacing)
 }
 
 pub fn text_advance(cs:ComputedStyles,style:Style,value:str)->f64 {
@@ -608,6 +609,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             "text-decoration-line"=>{s.underline=src.underline;s.line_through=src.line_through},
             "font-family"=>{s.font_family=src.font_family;s.font_mono_fallback=src.font_mono_fallback},
             "font-size"=>{s.font_size=src.font_size},
+            "letter-spacing"=>{s.letter_spacing=src.letter_spacing},
             "font-weight"=>{s.font_weight=src.font_weight},
             "font-style"=>{s.italic=src.italic},
             "line-height"=>{s.line_height=src.line_height},
@@ -701,6 +703,15 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         "font-size" => {
             let f = parse_font_size(v.clone(), parent_fs, root_fs, vw, vh)
             if f is .Some(px) { s.font_size = std.num.clamp(px,4.0,256.0) }
+        },
+        "letter-spacing" => {
+            let low=std.text.ascii_lower_str(v)
+            if low=="normal" {s.letter_spacing=0.0}
+            else if low!="thin" && low!="medium" && low!="thick" {
+                if parse_dim(low,fs,root_fs,vw,vh) is .Some(.Px{v:px}) {
+                    if !std.f64.is_nan(px) && !std.f64.is_infinite(px) {s.letter_spacing=std.num.clamp(px,-64.0,128.0)}
+                }
+            }
         },
         "font-weight" => {
             let low = std.text.ascii_lower_str(v.clone())
@@ -981,17 +992,23 @@ fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_sty
     }
     let vars=parent_vars.clone()
     for c in sorted {if c.name.starts_with("--") {set_variable(mut vars,c.name,c.value)}}
+    let spacing:Vec<str>=[]
     for c in sorted {
         if !c.name.starts_with("--") {
             if c.value.contains("var(") {
                 if resolve_vars(c.value,vars,[],0u64) is .Some(value) {
                     let expanded:Vec<Declaration>=[]
                     expand_declaration(mut expanded,c.name,value,c.important)
-                    for d in expanded {apply_property(mut st,d.name,d.value,parent_style,root_fs,vw,vh)}
+                    for d in expanded {
+                        if d.name=="letter-spacing" {spacing.push(d.value.clone())}
+                        else {apply_property(mut st,d.name,d.value,parent_style,root_fs,vw,vh)}
+                    }
                 }
-            } else {apply_property(mut st,c.name,c.value,parent_style,root_fs,vw,vh)}
+            } else if c.name=="letter-spacing" {spacing.push(c.value.clone())}
+            else {apply_property(mut st,c.name,c.value,parent_style,root_fs,vw,vh)}
         }
     }
+    for value in spacing {apply_property(mut st,"letter-spacing",value,parent_style,root_fs,vw,vh)}
     if engine.dom.tag_name(doc,id)=="svg" {
         if st.display is .Inline {st.display=Display.InlineBlock}
         if st.width is .Auto {
@@ -1152,4 +1169,30 @@ test "font inherit resets lower priority font size weight and family" {
     let cs=compute_document_styles(doc,800.0,600.0)
     let b=cs.get(query_selector(doc,doc.root,"button"))
     assert b.font_size==22.0 && b.font_weight==500u16 && b.font_family==font_family_key("Demo")
+}
+
+test "letter spacing resolves against final font size and inherits computed length" {
+    let doc=engine.html.parse("<style>p{letter-spacing:-.05em;font-size:40px}span{font-size:20px}b{letter-spacing:normal}i{letter-spacing:3px}em{letter-spacing:inherit}</style><p>Proof <span>x</span><b>y</b><i>z<em>q</em></i></p>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let p=cs.get(engine.dom.find_first(doc,doc.root,"p"))
+    let span=cs.get(engine.dom.find_first(doc,doc.root,"span"))
+    let b=cs.get(engine.dom.find_first(doc,doc.root,"b"))
+    let i=cs.get(engine.dom.find_first(doc,doc.root,"i"))
+    let em=cs.get(engine.dom.find_first(doc,doc.root,"em"))
+    assert text_advance(cs,p,"AB")==36.0
+    assert text_advance(cs,span,"AB")==16.0
+    assert text_advance(cs,b,"AB")==40.0
+    assert text_advance(cs,i,"AB")==46.0
+    assert text_advance(cs,em,"AB")==46.0
+}
+
+test "negative letter spacing cannot collapse nonzero glyph advances" {
+    let doc=engine.html.parse("<style>p{font-size:20px;letter-spacing:-900px}span{letter-spacing:12px;letter-spacing:50%}b{letter-spacing:initial}</style><p>AAAA<span>AB</span><b>AB</b></p>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let p=cs.get(engine.dom.find_first(doc,doc.root,"p"))
+    let span=cs.get(engine.dom.find_first(doc,doc.root,"span"))
+    let b=cs.get(engine.dom.find_first(doc,doc.root,"b"))
+    assert text_advance(cs,p,"AAAA")==10.0
+    assert text_advance(cs,span,"AB")==44.0
+    assert text_advance(cs,b,"AB")==20.0
 }

@@ -320,6 +320,7 @@ pub struct Style {
     pub gradient:LinearGradient
     pub corner_radius:Dim
     pub font_size: f64
+    pub letter_spacing:f64
     pub font_family:u64
     pub font_mono_fallback:bool
     pub font_weight: u16
@@ -388,6 +389,7 @@ pub fn Style.initial() -> Style {
         gradient:LinearGradient.initial()
         corner_radius:Dim.Px{v:0.0}
         font_size: 16.0
+        letter_spacing:0.0
         font_family:0u64
         font_mono_fallback:false
         font_weight: 400u16
@@ -447,6 +449,7 @@ pub fn Style.inherited_from(parent: Style) -> Style {
     let s = Style.initial()
     s.color = parent.color
     s.font_size = parent.font_size
+    s.letter_spacing=parent.letter_spacing
     s.font_family=parent.font_family
     s.font_mono_fallback=parent.font_mono_fallback
     s.font_weight = parent.font_weight

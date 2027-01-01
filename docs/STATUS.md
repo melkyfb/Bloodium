@@ -302,3 +302,7 @@ Post-alpha.5 development: visual author-font priority within the existing
 two-font budget, 64x96 external glyph coverage, atomic inline margin boxes
 and exact-fit rounding tolerance. 218 Blood tests and local session, resize,
 link and public web checks passed. See [rendering fidelity](RENDERING_FIDELITY.md).
+
+Post-alpha.6: bounded CSS letter-spacing flows from computed style into
+intrinsic/line layout and glyph placement without scaling ink. 222 Blood
+tests and local session, viewport, link and font reference checks passed.

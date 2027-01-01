@@ -142,6 +142,10 @@ test "synthetic TrueType glyph is parsed and rasterized" {
 }
 
 pub fn draw_sized_atlas(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool)->f64 {
+    draw_spaced_atlas(mut img,atlas,x,y,value,color,size,bold,0.0)
+}
+
+pub fn draw_spaced_atlas(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool,spacing:f64)->f64 {
     let h=std.num.clamp(size,4.0,256.0)
     let pen=x
     let i=0u64
@@ -158,7 +162,7 @@ pub fn draw_sized_atlas(mut img:Image,atlas:FontAtlas,x:f64,y:f64,value:str,colo
                 sized_mask(mut img,bitmap_mask(g,bold).view_of(),8u64,16u64,pen,y,advance,h,color)
             }
         }
-        pen+=advance
+        pen+=std.num.max(advance*0.25,advance+spacing)
         i+=d.len
     }
     pen-x

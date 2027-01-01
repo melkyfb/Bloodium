@@ -87,3 +87,8 @@ wrapping the same MSI. The [update architecture](UPDATES.md) keeps release
 discovery separate from privileged installation and prohibits unsigned
 automatic execution. The engine remains independent of GitHub, package
 managers and native installer tooling.
+
+The post-alpha.6 typography milestone adds bounded inherited CSS
+letter-spacing resolved with the final font size, sharing the measured
+advance with raster placement. Full shaping and line balancing remain
+future work.

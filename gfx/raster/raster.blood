@@ -201,6 +201,10 @@ fn sized_cell(mut img:Image,mask:[u8],x:f64,y:f64,size:f64,color:u32) {
 }
 
 pub fn draw_sized_text(mut img:Image,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool) -> f64 {
+    draw_spaced_text(mut img,x,y,value,color,size,bold,0.0)
+}
+
+pub fn draw_spaced_text(mut img:Image,x:f64,y:f64,value:str,color:u32,size:f64,bold:bool,spacing:f64) -> f64 {
     let h=std.num.clamp(size,4.0,256.0)
     let pen=x
     let i=0u64
@@ -212,7 +216,7 @@ pub fn draw_sized_text(mut img:Image,x:f64,y:f64,value:str,color:u32,size:f64,bo
             let glyph=if cp>=32u32 && cp<=126u32 {(cp-32u32).to_u64()} else {31u64}
             sized_cell(mut img,bitmap_mask(glyph,bold).view_of(),pen,y,h,color)
         }
-        pen+=h*0.5
+        pen+=std.num.max(h*0.125,h*0.5+spacing)
         i+=d.len
     }
     pen-x

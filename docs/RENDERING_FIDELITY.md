@@ -374,3 +374,23 @@ CSS fidelity target.
 218 Blood tests passed, with no failures or refusals. Session, viewport,
 link and public web integration passed. The native Windows GUI and latest
 branch's full GUI CI suite remain unverified.
+
+### Post-alpha.6: CSS letter spacing
+
+The renderer now resolves inherited `letter-spacing` as a computed CSS
+length after the final font size, including px/em/rem and viewport units,
+`normal`, `inherit`, `initial` and `unset`. The same scalar advance
+is used for wrapping, intrinsic sizing, line placement and raster painting.
+Positive spacing moves the next glyph without stretching its mask;
+negative spacing tightens the run. For defensive bounds the accepted length
+is clamped to [-64,128] CSS px and a nonzero original advance cannot fall
+below one quarter of its width. This remains a simple per-scalar profile
+(including the final scalar), not full CSS Text shaping, grapheme clusters,
+ kerning, ligatures or balanced text wrapping.
+
+222 permanent Blood tests passed, including final-font-size resolution,
+inheritance, exact layout placement, an independent bitmap pixel position
+test and extreme negative spacing limits. Session, viewport and link
+integration and all four real-font reference comparisons passed. Actual
+desktop and narrow frames using the previously verified HTTPS resource
+bundle were captured after applying the site's negative heading spacing.
