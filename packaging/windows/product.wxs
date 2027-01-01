@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Bloodium Headless Laboratory ($(var.ReleaseTag))"
+           Language="1033" Version="$(var.MsiVersion)"
+           Manufacturer="HematoBrowser contributors"
+           UpgradeCode="9E765F78-03B9-4B06-AF73-F1B86F39CA4C">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer Bloodium Headless Laboratory is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/melkyfb/HematoBrowser" />
+    <Property Id="ARPCOMMENTS" Value="Native experimental headless CLI only; no GUI or browser sandbox." />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Bloodium Headless Laboratory" />
+      </Directory>
+    </Directory>
+    <Feature Id="Main" Title="Bloodium Headless Laboratory" Level="1">
+      <ComponentGroupRef Id="Payload" />
+    </Feature>
+  </Product>
+</Wix>

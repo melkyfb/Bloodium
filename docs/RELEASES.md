@@ -9,7 +9,81 @@ scripting disabled and a 64 KiB HTML cap. This is not general web browsing.
 | Archive | Platform | Included |
 | --- | --- | --- |
 | `hemato-browser-linux-x86_64.tar.gz` | Linux x86-64, X11/XWayland | Native GUI laboratory, headless engine, render/broker/network and extension test executables, examples |
+| `hemato-browser-linux-x86_64.deb` | Compatible glibc-based Debian/Ubuntu/Pop!_OS x86-64 | System package, desktop launcher and CLI, managed by APT/dpkg |
+| `hemato-browser-linux-x86_64.rpm` | Compatible glibc-based RPM distributions x86-64 | System package, desktop launcher and CLI, managed by DNF/RPM |
+| `hemato-browser-linux-x86_64.bin` | Compatible glibc-based Linux x86-64 | Per-user portable installer; no root or package-manager changes |
 | `hemato-browser-windows-x86_64-headless.zip` | Windows 10/11 x86-64 | Native headless engine CLI and examples only. No GUI, seccomp, extension lab, or browser security boundary on Windows. |
+| `hemato-browser-windows-x86_64-headless.msi` | Windows x86-64 | Headless CLI only, system-managed Windows Installer package |
+| `hemato-browser-windows-x86_64-headless.exe` | Windows x86-64 | Offline graphical **installer** for the same headless MSI (not a graphical browser) |
+
+## Installers
+
+The installer pipeline starts after the standalone alpha.5 archives and is
+separate from those release assets. When a release includes installers, use
+the format for your OS. Do not mix package managers or install both Windows
+formats as separate applications. The prerelease installers are unsigned;
+verify the accompanying SHA-256, understand the provenance limitation, and
+only run a release you trust.
+
+**Linux DEB / RPM** (requires administrator approval for system installation):
+
+```sh
+sha256sum -c hemato-browser-linux-x86_64.deb.sha256
+sudo apt install ./hemato-browser-linux-x86_64.deb
+# Or, on compatible RPM distributions:
+sha256sum -c hemato-browser-linux-x86_64.rpm.sha256
+sudo dnf install ./hemato-browser-linux-x86_64.rpm
+```
+
+Launch **Bloodium (Laboratory)** from the desktop menu or run `hemato-browser`
+from a terminal. This opens the bounded responsive static HTTPS laboratory;
+do not enter credentials. `hemato-headless --help` runs the CLI. Installed
+payload: `/opt/hemato-browser`; remove through
+`sudo apt remove hemato-browser` or `sudo dnf remove hemato-browser`.
+DEB dependency metadata derives the minimum glibc symbol/loader ABI from
+the compiled executables; RPM uses native ELF dependency generation. These
+are glibc, X11/XWayland, x86-64 packages, not a universal guarantee for every
+distribution (Alpine/musl and ARM are not supported). Native CI covers Ubuntu
+24.04; RPM package extraction and dependency checks do not establish
+Fedora/RHEL/openSUSE installation interoperability.
+
+**Linux portable BIN:** user-local installation to a new directory, no sudo.
+
+```sh
+sha256sum -c hemato-browser-linux-x86_64.bin.sha256
+chmod +x hemato-browser-linux-x86_64.bin
+./hemato-browser-linux-x86_64.bin --install-dir "$HOME/.local/share/hemato-browser"
+"$HOME/.local/share/hemato-browser/run-browser.sh"
+```
+
+The BIN checks its embedded payload hash, rejects existing destinations
+and never overwrites a previous installation. It requires system glibc
+and libX11. It does not change PATH, register desktop entries, or add a
+system package. To uninstall, delete only the installed directory after
+preserving anything you have placed there.
+
+**Windows headless EXE / MSI:** double-click one of the two verified installers.
+The EXE is an offline WiX Burn bootstrapper carrying the exact MSI, not a
+second implementation. MSI exposes normal Windows Installer management;
+there is no browser GUI, file association, PATH modification, remote
+updates, user account, or sandbox. The installer requires administrator
+approval and writes to `C:\Program Files\Bloodium Headless Laboratory`.
+In PowerShell after installation:
+
+```powershell
+$root = Join-Path $env:ProgramFiles 'Bloodium Headless Laboratory'
+& "$root/hemato-headless.exe" --dump-dom "$root/examples/hello.html"
+& "$root/hemato-headless.exe" --no-js --screenshot preview.png "$root/examples/hello.html"
+```
+
+Uninstall using Windows Settings > Installed apps. WiX product and bundle
+upgrade identities are fixed to their respective families; MSI's numeric
+version preserves alpha order. An older installer is not the update path.
+
+**Update policy:** see [distribution and signed update architecture](UPDATES.md).
+There are no automatic update checks or installations in this alpha.
+
+## Portable archives
 
 Extract the archive into a directory you own. Linux requires a compatible
 system C runtime and `libX11.so.6`; no root privileges are necessary for use.
@@ -38,14 +112,22 @@ The Python test harness is not included or needed to launch the binaries.
 `SOURCE_COMMIT` identifies the source revision. Verify downloaded archives
 against their `.sha256` files before extraction (`sha256sum -c` on Linux;
 `Get-FileHash -Algorithm SHA256` on Windows). SHA-256 checks for corruption;
-it is not a code-signing certificate. Independent security review and signed
-installers remain release gates.
+it is not a code-signing certificate. Independent security review, signed
+installers and verified automatic updates remain release gates.
 
 ## Build/distribution pipeline
 
 The workflow pins Blood v0.0.28 and the exact upstream toolchain archive
 hashes, builds from source on Linux and Windows, and runs the appropriate
-native regression suite before uploading the archives as Actions artifacts.
+native regression suite before generating installers from those same
+checksummed archives. Linux CI inspects/extracts DEB/RPM, launches the
+installed-path CLI and GUI, and checks the portable install/corruption
+policy. Windows CI uses WiX 3.14.1 to build an MSI and an offline EXE
+containing it, then exercises actual installation, CLI and uninstall from
+each entry point on a disposable Windows runner. Installer SHA-256 files
+and archives are published together only if all mandatory gates pass.
+Branch CI uses a non-release version (v0.1.0-alpha.0); only tagged jobs
+can publish release versioned assets.
 A `v0.*` tag may publish a pre-release only after **both** platform jobs pass.
 Normal branch pushes never create public GitHub releases. Use prerelease tags
 only on source revisions approved for this laboratory distribution.
@@ -55,3 +137,23 @@ xvfb, libX11 development files and Python), or `pwsh -File scripts/release-windo
 (native Windows with MSVC SDK, Clang/LLD and Python). `RELEASE_GUI_TESTS=0` is
 only for local Linux packaging inspection; it is never set in release CI.
 The checked-in historical executable is not used.
+
+To reproduce installer generation after the archive build:
+
+```sh
+# Requires rpm/rpmbuild, cpio, dpkg-deb, readelf, desktop-file-validate.
+bash scripts/package-linux-installers.sh dist v0.1.0-alpha.0
+VALIDATE_INSTALLER_GUI=1 bash tests/linux_installer_integration.sh dist v0.1.0-alpha.0
+```
+
+```powershell
+# Native Windows, WiX 3.14.1 toolchain. Test only on a disposable runner.
+pwsh -File scripts/package-windows-installers.ps1 -OutDir dist -Version v0.1.0-alpha.0
+pwsh -File tests/windows_installer_integration.ps1 -OutDir dist
+```
+
+The packaging scripts assert the archive's SHA-256 and `SOURCE_COMMIT`
+match the current checkout. All installers retain this provenance and
+add `INSTALLER_VERSION`. The MSI version maps SemVer to a numeric build
+of `PATCH * 1000 + N` for alpha.N (N <= 998), or `PATCH * 1000 + 999` for
+stable; out-of-range versions are rejected rather than wrapped.
