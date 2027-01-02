@@ -90,6 +90,12 @@ replacement candidate. A validated replacement reaps the old renderer and
 turns any old pending action into one stale completion; failed candidates
 do not affect the old action. No new grants or wire changes.
 
+## Bounded fair view fleet
+
+[ADR-009](BEF_FLEET.md) adds an optional linear owner of at most 16 views,
+round-robin cooperative polling across busy views and alternating candidate
+and input work within each selected view. Close consumes all owned workers.
+
 ## Non-goals and follow-up
 
 The first facade is pre-alpha and does not authorize hostile browsing.
