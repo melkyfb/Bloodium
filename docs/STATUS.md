@@ -772,3 +772,21 @@ The test is part of the Linux native release gate. Named lines, mixed
 numeric overrides, unknown-name implicit lines, numeric area shorthand,
 full intrinsic sizing and definite row tracks remain pending; this is not
 full CSS Grid conformance.
+
+## Bounded DOM event phases and stable listener lifecycle
+
+Document and element click listeners now support capture/at-target/bubble
+phases, `once`, `passive`, capture-keyed removal/deduplication, separate
+propagation/immediate-stop behavior and immutable original ancestor paths.
+Stable per-phase snapshots prevent removed callbacks from firing, and once
+listeners retire before reentry. Native event state is protected from direct
+page writes; current target and phase clear on completion. The shared script
+budget charges listener scans, with explicit registration, dispatch, nesting
+and path caps. No untrusted JS, network or privileged web APIs were enabled.
+
+Native persistent click tests and isolated Firefox reference screenshots
+match three observable paint states. Unit tests exercise phase order,
+mutation/removal, exact document identity, passive/once cancellation, target
+reparenting and bounded nested dispatch. Full event constructors, window
+lifecycle, abort signals, callback objects, composed paths and HTML handler
+registration ordering remain outside this laboratory milestone.

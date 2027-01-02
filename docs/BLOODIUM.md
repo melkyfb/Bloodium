@@ -392,3 +392,36 @@ auto columns, invalid declarations and resets. Named-line syntax, numeric
 unknown-name implicit line creation, escape/non-ASCII identifiers,
 comprehensive intrinsic sizing and definite row tracks are not implemented.
 An unresolved named area follows the existing bounded auto-placement path.
+
+### Bounded DOM click dispatch
+
+Trusted-local scripts now observe document/element capture, at-target and
+bubble phases for native and programmatic click dispatch. The ancestor path
+is captured before callbacks, so moving a target does not redirect an
+ongoing dispatch. Each target/phase snapshots its listener extent; removed
+entries are skipped, registrations during that invocation are deferred, and
+`once` retires before callback reentry. Duplicate identity includes node,
+event type, function and capture flag; removal uses the same identity.
+Boolean or supported dictionary options provide `capture`, `once` and
+`passive`. The dispatcher exposes canonical `target`, `currentTarget`,
+`eventPhase`, `bubbles`, `cancelable` and `defaultPrevented`; native state is
+not writable through page assignments. Current target/phase reset after
+dispatch. `stopPropagation` preserves other callbacks within an invocation,
+whereas `stopImmediatePropagation` stops them; passive callbacks cannot
+cancel the default action. Browser-owned navigation is unchanged.
+
+Bounds: 2,048 listener registrations (including stable tombstones), 4,096
+dispatches, 16 nested dispatches, 64 ancestor nodes, 128-byte event types and
+shared VM step accounting for native scans, per document session. Exceeding
+a bound fails the script closed; no new privileged or network API, no public
+web-JavaScript enablement. Inline HTML handlers retain previous ordering
+within the noncapture phase rather than full HTML handler registration
+ordering. Window/lifecycle events, `Event`/`CustomEvent` constructors,
+listener objects with `handleEvent`, abort signals, composed/shadow-DOM
+paths and full dispatchEvent semantics remain unsupported.
+
+The persistent sandboxed local renderer processes three actual native
+coordinate clicks and paints the expected status pixels; isolated Firefox
+headless runs the same source with programmatic clicks and matches all three
+states. The previous renderer fails the first paint assertion. This is a
+focused semantic comparison, not a claim of complete DOM or JS fidelity.
