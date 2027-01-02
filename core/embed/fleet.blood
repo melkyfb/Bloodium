@@ -1,0 +1,167 @@
+/// Optional bounded owner for independent cooperative Sessions.
+namespace bloodium.embed
+
+pub const MAX_FLEET_VIEWS:u64=16u64
+
+@derive(Copy, Eq)
+pub enum WorkKind { Load, Input }
+
+pub enum FleetProgress {
+    Idle
+    Pending{view:ViewIdentity,work:WorkKind}
+    Load{view:ViewIdentity,outcome:Outcome}
+    Input{view:ViewIdentity,outcome:Outcome}
+}
+
+linear struct FleetSlot {
+    session:Session
+    prefer_input:bool
+}
+
+pub linear struct Fleet {
+    issuer:ViewIssuer
+    slots:Vec<Option<FleetSlot>>
+    capacity:u64
+    cursor:u64
+}
+
+pub fn fleet_new(namespace_id:u32,capacity:u64)->Option<Fleet> {
+    if capacity==0u64 || capacity>MAX_FLEET_VIEWS {return .None}
+    let .Some(issuer)=new_issuer(namespace_id) else {return .None}
+    .Some(Fleet{issuer:move issuer,slots:[],capacity:capacity,cursor:0u64})
+}
+
+fn fleet_index(fleet:Fleet,view:ViewIdentity)->Option<u64> {
+    for i in 0u64..fleet.slots.len() {
+        if fleet.slots[i] is .Some(slot) {
+            if view_identity(slot.session)==view {return .Some(i)}
+        }
+    }
+    .None
+}
+
+pub fn fleet_open(mut fleet:Fleet,renderer:str)->Option<ViewIdentity> needs {std.sys.Process} {
+    let index=fleet.slots.len()
+    for i in 0u64..fleet.slots.len() {
+        if fleet.slots[i].is_none() {index=i;break}
+    }
+    if index>=fleet.capacity {return .None}
+    let .Some(session)=open(mut fleet.issuer,renderer) else {return .None}
+    let view=view_identity(session)
+    let slot=FleetSlot{session:move session,prefer_input:false}
+    if index==fleet.slots.len() {
+        fleet.slots.push(.Some(move slot))
+    } else {
+        restore_slot(mut fleet,index,move slot)
+    }
+    .Some(view)
+}
+
+/// A vacant slot is restored after its unique owner has been extracted.
+fn restore_slot(mut fleet:Fleet,index:u64,move slot:FleetSlot) needs {std.sys.Process} {
+    if std.mem.replace(mut fleet.slots[index],.Some(move slot)) is .Some(old) {
+        let FleetSlot{session,prefer_input:_}=move old
+        close(move session)
+    }
+}
+
+pub fn fleet_state(fleet:Fleet,view:ViewIdentity)->Option<State> {
+    let .Some(i)=fleet_index(fleet,view) else {return .None}
+    if fleet.slots[i] is .Some(slot) {.Some(state(slot.session))} else {.None}
+}
+
+pub fn fleet_close_view(mut fleet:Fleet,view:ViewIdentity)->bool needs {std.sys.Process} {
+    let .Some(i)=fleet_index(fleet,view) else {return false}
+    let .Some(slot)=std.mem.replace(mut fleet.slots[i],.None) else {return false}
+    let FleetSlot{session,prefer_input:_}=move slot
+    close(move session)
+    true
+}
+
+pub fn fleet_close(move fleet:Fleet) needs {std.sys.Process} {
+    let Fleet{issuer,slots,capacity:_,cursor:_}=move fleet
+    close_issuer(move issuer)
+    for entry in move slots {
+        if move entry is .Some(slot) {
+            let FleetSlot{session,prefer_input:_}=move slot
+            close(move session)
+        }
+    }
+}
+
+pub fn fleet_begin_load(mut fleet:Fleet,view:ViewIdentity,html:str)->BeginLoad needs {std.sys.Process,std.sys.Clock} {
+    let .Some(i)=fleet_index(fleet,view) else {return .Rejected{reason:Rejection.NoDocument}}
+    let .Some(slot)=std.mem.replace(mut fleet.slots[i],.None) else {return .Rejected{reason:Rejection.NoDocument}}
+    let result=begin_load(mut slot.session,html)
+    restore_slot(mut fleet,i,move slot)
+    result
+}
+
+pub fn fleet_begin_dispatch(mut fleet:Fleet,view:ViewIdentity,token:FrameToken,command:Command)->BeginDispatch needs {std.sys.Process,std.sys.Clock} {
+    let .Some(i)=fleet_index(fleet,view) else {return .Rejected{reason:Rejection.NoDocument}}
+    let .Some(slot)=std.mem.replace(mut fleet.slots[i],.None) else {return .Rejected{reason:Rejection.NoDocument}}
+    let result=begin_dispatch(mut slot.session,token,command)
+    restore_slot(mut fleet,i,move slot)
+    result
+}
+
+pub fn fleet_cancel_load(mut fleet:Fleet,view:ViewIdentity)->bool needs {std.sys.Process} {
+    let .Some(i)=fleet_index(fleet,view) else {return false}
+    let .Some(slot)=std.mem.replace(mut fleet.slots[i],.None) else {return false}
+    let result=cancel_load(mut slot.session)
+    restore_slot(mut fleet,i,move slot)
+    result
+}
+
+pub fn fleet_cancel_dispatch(mut fleet:Fleet,view:ViewIdentity)->bool needs {std.sys.Process} {
+    let .Some(i)=fleet_index(fleet,view) else {return false}
+    let .Some(slot)=std.mem.replace(mut fleet.slots[i],.None) else {return false}
+    let result=cancel_dispatch(mut slot.session)
+    restore_slot(mut fleet,i,move slot)
+    result
+}
+
+fn slot_work(slot:FleetSlot)->Option<WorkKind> {
+    let load=has_pending_load(slot.session)
+    let input=has_pending_dispatch(slot.session)
+    if input && (!load || slot.prefer_input) {return .Some(WorkKind.Input)}
+    if load {return .Some(WorkKind.Load)}
+    .None
+}
+
+fn poll_slot(mut slot:FleetSlot,kind:WorkKind,budget:u64)->FleetProgress needs {std.sys.Process,std.sys.Clock} {
+    let view=view_identity(slot.session)
+    slot.prefer_input=kind==WorkKind.Load
+    match kind {
+        .Load=>match poll_load(mut slot.session,budget) {
+            .Idle=>FleetProgress.Idle,
+            .Pending=>FleetProgress.Pending{view:view,work:WorkKind.Load},
+            .Complete{outcome}=>FleetProgress.Load{view:view,outcome:outcome}
+        },
+        .Input=>match poll_dispatch(mut slot.session,budget) {
+            .Idle=>FleetProgress.Idle,
+            .Pending=>FleetProgress.Pending{view:view,work:WorkKind.Input},
+            .Complete{outcome}=>FleetProgress.Input{view:view,outcome:outcome}
+        }
+    }
+}
+
+/// At most one bounded tick per call, regardless of the number of views.
+pub fn fleet_poll(mut fleet:Fleet,budget:u64)->FleetProgress needs {std.sys.Process,std.sys.Clock} {
+    let count=fleet.slots.len()
+    if count==0u64 {return .Idle}
+    for delta in 0u64..count {
+        let i=(fleet.cursor+delta)%count
+        if fleet.slots[i] is .Some(slot) {
+            let work=slot_work(slot)
+            if work is .Some(kind) {
+                let .Some(owned)=std.mem.replace(mut fleet.slots[i],.None) else {return .Idle}
+                let result=poll_slot(mut owned,kind,budget)
+                restore_slot(mut fleet,i,move owned)
+                fleet.cursor=(i+1u64)%count
+                return result
+            }
+        }
+    }
+    .Idle
+}
