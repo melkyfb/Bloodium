@@ -298,6 +298,15 @@ item subtrees rather than reversing paint order. See the
 [verification and scope in STATUS.md](STATUS.md#flexbox-main-axis-alignment-and-column-reversal).
 
 
+### Wrapped-row cross-axis flex alignment
+
+Explicit non-stretch `align-content` positions wrapped horizontal flex
+lines after natural layout using the clamped content height, fixed
+row gaps and shared positive-space distribution. The entire measured
+subtree moves with its line; a single-line nowrap container is unaffected.
+See [reference pixels, regressions and limits in STATUS.md](STATUS.md#flexbox-wrapped-line-cross-axis-alignment).
+
+
 ## Optional Bloodium Embedded Framework
 
 [ADR-004](EMBEDDED_FRAMEWORK.md) adds the separate trusted
@@ -307,10 +316,7 @@ input. Existing pure engine and direct broker APIs remain available.
 The Linux example is independent of HematoBrowser and never executes
 page scripts, fetches a URL, or commits navigation.
 
-### Wrapped-row cross-axis flex alignment
-
-Explicit non-stretch `align-content` positions wrapped horizontal flex
-lines after natural layout using the clamped content height, fixed
-row gaps and shared positive-space distribution. The entire measured
-subtree moves with its line; a single-line nowrap container is unaffected.
-See [reference pixels, regressions and limits in STATUS.md](STATUS.md#flexbox-wrapped-line-cross-axis-alignment).
+[ADR-005](BEF_MULTI_VIEW.md) adds explicit application-scoped view identities;
+independent renderer sessions reject cross-view input regardless of generation
+and sequence. The host must allocate unique issuer namespaces. No new privileges
+or renderer wire formats are introduced.

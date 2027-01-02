@@ -9,3 +9,7 @@ session API. It uses the packaged `bloodium-session-renderer` and is
 verified against real and malformed synthetic IPC workers. It does not
 ship a native GUI or claim a CEF ABI. The Windows archive remains
 headless-only and does not include this Linux-only session example.
+
+The same Linux binary accepts `--trusted-local-pair` to exercise independent
+local views and correlated input. The native integration validates cross-view
+rejection and per-view failure/close behavior.

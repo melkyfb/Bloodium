@@ -610,6 +610,19 @@ and explicit recovery. See [API and limits](EMBEDDED_FRAMEWORK.md).
 The pure engine and direct broker contracts remain unchanged. This is
 not a CEF-compatible binary ABI or a production security claim.
 
+## BEF multi-view correlation
+
+A native linear ViewIssuer allocates nonreused view serials within a
+host-assigned unique namespace. Frame tokens include view identity as well as
+generation and sequence; a cross-view token is rejected before IPC. A failed
+candidate and malformed live transport affect only the originating session.
+The native two-view example verifies distinct real rasters, independent
+viewport/scroll/click, rejected cross-view input, candidate rollback, live
+renderer loss, explicit peer continuity after close, and all worker PIDs reaped.
+No new dependencies, grants, wire fields or pure-engine changes; [migration
+and limits](BEF_MULTI_VIEW.md) document the pre-alpha API change. This is not
+cryptographic authentication or a global active-view scheduler.
+
 ## Flexbox wrapped-line cross-axis alignment
 
 Wrapped horizontal flex containers now support explicit `align-content`

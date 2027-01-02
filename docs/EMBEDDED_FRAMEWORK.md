@@ -18,11 +18,16 @@ browser chrome, window-system, profile, filesystem or network capability
 is added to the package. HematoBrowser does not need to adopt this facade
 immediately; it may continue using the unchanged broker API.
 
-## First bounded API
+## Bounded API
 
-- `open(renderer)`: construct an opaque, uniquely owned session handle
-  with no running child. The host must call consuming `close` on every
-  created handle.
+[ADR-005](BEF_MULTI_VIEW.md) supersedes the original session construction and frame identity contract.
+
+- `new_issuer(namespace_id)`: create a linear issuer with a unique nonzero
+  application-assigned namespace, or reject zero.
+- `open(mut issuer, renderer)`: allocate a never-reused view serial and
+  construct an opaque, uniquely owned session handle with no running child,
+  returning None on exhaustion. The host must call consuming `close` on
+  every created handle and `close_issuer` after its final issuance.
 - `load_trusted(mut session, html)`: already-acquired trusted UTF-8 HTML,
   at most the existing 64 KiB request limit. Scripts are disabled, including
   local inline scripts. No URL loader, resource fetch, cookies, file access,
@@ -32,7 +37,8 @@ immediately; it may continue using the unchanged broker API.
   session and frame token unchanged; failed attempts never reuse epochs.
 - `dispatch(mut session, token, command)`: typed click (viewport pixels),
   absolute scroll offset and resize. Every action is tied to the latest
-  committed generation and frame sequence. Invalid local bounds, stale
+  committed view identity, generation and frame sequence. Cross-view tokens
+  are rejected before state checks or IPC. Invalid local bounds, stale
   tokens, empty/lost session and message exhaustion are rejected without
   issuing IPC. The existing broker validates message correlation,
   dimensions, lengths, scroll and link policy; compact scroll reply
@@ -41,10 +47,10 @@ immediately; it may continue using the unchanged broker API.
   the session becomes Lost, requiring an explicit new load.
 - Bounds are available as `MAX_HTML_BYTES`, `MAX_VIEWPORT_WIDTH`,
   `MAX_VIEWPORT_HEIGHT`, `MAX_SCROLL_OFFSET`, and `MAX_MESSAGES`. Frame
-  tokens are scoped to their owning handle and must not be mixed across
-  independent sessions.
+  tokens explicitly encode view namespace and serial. The trusted host must
+  use unique nonreused issuer namespaces; correlation is not authentication.
 - `Frame`: owning immutable-by-convention RGBA buffer with dimensions,
-  validated scroll range, generation and sequence. Navigation responses
+  validated scroll range, view identity, generation and sequence. Navigation responses
   are reduced to a boolean blocked-navigation notification; no automatic
   action, URL, loading, or application-specific Home/Demo authority is
   transferred. The host may keep its last good frame on failure, but
@@ -60,7 +66,9 @@ trusted absolute renderer path and bounded HTML from stdin, demonstrates
 initial load, resize, rejected stale/out-of-bounds command, scroll, click,
 reload and consumption. The Linux distribution builds it separately and
 tests it against the real renderer and deliberately malformed fixture
-workers. Windows remains headless-only; sandboxed embedding is a Linux
+workers. Pair mode independently loads two views, rejects cross-view input,
+proves that failure/closure in one leaves the peer responsive, and reaps
+all children. See the [migration](BEF_MULTI_VIEW.md#migration-from-v1). Windows remains headless-only; sandboxed embedding is a Linux
 laboratory feature today.
 
 ## Non-goals and follow-up
