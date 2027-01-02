@@ -14,6 +14,18 @@ pub enum LoadAdmission {
     Result{result:BeginLoad}
 }
 
+@derive(Copy, Eq)
+pub enum DisposalRejection { WrongView, UnknownView, Changed, Busy, NotCurrent }
+
+@derive(Copy, Eq)
+pub enum GuardedSuspend {
+    Suspended{saved:SuspendedView}
+    Rejected{reason:DisposalRejection}
+}
+
+@derive(Copy, Eq)
+pub enum GuardedClose { Closed, Rejected{reason:DisposalRejection} }
+
 pub enum FleetProgress {
     Idle
     Pending{view:ViewIdentity,work:WorkKind}
@@ -240,6 +252,37 @@ pub fn fleet_begin_resume(mut fleet:Fleet,view:ViewIdentity,html:str)->BeginLoad
     let result=begin_resume(mut slot.session,html)
     restore_slot(mut fleet,i,move slot)
     result
+}
+
+/// The comparison is metadata-only and runs before any destructive operation.
+fn disposal_rejection(fleet:Fleet,view:ViewIdentity,expected:ViewSnapshot,park:bool)->Option<DisposalRejection> {
+    if expected.view!=view {return .Some(DisposalRejection.WrongView)}
+    let .Some(current)=fleet_view_snapshot(fleet,view) else {return .Some(DisposalRejection.UnknownView)}
+    if current!=expected {return .Some(DisposalRejection.Changed)}
+    if current.load!=LoadStage.Idle || current.input!=InputStage.Idle {
+        return .Some(DisposalRejection.Busy)
+    }
+    if park {
+        let .Some(frame)=current.committed else {return .Some(DisposalRejection.NotCurrent)}
+        if current.state!=State.Ready || current.suspended || frame.disposition!=FrameDisposition.Current {
+            return .Some(DisposalRejection.NotCurrent)
+        }
+    }
+    .None
+}
+
+/// Park only the exact quiescent current view observed by the caller.
+pub fn fleet_suspend_if_observed(mut fleet:Fleet,view:ViewIdentity,expected:ViewSnapshot)->GuardedSuspend needs {std.sys.Process} {
+    if disposal_rejection(fleet,view,expected,true) is .Some(reason) {return .Rejected{reason:reason}}
+    let .Some(saved)=fleet_suspend(mut fleet,view) else {return .Rejected{reason:DisposalRejection.NotCurrent}}
+    .Suspended{saved:saved}
+}
+
+/// Consume only the named quiescent view matching the caller's observation.
+pub fn fleet_close_if_observed(mut fleet:Fleet,view:ViewIdentity,expected:ViewSnapshot)->GuardedClose needs {std.sys.Process} {
+    if disposal_rejection(fleet,view,expected,false) is .Some(reason) {return .Rejected{reason:reason}}
+    if !fleet_close_view(mut fleet,view) {return .Rejected{reason:DisposalRejection.UnknownView}}
+    .Closed
 }
 
 fn slot_work(slot:FleetSlot)->Option<WorkKind> {

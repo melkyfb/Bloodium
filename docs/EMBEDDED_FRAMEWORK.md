@@ -125,6 +125,14 @@ parked historical frame. A delayed call targeting a stale or wrong
 view cannot allocate a generation or spawn a worker; ordinary budget
 admission and trusted-local policy remain unchanged.
 
+## Observation-guarded view disposal
+
+[ADR-014](BEF_GUARDED_DISPOSAL.md) adds compare-and-suspend and
+compare-and-close using exact immutable snapshots of quiescent views.
+A stale or busy observation is refused without changing any worker
+or scheduler state. The scope is observation consistency, not
+authentication or liveness.
+
 ## Non-goals and follow-up
 
 The first facade is pre-alpha and does not authorize hostile browsing.
