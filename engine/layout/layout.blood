@@ -1563,21 +1563,48 @@ fn grid_distribute_widths(mut widths:Vec<f64>,tracks:engine.css.GridTracks,n:u64
     }
 }
 
+/// A template can establish more explicit columns than its track-size
+/// list; unsized columns use intrinsic auto, not fractional weights.
+fn grid_effective_tracks(style:engine.css.Style)->engine.css.GridTracks {
+    let tracks=style.grid_tracks
+    if style.grid_areas.cols==0u64 {return tracks}
+    if !style.grid_columns_explicit {
+        tracks.count=style.grid_areas.cols
+        tracks.weights=[0.0;8]
+    } else {tracks.count=std.num.max(tracks.count,style.grid_areas.cols)}
+    tracks
+}
+
 // Bounded row-major sparse auto-placement for short grids that contain
 // intrinsic auto tracks, anonymous text or row-spanning items.
 fn layout_grid_advanced(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles,nodes:Vec<engine.dom.NodeId>,preferred:f64)->Option<f64> {
     if nodes.len()>128u64 {return .None}
-    let tracks=box.style.grid_tracks
+    let tracks=grid_effective_tracks(box.style)
     let n=std.num.clamp(tracks.count,1u64,8u64)
+    let areas=box.style.grid_areas
     let gap=resolved_layout_gap(box.style.column_gap,box.content_w)
     let row_gap=resolved_layout_gap(box.style.row_gap,preferred)
     let occupied=Vec.filled(256u64*n,false)
     let placements:Vec<GridPlacement>=[]
     let cursor=0u64
-    let rows=0u64
+    let rows=areas.rows
     let widths=grid_initial_widths(tracks,n,box.content_w)
+    // All definite named positions reserve their cells before sparse auto
+    // placement, even when their elements occur later in document order.
     for node in nodes {
         let st=flex_item_style(doc,cs,node,box.style)
+        if areas.find(st.grid_area_name) is .Some(area) {
+            for r in area.row..area.row+area.rows {for c in area.col..area.col+area.cols {occupied[r*n+c]=true}}
+        }
+    }
+    for node in nodes {
+        let st=flex_item_style(doc,cs,node,box.style)
+        if areas.find(st.grid_area_name) is .Some(area) {
+            // Multiple explicitly named items may overlap, unlike auto
+            // items. Keep source/order-modified order for painting.
+            placements.push(GridPlacement{node:node,col:area.col,row:area.row,cols:area.cols,rows:area.rows})
+            continue
+        }
         let span=if st.grid_span==0u64 {n} else {std.num.clamp(st.grid_span,1u64,n)}
         let rspan=std.num.clamp(st.grid_row_span,1u64,8u64)
         let found=false
@@ -1592,11 +1619,6 @@ fn layout_grid_advanced(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
                 if free {
                     for r in row..row+rspan {for c in col..col+span {occupied[r*n+c]=true}}
                     placements.push(GridPlacement{node:node,col:col,row:row,cols:span,rows:rspan})
-                    if span==1u64 && grid_intrinsic_auto(tracks,col) {
-                        let intrinsic=if engine.dom.kind(doc,node) is engine.dom.NodeKind.Text {collapsed_width(cs,st,engine.dom.text_data(doc,node))}
-                            else {box_outer_intrinsic(doc,cs,node,st)}
-                        widths[col]=std.num.max(widths[col],std.num.min(box.content_w,intrinsic))
-                    }
                     rows=std.num.max(rows,row+rspan)
                     cursor+=span
                     found=true
@@ -1606,6 +1628,14 @@ fn layout_grid_advanced(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
             cursor+=1u64
         }
         if !found {return .None}
+    }
+    for place in placements {
+        if place.cols==1u64 && grid_intrinsic_auto(tracks,place.col) {
+            let st=flex_item_style(doc,cs,place.node,box.style)
+            let intrinsic=if engine.dom.kind(doc,place.node) is engine.dom.NodeKind.Text {collapsed_width(cs,st,engine.dom.text_data(doc,place.node))}
+                else {box_outer_intrinsic(doc,cs,place.node,st)}
+            widths[place.col]=std.num.max(widths[place.col],std.num.min(box.content_w,intrinsic))
+        }
     }
     if placements.len()==0u64 {return .Some(box.content_y)}
     let available=std.num.max(0.0,box.content_w-gap*(n-1u64).to_f64())
@@ -1663,13 +1693,13 @@ fn layout_grid_advanced(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
 
 /// Equal or weighted fractional explicit tracks, row-major auto placement.
 fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles,preferred:f64)->f64 {
-    let tracks=box.style.grid_tracks
+    let tracks=grid_effective_tracks(box.style)
     let n=std.num.clamp(tracks.count,1u64,8u64)
     let gap=resolved_layout_gap(box.style.column_gap,box.content_w)
     let row_gap=resolved_layout_gap(box.style.row_gap,preferred)
     let width=std.num.max(0.0,box.content_w-gap*(n-1u64).to_f64())
     let nodes=ordered_layout_nodes(doc,cs,box.node,true)
-    let advanced=false
+    let advanced=box.style.grid_areas.rows>0u64
     for i in 0u64..n {if grid_intrinsic_auto(tracks,i) {advanced=true}}
     for node in nodes {
         if engine.dom.kind(doc,node) is engine.dom.NodeKind.Text || cs.get(node).grid_row_span>1u64 {advanced=true}
@@ -3188,4 +3218,37 @@ test "only intrinsic auto grid tracks stretch unused space without fractional tr
     let r=layout_document(doc,cs,800.0,600.0)
     let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".g"))??r.root
     assert b.children[0u64].w==40.0 && b.children[1u64].x==50.0 && b.children[1u64].w==150.0
+}
+
+test "named grid areas reserve explicit spans before sparse auto items and retain source order" {
+    let doc=engine.html.parse("<style>body{margin:0}.g{display:grid;width:300px;grid-template-columns:100px 1fr;grid-template-areas:'head head' 'side main';gap:10px}.g div{height:20px}.h{grid-area:head}.m{grid-area:main}.s{grid-area:side}</style><div class=g><div class=a></div><div class=m></div><div class=h></div><div class=s></div></div>")
+    let cs=engine.css.compute_document_styles(doc,800.0,600.0)
+    let r=layout_document(doc,cs,800.0,600.0)
+    let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".g"))??r.root
+    assert b.children.len()==4u64
+    assert b.children[0u64].x==0.0 && b.children[0u64].y==60.0
+    assert b.children[1u64].x==110.0 && b.children[1u64].y==30.0 && b.children[1u64].w==190.0
+    assert b.children[2u64].x==0.0 && b.children[2u64].y==0.0 && b.children[2u64].w==300.0
+    assert b.children[3u64].x==0.0 && b.children[3u64].y==30.0
+}
+
+test "named grid areas span rows with holes and overlap without consuming extra auto cells" {
+    let doc=engine.html.parse("<style>body{margin:0}.g{display:grid;width:300px;grid-template-columns:100px 1fr;grid-template-areas:'side .' 'side main';gap:10px}.g div{height:20px}.s{grid-area:side;height:50px!important}.m{grid-area:main}</style><div class=g><div class=a></div><div class=s></div><div class=s></div><div class=m></div></div>")
+    let cs=engine.css.compute_document_styles(doc,800.0,600.0)
+    let r=layout_document(doc,cs,800.0,600.0)
+    let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".g"))??r.root
+    assert b.children.len()==4u64
+    assert b.children[0u64].x==110.0 && b.children[0u64].y==0.0
+    assert b.children[1u64].x==0.0 && b.children[1u64].y==0.0 && b.children[1u64].h==50.0
+    assert b.children[2u64].x==0.0 && b.children[2u64].y==0.0 && b.children[2u64].h==50.0
+    assert b.children[3u64].x==110.0 && b.children[3u64].y==30.0
+}
+
+test "template-only grid supplies explicit auto columns and invalid declaration retains named positions" {
+    let doc=engine.html.parse("<style>body{margin:0}.g{display:grid;width:200px;grid-template-areas:'left right';grid-template-areas:'x x' 'x .';gap:10px}.g div{height:20px}.l{grid-area:left}.r{grid-area:right}</style><div class=g><div class=r></div><div class=l></div></div>")
+    let cs=engine.css.compute_document_styles(doc,800.0,600.0)
+    let r=layout_document(doc,cs,800.0,600.0)
+    let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".g"))??r.root
+    assert b.children[0u64].x==105.0 && b.children[0u64].w==95.0
+    assert b.children[1u64].x==0.0 && b.children[1u64].w==95.0
 }

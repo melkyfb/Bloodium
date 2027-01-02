@@ -746,7 +746,7 @@ Gap values retain their px/percentage types through shorthand/longhand and
 legacy grid-gap aliases, with supported CSS-wide resets and invalid
 shorthand applied atomically. Horizontal percentage gaps resolve against
 laid-out width; percentage row gaps resolve against the existing definite
-height base or zero if indefinite. General cyclic row-gap, named area/line
+height base or zero if indefinite. General cyclic row-gap, named line
 placement, full intrinsic sizing, complex minmax and CSS Grid conformance
 remain pending.
 
@@ -755,3 +755,20 @@ samples drawn from W3C desktop and Melky.Tech consulting proportions,
 mixed columns and overflow. Actual captured consulting-page layout
 measurements are recorded in [RENDERING_FIDELITY.md](RENDERING_FIDELITY.md).
 No new dependencies, network access, script capability or host UI changes.
+
+## Named Grid template areas
+
+Bounded rectangular quoted templates and single-name `grid-area` placement
+now support out-of-source-order layouts, reserved named positions before
+sparse auto placement, overlapping explicit items, null cells and multi-row
+spans. Names are exact ASCII, minified adjacent rows work, and malformed
+templates do not replace previous valid declarations. Template-only columns
+use intrinsic auto. Limits: 8x8 template cells, eight names, 24 bytes each and
+the existing bounded short-grid placement budget. No new dependencies.
+
+Native and isolated Firefox headless geometry agree on 22 exact pixel
+samples; the previous native renderer fails the header-position sample.
+The test is part of the Linux native release gate. Named lines, mixed
+numeric overrides, unknown-name implicit lines, numeric area shorthand,
+full intrinsic sizing and definite row tracks remain pending; this is not
+full CSS Grid conformance.
