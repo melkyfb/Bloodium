@@ -306,3 +306,8 @@ session, synchronous frame tokens, transactional replacement and typed
 input. Existing pure engine and direct broker APIs remain available.
 The Linux example is independent of HematoBrowser and never executes
 page scripts, fetches a URL, or commits navigation.
+
+[ADR-005](BEF_MULTI_VIEW.md) adds explicit application-scoped view identities;
+independent renderer sessions reject cross-view input regardless of generation
+and sequence. The host must allocate unique issuer namespaces. No new privileges
+or renderer wire formats are introduced.

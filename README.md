@@ -43,12 +43,15 @@ This repository retains the original public HematoBrowser commit ancestry up to 
 
 The experimental `bloodium.embed` package supplies an explicit, linear
 session handle and typed local document events to independent Blood hosts.
+Multiple views use issuer-scoped identities, independent rendering and explicit
+close. See [multi-view API migration](docs/BEF_MULTI_VIEW.md).
 See [the bounded embedding API and security boundary](docs/EMBEDDED_FRAMEWORK.md).
 An independent Linux CLI example built with the release demonstrates the
 native lifecycle without browser chrome:
 
 ```bash
 ./bin/bloodium-embed-demo --trusted-local "$PWD/bin/bloodium-session-renderer" < examples/hello.html
+./bin/bloodium-embed-demo --trusted-local-pair "$PWD/bin/bloodium-session-renderer" < examples/hello.html
 ```
 
 Run only with the trusted installed renderer and trusted local static fixtures.

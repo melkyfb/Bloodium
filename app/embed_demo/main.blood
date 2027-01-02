@@ -7,6 +7,7 @@ fn reject_name(reason:bloodium.embed.Rejection)->str {
         .InvalidInput=>"invalid-input",
         .NoDocument=>"no-document",
         .StaleFrame=>"stale-frame",
+        .WrongView=>"wrong-view",
         .MessageLimit=>"message-limit",
         .EpochLimit=>"epoch-limit"
     }
@@ -16,12 +17,13 @@ fn line(text:str) needs {std.sys.Stdio} fails {std.sys.IoError} {
     std.sys.Stdio.write_out("$text\n")?
 }
 
-fn emit(label:str,move outcome:bloodium.embed.Outcome)->Option<bloodium.embed.FrameToken> needs {std.sys.Stdio} fails {std.sys.IoError} {
+fn emit_result(label:str,move outcome:bloodium.embed.Outcome,with_view:bool)->Option<bloodium.embed.FrameToken> needs {std.sys.Stdio} fails {std.sys.IoError} {
     match move outcome {
         .Frame{frame}=>{
             let pixel=std.enc.hex_str(frame.pixels[0u64..4u64])
             let t=frame.token
-            line("$label frame ${t.generation} ${t.sequence} ${frame.width} ${frame.height} ${frame.scroll} ${frame.max_scroll} ${frame.pixels.len()} $pixel ${frame.navigation_blocked}")?
+            let prefix=if with_view {"$label frame ${t.view.namespace_id} ${t.view.serial}"} else {"$label frame"}
+            line("$prefix ${t.generation} ${t.sequence} ${frame.width} ${frame.height} ${frame.scroll} ${frame.max_scroll} ${frame.pixels.len()} $pixel ${frame.navigation_blocked}")?
             .Some(t)
         },
         .Rejected{reason}=>{line("$label rejected ${reject_name(reason)}")?;.None},
@@ -30,9 +32,17 @@ fn emit(label:str,move outcome:bloodium.embed.Outcome)->Option<bloodium.embed.Fr
     }
 }
 
+fn emit(label:str,move outcome:bloodium.embed.Outcome)->Option<bloodium.embed.FrameToken> needs {std.sys.Stdio} fails {std.sys.IoError} {
+    emit_result(label,move outcome,false)?
+}
+
+fn pair_emit(label:str,move outcome:bloodium.embed.Outcome)->Option<bloodium.embed.FrameToken> needs {std.sys.Stdio} fails {std.sys.IoError} {
+    emit_result(label,move outcome,true)?
+}
+
 fn run_demo(mut session:bloodium.embed.Session,html:str) needs {std.sys.Stdio,std.sys.Process,std.sys.Clock} fails {std.sys.IoError} {
     let click=bloodium.embed.Command.Click{x:10u16,y:10u16}
-    let zero=bloodium.embed.FrameToken{generation:0u32,sequence:0u32}
+    let zero=bloodium.embed.FrameToken{view:bloodium.embed.view_identity(session),generation:0u32,sequence:0u32}
     let _=emit("empty",bloodium.embed.dispatch(mut session,zero,click))?
     let .Some(initial)=emit("load",bloodium.embed.load_trusted(mut session,html))? else {return}
     let resized=emit("resize",bloodium.embed.dispatch(mut session,initial,.Resize{width:320u16,height:240u16}))?
@@ -52,7 +62,7 @@ fn run_demo(mut session:bloodium.embed.Session,html:str) needs {std.sys.Stdio,st
     let replacement=emit("replace",bloodium.embed.load_trusted(mut session,html))?
     if replacement is .Some(next) {
         let _=emit("old-document",bloodium.embed.dispatch(mut session,clicked,click))?
-        let wrong_generation=bloodium.embed.FrameToken{generation:clicked.generation,sequence:next.sequence}
+        let wrong_generation=bloodium.embed.FrameToken{view:clicked.view,generation:clicked.generation,sequence:next.sequence}
         let _=emit("old-generation",bloodium.embed.dispatch(mut session,wrong_generation,click))?
         let _=emit("retained",bloodium.embed.dispatch(mut session,next,.Scroll{offset:0u16}))?
     } else {
@@ -65,15 +75,57 @@ fn run_demo(mut session:bloodium.embed.Session,html:str) needs {std.sys.Stdio,st
     }
 }
 
+/// Return the peer's current token for the post-close proof.
+fn run_pair(mut left:bloodium.embed.Session,mut right:bloodium.embed.Session,html:str)->Option<bloodium.embed.FrameToken> needs {std.sys.Stdio,std.sys.Process,std.sys.Clock} fails {std.sys.IoError} {
+    let peer_html="<style>body{margin:0;background:#654321}div{height:900px;background:#654321}</style><div>Independent right view</div>"
+    let click=bloodium.embed.Command.Click{x:10u16,y:10u16}
+    let .Some(l)=pair_emit("left",bloodium.embed.load_trusted(mut left,html))? else {return .None}
+    let .Some(r)=pair_emit("right",bloodium.embed.load_trusted(mut right,peer_html))? else {return .None}
+    let _=pair_emit("cross-left",bloodium.embed.dispatch(mut left,r,click))?
+    let _=pair_emit("cross-right",bloodium.embed.dispatch(mut right,l,click))?
+    let .Some(rr)=pair_emit("right-resize",bloodium.embed.dispatch(mut right,r,.Resize{width:320u16,height:240u16}))? else {return .None}
+    let .Some(ls)=pair_emit("left-scroll",bloodium.embed.dispatch(mut left,l,.Scroll{offset:100u16}))? else {return .Some(rr)}
+    let .Some(lc)=pair_emit("left-click",bloodium.embed.dispatch(mut left,ls,click))? else {return .Some(rr)}
+    let candidate=pair_emit("left-replace",bloodium.embed.load_trusted(mut left,html))?
+    let latest=if candidate is .Some(next) {next} else {lc}
+    let _=pair_emit("left-retained",bloodium.embed.dispatch(mut left,latest,.Scroll{offset:0u16}))?
+    .Some(rr)
+}
+
+fn demo_pair(renderer:str,html:str)->u8 needs {std.sys.Stdio,std.sys.Process,std.sys.Clock} {
+    let .Some(issuer)=bloodium.embed.new_issuer(17u32) else {return 2u8}
+    let .Some(left)=bloodium.embed.open(mut issuer,renderer) else {bloodium.embed.close_issuer(move issuer);return 2u8}
+    let .Some(right)=bloodium.embed.open(mut issuer,renderer) else {
+        bloodium.embed.close(move left)
+        bloodium.embed.close_issuer(move issuer)
+        return 2u8
+    }
+    bloodium.embed.close_issuer(move issuer)
+    let peer=try {run_pair(mut left,mut right,html)?} catch {std.sys.IoError{..}=>.None}
+    bloodium.embed.close(move left)
+    let ok=try {
+        line("left-closed")?
+        if peer is .Some(token) {
+            (pair_emit("right-scroll",bloodium.embed.dispatch(mut right,token,.Scroll{offset:100u16}))?).is_some()
+        } else {false}
+    } catch {std.sys.IoError{..}=>false}
+    bloodium.embed.close(move right)
+    if !ok {return 1u8}
+    try {line("right-closed")?;0u8} catch {std.sys.IoError{..}=>1u8}
+}
+
 pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env,std.sys.Process,std.sys.Clock} {
     let args=std.os.args()
-    if args.len()!=2u64 || args[0]!="--trusted-local" {
-        std.sys.Stdio.eprintln("usage: bloodium-embed-demo --trusted-local /absolute/session-renderer < fixture.html")
+    if args.len()!=2u64 || (args[0]!="--trusted-local" && args[0]!="--trusted-local-pair") {
+        std.sys.Stdio.eprintln("usage: bloodium-embed-demo --trusted-local|--trusted-local-pair /absolute/session-renderer < fixture.html")
         return 2u8
     }
     let data=try {std.sys.Stdio.read_all_bytes(bloodium.embed.MAX_HTML_BYTES)?} catch {std.sys.IoError{..}=>return 2u8}
     let html=try {data.to_str()?} catch {std.Malformed{..}=>return 2u8}
-    let session=bloodium.embed.open(args[1])
+    if args[0]=="--trusted-local-pair" {return demo_pair(args[1],html)}
+    let .Some(issuer)=bloodium.embed.new_issuer(17u32) else {return 2u8}
+    let .Some(session)=bloodium.embed.open(mut issuer,args[1]) else {bloodium.embed.close_issuer(move issuer);return 2u8}
+    bloodium.embed.close_issuer(move issuer)
     let ok=try {run_demo(mut session,html)?;true} catch {std.sys.IoError{..}=>false}
     bloodium.embed.close(move session)
     if !ok {return 1u8}
