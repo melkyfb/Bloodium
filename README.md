@@ -1,5 +1,11 @@
 # Bloodium
 
+![Bloodium — The web, rendered in Blood.](docs/assets/readme-banner.svg)
+
+[![Native Linux / Windows CI](https://github.com/melkyfb/Bloodium/actions/workflows/distributions.yml/badge.svg?branch=main)](https://github.com/melkyfb/Bloodium/actions/workflows/distributions.yml)
+
+[Releases](https://github.com/melkyfb/Bloodium/releases) · [Embedded framework](docs/EMBEDDED_FRAMEWORK.md) · [HematoBrowser](https://github.com/melkyfb/HematoBrowser)
+
 Bloodium is an independent browser engine and platform implemented in Blood, inspired by Chromium's architecture and driven by web standards. It is not a Chromium fork, and does not embed Chromium, Blink, V8 or WebKit. [HematoBrowser](https://github.com/melkyfb/HematoBrowser) is the first embedder.
 
 **Pre-alpha laboratory software.** Remote scripts are disabled. The HTTPS provider is experimental and unaudited; do not use for personal or untrusted browsing or enter credentials. Linux renderer sandboxing is preliminary; Windows currently supports only headless execution.
