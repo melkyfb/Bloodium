@@ -688,3 +688,14 @@ when trailing. Five native regressions and independent screenshot
 markers from Bloodium and Firefox verify the scoped behavior.
 See [rendering fidelity](RENDERING_FIDELITY.md). Exact tab stops,
 Unicode line-break rules and complete CSS Text remain pending.
+
+## Initial CSS text-transform
+
+The LTR rendering path now supports inherited display-only
+`uppercase`/`lowercase`/`none` for simple Latin-1 case pairs, preserving
+the original DOM. Transformed strings feed intrinsic and line-layout
+metrics and actual raster text consistently. Four native tests and
+independent Firefox/Bloodium transformed-vs-literal PNG comparisons
+verify the scoped behavior. See [rendering fidelity](RENDERING_FIDELITY.md).
+Locale-specific casing, expansions, capitalize and other-script cases
+remain unsupported.
