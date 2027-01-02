@@ -126,6 +126,9 @@ fn expand_border_side(mut out: Vec<Declaration>, side: str, value: str, importan
 // physical/logical declarations use the same cascade ordering.
 fn horizontal_logical_property(name:str)->str {
     match name {
+        "grid-column-gap"=>"column-gap",
+        "grid-row-gap"=>"row-gap",
+        "grid-gap"=>"gap",
         "inline-size"=>"width",
         "min-inline-size"=>"min-width",
         "max-inline-size"=>"max-width",
@@ -852,6 +855,17 @@ fn parse_object_position(value:str,fs:f64,root:f64,vw:f64,vh:f64)->Option<(Dim,D
     .Some((x,y))
 }
 
+fn bounded_gap(raw:str,fs:f64,root:f64,vw:f64,vh:f64)->Option<Dim> {
+    if raw.trim()=="normal" {return .Some(Dim.Px{v:0.0})}
+    let .Some(dim)=parse_dim(raw,fs,root,vw,vh) else {return .None}
+    let valid=match dim {
+        .Px{v:n}=>!std.f64.is_nan(n) && !std.f64.is_infinite(n) && n>=0.0 && n<=65536.0,
+        .Percent{v:n}=>!std.f64.is_nan(n) && !std.f64.is_infinite(n) && n>=0.0 && n<=1000.0,
+        _=>false,
+    }
+    if valid {.Some(dim)} else {.None}
+}
+
 fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f64, vw: f64, vh: f64) {
     let fs = s.font_size
     let parent_fs=parent.font_size
@@ -886,6 +900,10 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             "visibility"=>{s.visibility=src.visibility},
             "flex" => {let f=if v=="inherit" {parent} else {Style.initial()};s.flex_grow=f.flex_grow;s.flex_shrink=f.flex_shrink;s.flex_basis=f.flex_basis},
             "flex-basis"=>{s.flex_basis=if v=="inherit" {parent.flex_basis} else {Dim.Auto}},
+            "grid-template-columns"=>{s.grid_tracks=if v=="inherit" {parent.grid_tracks} else {GridTracks.initial()}},
+            "gap"=>{let f=if v=="inherit" {parent} else {Style.initial()};s.row_gap=f.row_gap;s.column_gap=f.column_gap},
+            "column-gap"=>{s.column_gap=if v=="inherit" {parent.column_gap} else {Dim.Px{v:0.0}}},
+            "row-gap"=>{s.row_gap=if v=="inherit" {parent.row_gap} else {Dim.Px{v:0.0}}},
             "float"=>{s.float_side=if v=="inherit" {parent.float_side} else {FloatSide.None}},
             "clip"=>{s.clip_empty=v=="inherit" && parent.clip_empty},
             "clip-path"=>{s.clip_path_empty=v=="inherit" && parent.clip_path_empty},
@@ -1215,16 +1233,18 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         "gap" => {
             let parts=split_tokens(v)
             if parts.len()==1u64 || parts.len()==2u64 {
-                let r=parse_dim(parts[0u64],fs,root_fs,vw,vh)
-                let c=if parts.len()==2u64 {parse_dim(parts[1u64],fs,root_fs,vw,vh)} else {r}
-                if r is .Some(Dim.Px{v:row}) && c is .Some(Dim.Px{v:col}) {
-                    if row>=0.0 && col>=0.0 {s.row_gap=row;s.column_gap=col}
+                let r=bounded_gap(parts[0u64],fs,root_fs,vw,vh)
+                let c=if parts.len()==2u64 {bounded_gap(parts[1u64],fs,root_fs,vw,vh)} else {r}
+                // Both values must parse before changing either axis.
+                if r is .Some(row) && c is .Some(col) {
+                    s.row_gap=row;s.column_gap=col
                 }
             }
         },
         "row-gap" | "column-gap" => {
-            if parse_dim(v.clone(),fs,root_fs,vw,vh) is .Some(Dim.Px{v:px}) && px>=0.0 {
-                if name=="row-gap" {s.row_gap=px} else {s.column_gap=px}
+            if bounded_gap(v,fs,root_fs,vw,vh) is .Some(dim) {
+                if name=="column-gap" {s.column_gap=dim}
+                else {s.row_gap=dim}
             }
         },
         "flex-shrink" => {
@@ -1830,4 +1850,18 @@ test "object position supports bounded axes and object fit is not inherited" {
     assert f.object_position_x==Dim.Px{v:20.0} && f.object_position_y==Dim.Px{v:-5.0}
     assert g.object_position_x==Dim.Percent{v:50.0} && g.object_position_y==Dim.Percent{v:100.0}
     assert h.object_position_x==Dim.Percent{v:50.0} && h.object_position_y==Dim.Percent{v:0.0}
+}
+
+
+test "grid gap aliases preserve cascade reset and reject invalid shorthand atomically" {
+    let doc=engine.html.parse("<style>#a{display:grid;grid-template-columns:25% 40px 1fr;grid-gap:7%;column-gap:20px;grid-column-gap:-5%;gap:normal garbage}#b{display:grid;grid-template-columns:25% 1fr;grid-template-columns:unset;column-gap:10%;column-gap:initial;row-gap:8px;row-gap:unset}#child{column-gap:inherit}</style><div id=a><div id=child></div></div><div id=b></div>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let a=cs.get(query_selector(doc,doc.root,"#a"))
+    let b=cs.get(query_selector(doc,doc.root,"#b"))
+    let child=cs.get(query_selector(doc,doc.root,"#child"))
+    assert a.column_gap==Dim.Px{v:20.0} && a.row_gap==Dim.Percent{v:7.0}
+    assert a.grid_tracks.count==3u64 && a.grid_tracks.fixed[0u64]==Dim.Percent{v:25.0}
+    assert b.grid_tracks.count==1u64 && b.grid_tracks.weights[0u64]==1.0
+    assert b.column_gap==Dim.Px{v:0.0} && b.row_gap==Dim.Px{v:0.0}
+    assert child.column_gap==Dim.Px{v:20.0}
 }

@@ -729,3 +729,29 @@ incremental scroll frames.
 This is a bounded subset: responsive srcset, SVG-specific sizing semantics,
 four-value edge offsets, mixed calc positions, high-quality filtering and full
 replaced-element intrinsic layout remain pending.
+
+
+## Grid concrete columns and percentage gaps
+
+Explicit px and percentage columns now coexist with fractional and intrinsic
+auto within the existing eight-track bound. Percentages resolve against
+the content width; reserve concrete widths and gaps before distributing
+remaining positive width. Fixed widths do not stretch or shrink; intrinsic
+auto retains existing short-grid sizing and unused-space behavior, while
+the large-grid fallback preserves fixed widths. Zero-length concrete
+tracks are distinct from auto; over-constrained content overflows without
+negative fractional sizes. New arithmetic is finite and bounded.
+
+Gap values retain their px/percentage types through shorthand/longhand and
+legacy grid-gap aliases, with supported CSS-wide resets and invalid
+shorthand applied atomically. Horizontal percentage gaps resolve against
+laid-out width; percentage row gaps resolve against the existing definite
+height base or zero if indefinite. General cyclic row-gap, named area/line
+placement, full intrinsic sizing, complex minmax and CSS Grid conformance
+remain pending.
+
+Native and optional isolated Firefox pixel geometry match 31 fixture
+samples drawn from W3C desktop and Melky.Tech consulting proportions,
+mixed columns and overflow. Actual captured consulting-page layout
+measurements are recorded in [RENDERING_FIDELITY.md](RENDERING_FIDELITY.md).
+No new dependencies, network access, script capability or host UI changes.

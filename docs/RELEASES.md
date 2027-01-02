@@ -13,3 +13,12 @@ headless-only and does not include this Linux-only session example.
 The same Linux binary accepts `--trusted-local-pair` to exercise independent
 local views and correlated input. The native integration validates cross-view
 rejection and per-view failure/close behavior.
+
+
+### Concrete Grid column geometry
+
+Linux native gate now includes `grid_percentage_reference.py`, exercising
+bounded fixed pixel/percentage columns, remaining fractional space, legacy
+gap aliases and percentage shorthand, and overflow geometry using trusted
+local fixtures. Optional Firefox comparison is test-only. No general CSS
+Grid conformance or new web privileges.
