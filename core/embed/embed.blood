@@ -100,6 +100,14 @@ pub enum LoadProgress {
     Complete{outcome:Outcome}
 }
 
+@derive(Copy, Eq)
+pub struct SuspendedView {
+    pub token:FrameToken
+    pub width:u16
+    pub height:u16
+    pub scroll:u16
+}
+
 /// Unique handle; only the home package constructs or consumes it.
 /// The host must call close once, even after rejected input or renderer loss.
 pub linear struct Session {
@@ -109,17 +117,21 @@ pub linear struct Session {
     candidate:Option<bloodium.broker.PendingSession>
     input:Option<bloodium.broker.PendingEvent>
     superseded_input:bool
+    suspended:Option<SuspendedView>
+    resume_active:bool
+    restore_event:Option<bloodium.broker.PendingEvent>
     attempted:u32
     token:FrameToken
     state:State
     width:u16
     height:u16
+    scroll:u16
 }
 
 pub fn open(mut issuer:ViewIssuer,renderer:str)->Option<Session> {
     let .Some(view)=next_view(mut issuer) else {return .None}
-    .Some(Session{renderer:renderer.clone(),view:view,live:.None,candidate:.None,input:.None,superseded_input:false,attempted:0u32,
-        token:FrameToken{view:view,generation:0u32,sequence:0u32},state:State.Empty,width:0u16,height:0u16})
+    .Some(Session{renderer:renderer.clone(),view:view,live:.None,candidate:.None,input:.None,superseded_input:false,suspended:.None,resume_active:false,restore_event:.None,attempted:0u32,
+        token:FrameToken{view:view,generation:0u32,sequence:0u32},state:State.Empty,width:0u16,height:0u16,scroll:0u16})
 }
 
 pub fn view_identity(session:Session)->ViewIdentity {
@@ -135,7 +147,8 @@ fn retire(mut session:Session) needs {std.sys.Process} {
 }
 
 pub fn close(move session:Session) needs {std.sys.Process} {
-    let Session{renderer:_,view:_,live,candidate,input,superseded_input:_,attempted:_,token:_,state:_,width:_,height:_}=move session
+    let Session{renderer:_,view:_,live,candidate,input,superseded_input:_,suspended:_,resume_active:_,restore_event,attempted:_,token:_,state:_,width:_,height:_,scroll:_}=move session
+    if move restore_event is .Some(p) {bloodium.broker.cancel_session_event(move p)}
     if move input is .Some(p) {bloodium.broker.cancel_session_event(move p)}
     if move candidate is .Some(p) {bloodium.broker.cancel_local_candidate(move p)}
     if move live is .Some(old) {bloodium.broker.close_session(move old)}
@@ -147,18 +160,21 @@ fn commit_frame(mut session:Session,move raw:bloodium.ipc.SessionFrame)->Frame {
     session.token=token
     session.width=width
     session.height=height
+    session.scroll=scroll
+    session.suspended=.None
+    session.resume_active=false
     session.state=State.Ready
     Frame{token:token,width:width,height:height,scroll:scroll,max_scroll:max_scroll,
         pixels:pixels,navigation_blocked:link!=bloodium.ipc.LinkIntent.Noop}
 }
 
 fn load_valid(session:Session,html:str)->bool {
-    session.candidate.is_none() && session.renderer.starts_with("/") &&
+    !has_pending_load(session) && session.renderer.starts_with("/") &&
         session.renderer.len()<=4096u64 && html.len()<=MAX_HTML_BYTES
 }
 
 pub fn has_pending_load(session:Session)->bool {
-    session.candidate.is_some()
+    session.candidate.is_some() || session.restore_event.is_some()
 }
 
 /// Begin one candidate without waiting for its initial pixels.
@@ -171,16 +187,111 @@ pub fn begin_load(mut session:Session,html:str)->BeginLoad needs {std.sys.Proces
     .Started
 }
 
+/// Release all workers and retain only the latest committed geometry.
+pub fn suspended_view(session:Session)->Option<SuspendedView> {
+    session.suspended
+}
+
+pub fn suspend(mut session:Session)->Option<SuspendedView> needs {std.sys.Process} {
+    let prior=if session.suspended is .Some(snapshot) {snapshot} else {
+        if session.token.generation==0u32 {return .None}
+        SuspendedView{token:session.token,width:session.width,height:session.height,scroll:session.scroll}
+    }
+    let _=cancel_load(mut session)
+    let _=cancel_dispatch(mut session)
+    retire(mut session)
+    session.suspended=.Some(prior)
+    session.state=State.Empty
+    .Some(prior)
+}
+
+pub fn begin_resume(mut session:Session,html:str)->BeginLoad needs {std.sys.Process,std.sys.Clock} {
+    if session.suspended.is_none() {return .Rejected{reason:Rejection.InvalidInput}}
+    let result=begin_load(mut session,html)
+    if result==BeginLoad.Started {session.resume_active=true}
+    result
+}
+
 pub fn cancel_load(mut session:Session)->bool needs {std.sys.Process} {
+    let cancelled=false
     if std.mem.replace(mut session.candidate,.None) is .Some(p) {
         bloodium.broker.cancel_local_candidate(move p)
-        return true
+        cancelled=true
     }
-    false
+    if std.mem.replace(mut session.restore_event,.None) is .Some(p) {
+        bloodium.broker.cancel_session_event(move p)
+        cancelled=true
+    }
+    session.resume_active=false
+    cancelled
+}
+
+fn load_failure(mut session:Session)->LoadProgress {
+    session.resume_active=false
+    .Complete{outcome:Outcome.LoadFailed}
+}
+
+fn publish_candidate(mut session:Session,move start:bloodium.broker.SessionStart)->LoadProgress needs {std.sys.Process} {
+    let bloodium.broker.SessionStart{session:next,frame}=move start
+    // A complete new generation wins over an old in-flight input.
+    // Preserve exactly one terminal notification, never old pixels.
+    if std.mem.replace(mut session.input,.None) is .Some(p) {
+        bloodium.broker.cancel_session_event(move p)
+        session.superseded_input=true
+    }
+    retire(mut session)
+    if std.mem.replace(mut session.live,.Some(move next)) is .Some(old) {bloodium.broker.close_session(move old)}
+    .Complete{outcome:Outcome.Frame{frame:commit_frame(mut session,move frame)}}
+}
+
+/// Schedule the next restoration command without exposing intermediate
+/// frame tokens or pixels. All validation remains broker-owned.
+fn advance_restore(mut session:Session,move start:bloodium.broker.SessionStart)->LoadProgress needs {std.sys.Process,std.sys.Clock} {
+    let .Some(saved)=session.suspended else {return publish_candidate(mut session,move start)}
+    let bloodium.broker.SessionStart{session:conn,frame}=move start
+    let target=std.num.min(saved.scroll,frame.max_scroll)
+    let fields:Option<(u8,u16,u16)>=if frame.width!=saved.width || frame.height!=saved.height {
+        .Some((6u8,saved.width,saved.height))
+    } else if frame.scroll!=target {
+        .Some((bloodium.ipc.SCROLL_PATCH_COMMAND,0u16,target))
+    } else {.None}
+    let .Some(command)=fields else {
+        return publish_candidate(mut session,bloodium.broker.SessionStart{session:move conn,frame:move frame})
+    }
+    let (kind,x,y)=command
+    match bloodium.broker.begin_session_event(move conn,kind,x,y) {
+        .Rejected{session:conn}=>{
+            bloodium.broker.close_session(move conn)
+            load_failure(mut session)
+        },
+        .Started{pending}=>{
+            if std.mem.replace(mut session.restore_event,.Some(move pending)) is .Some(old) {bloodium.broker.cancel_session_event(move old)}
+            .Pending
+        }
+    }
+}
+
+fn poll_restore(mut session:Session,budget:u64)->LoadProgress needs {std.sys.Process,std.sys.Clock} {
+    let .Some(input)=std.mem.replace(mut session.restore_event,.None) else {return .Idle}
+    match bloodium.broker.poll_session_event(mut input,budget) {
+        .Pending=>{
+            if std.mem.replace(mut session.restore_event,.Some(move input)) is .Some(old) {bloodium.broker.cancel_session_event(move old)}
+            .Pending
+        },
+        .Failed=>{
+            bloodium.broker.cancel_session_event(move input)
+            load_failure(mut session)
+        },
+        .Ready=>{
+            let .Some(done)=bloodium.broker.finish_session_event(move input) else {return load_failure(mut session)}
+            advance_restore(mut session,move done)
+        }
+    }
 }
 
 /// Advance one bounded pipe operation; terminal completion is consumed.
 pub fn poll_load(mut session:Session,budget:u64)->LoadProgress needs {std.sys.Process,std.sys.Clock} {
+    if session.restore_event.is_some() {return poll_restore(mut session,budget)}
     let .Some(candidate)=std.mem.replace(mut session.candidate,.None) else {return .Idle}
     match bloodium.broker.poll_local_candidate(mut candidate,budget) {
         .Pending=>{
@@ -189,20 +300,11 @@ pub fn poll_load(mut session:Session,budget:u64)->LoadProgress needs {std.sys.Pr
         },
         .Failed=>{
             bloodium.broker.cancel_local_candidate(move candidate)
-            .Complete{outcome:Outcome.LoadFailed}
+            load_failure(mut session)
         },
         .Ready=>{
-            let .Some(start)=bloodium.broker.finish_local_candidate(move candidate) else {return .Complete{outcome:Outcome.LoadFailed}}
-            let bloodium.broker.SessionStart{session:next,frame}=move start
-            // A complete new generation wins over an old in-flight input.
-            // Preserve exactly one terminal notification, never old pixels.
-            if std.mem.replace(mut session.input,.None) is .Some(p) {
-                bloodium.broker.cancel_session_event(move p)
-                session.superseded_input=true
-            }
-            retire(mut session)
-            if std.mem.replace(mut session.live,.Some(move next)) is .Some(old) {bloodium.broker.close_session(move old)}
-            .Complete{outcome:Outcome.Frame{frame:commit_frame(mut session,move frame)}}
+            let .Some(start)=bloodium.broker.finish_local_candidate(move candidate) else {return load_failure(mut session)}
+            if session.resume_active {advance_restore(mut session,move start)} else {publish_candidate(mut session,move start)}
         }
     }
 }

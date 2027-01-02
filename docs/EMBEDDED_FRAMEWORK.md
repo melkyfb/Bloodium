@@ -96,6 +96,13 @@ do not affect the old action. No new grants or wire changes.
 round-robin cooperative polling across busy views and alternating candidate
 and input work within each selected view. Close consumes all owned workers.
 
+## Explicit suspension and restoration
+
+[ADR-010](BEF_SUSPEND.md) releases a hidden view's workers while retaining
+only validated viewport/scroll metadata and logical identity. The host
+explicitly supplies trusted HTML; cooperative resume publishes one fresh
+validated frame after restoration, with no intermediate tokens or pixels.
+
 ## Non-goals and follow-up
 
 The first facade is pre-alpha and does not authorize hostile browsing.

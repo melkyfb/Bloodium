@@ -121,6 +121,27 @@ pub fn fleet_cancel_dispatch(mut fleet:Fleet,view:ViewIdentity)->bool needs {std
     result
 }
 
+pub fn fleet_suspended_view(fleet:Fleet,view:ViewIdentity)->Option<SuspendedView> {
+    let .Some(i)=fleet_index(fleet,view) else {return .None}
+    if fleet.slots[i] is .Some(slot) {suspended_view(slot.session)} else {.None}
+}
+
+pub fn fleet_suspend(mut fleet:Fleet,view:ViewIdentity)->Option<SuspendedView> needs {std.sys.Process} {
+    let .Some(i)=fleet_index(fleet,view) else {return .None}
+    let .Some(slot)=std.mem.replace(mut fleet.slots[i],.None) else {return .None}
+    let result=suspend(mut slot.session)
+    restore_slot(mut fleet,i,move slot)
+    result
+}
+
+pub fn fleet_begin_resume(mut fleet:Fleet,view:ViewIdentity,html:str)->BeginLoad needs {std.sys.Process,std.sys.Clock} {
+    let .Some(i)=fleet_index(fleet,view) else {return .Rejected{reason:Rejection.NoDocument}}
+    let .Some(slot)=std.mem.replace(mut fleet.slots[i],.None) else {return .Rejected{reason:Rejection.NoDocument}}
+    let result=begin_resume(mut slot.session,html)
+    restore_slot(mut fleet,i,move slot)
+    result
+}
+
 fn slot_work(slot:FleetSlot)->Option<WorkKind> {
     let load=has_pending_load(slot.session)
     let input=has_pending_dispatch(slot.session)
