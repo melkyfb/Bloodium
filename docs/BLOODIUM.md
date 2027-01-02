@@ -320,3 +320,13 @@ page scripts, fetches a URL, or commits navigation.
 independent renderer sessions reject cross-view input regardless of generation
 and sequence. The host must allocate unique issuer namespaces. No new privileges
 or renderer wire formats are introduced.
+
+### Multiple text decoration lines
+
+The CSS cascade preserves a bounded list of underline, overline and
+line-through as independent flags through layout and paint; `none` clears the
+list. The shorthand is parsed as one declaration rather than competing
+single-line declarations. Native painting uses the existing solid,
+current-color stroke approximation. This is not the full CSS Text Decoration
+module: authored decoration style, color, thickness, skip-ink and standard
+descendant propagation are intentionally outside this checkpoint.
