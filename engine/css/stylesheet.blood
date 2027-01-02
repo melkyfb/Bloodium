@@ -152,6 +152,53 @@ fn horizontal_logical_property(name:str)->str {
     }
 }
 
+/// Recognize the supported line keywords as a single declaration. The
+/// shorthand recognizes bounded style/color/thickness syntax, but this
+/// renderer still paints its existing solid, current-color strokes.
+fn decoration_lines(value:str,shorthand:bool)->Option<(bool,bool,bool)> {
+    let underline=false
+    let overline=false
+    let strike=false
+    let none=false
+    let has_style=false
+    let has_color=false
+    let has_thickness=false
+    let tokens=split_tokens(value)
+    if tokens.len()==0u64 {return .None}
+    for raw in tokens {
+        let token=std.text.ascii_lower_str(raw)
+        if token=="none" {
+            if none || underline || overline || strike {return .None}
+            none=true
+        } else if token=="underline" {
+            if none || underline {return .None}
+            underline=true
+        } else if token=="overline" {
+            if none || overline {return .None}
+            overline=true
+        } else if token=="line-through" {
+            if none || strike {return .None}
+            strike=true
+        } else if shorthand {
+            if token=="solid" || token=="double" || token=="dotted" || token=="dashed" || token=="wavy" {
+                if has_style {return .None}
+                has_style=true
+            } else if token=="currentcolor" || parse_color(token).is_some() {
+                if has_color {return .None}
+                has_color=true
+            } else {
+                let thickness=parse_dim(token,16.0,16.0,800.0,600.0)
+                if token!="auto" && token!="from-font" &&
+                    !(thickness is .Some(Dim.Px{v}) && v>=0.0) &&
+                    !(thickness is .Some(Dim.Percent{v}) && v>=0.0) {return .None}
+                if has_thickness {return .None}
+                has_thickness=true
+            }
+        } else {return .None}
+    }
+    .Some((underline,overline,strike))
+}
+
 fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, important: bool) {
     let name=if name_raw.trim().starts_with("--") {name_raw.trim().clone()} else {horizontal_logical_property(std.text.ascii_lower_str(name_raw.trim()))}
     let value = value_raw.trim().clone()
@@ -231,12 +278,12 @@ fn expand_declaration(mut out: Vec<Declaration>, name_raw: str, value_raw: str, 
         return
     }
     if name == "text-decoration" {
-        let tokens = split_tokens(value)
-        for tok in tokens {
-            if tok == "underline" { out.push(Declaration { name: "text-decoration-line", value: "underline".clone(), important: important }) }
-            else if tok == "line-through" { out.push(Declaration { name: "text-decoration-line", value: "line-through".clone(), important: important }) }
-            else if tok == "none" { out.push(Declaration { name: "text-decoration-line", value: "none".clone(), important: important }) }
-        }
+        let .Some((underline,overline,strike))=decoration_lines(value,true) else {return}
+        let lines=""
+        if underline {lines.push(" underline")}
+        if overline {lines.push(" overline")}
+        if strike {lines.push(" line-through")}
+        out.push(Declaration{name:"text-decoration-line",value:if lines.len()==0u64 {"none"} else {lines.trim()},important:important})
         return
     }
     if name == "font" {
@@ -779,7 +826,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         match name {
             "color"=>{s.color=src.color},
             "background-color"=>{s.background_color=src.background_color},
-            "text-decoration-line"=>{s.underline=src.underline;s.line_through=src.line_through},
+            "text-decoration-line"=>{s.underline=src.underline;s.overline=src.overline;s.line_through=src.line_through},
             "font-family"=>{s.font_family=src.font_family;s.font_mono_fallback=src.font_mono_fallback},
             "font-size"=>{s.font_size=src.font_size},
             "letter-spacing"=>{s.letter_spacing=src.letter_spacing},
@@ -981,10 +1028,11 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             else if low == "normal" { s.white_space = WhiteSpace.Normal }
         },
         "text-decoration-line" => {
-            let low = std.text.ascii_lower_str(v.clone())
-            if low == "underline" { s.underline = true; s.line_through = false }
-            else if low == "line-through" { s.line_through = true; s.underline = false }
-            else if low == "none" { s.underline = false; s.line_through = false }
+            if decoration_lines(v,false) is .Some((underline,overline,strike)) {
+                s.underline=underline
+                s.overline=overline
+                s.line_through=strike
+            }
         },
         "visibility" => {
             let low = std.text.ascii_lower_str(v.clone())
@@ -1664,4 +1712,40 @@ test "text-transform inherits, resets and retains prior supported declaration on
     assert em.text_transform is TextTransform.Uppercase
     assert strong.text_transform is TextTransform.Lowercase
     assert u.text_transform is TextTransform.Uppercase
+}
+
+test "multiple text decoration lines preserve shorthand and longhand order" {
+    let doc=engine.html.parse("<style>#a{text-decoration:underline line-through}#b{text-decoration-line:line-through underline}#c{text-decoration:underline line-through;text-decoration:none}#d{text-decoration:underline;text-decoration-line:none underline}#e{text-decoration:underline;--lines:line-through underline;text-decoration:var(--lines)}#f{text-decoration:underline line-through;text-decoration-line:underline}</style><p id=a>A</p><p id=b>B</p><p id=c>C</p><p id=d>D</p><p id=e>E</p><p id=f>F</p>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let a=cs.get(query_selector(doc,doc.root,"#a"))
+    let b=cs.get(query_selector(doc,doc.root,"#b"))
+    let c=cs.get(query_selector(doc,doc.root,"#c"))
+    let d=cs.get(query_selector(doc,doc.root,"#d"))
+    let e=cs.get(query_selector(doc,doc.root,"#e"))
+    let f=cs.get(query_selector(doc,doc.root,"#f"))
+    assert a.underline && a.line_through
+    assert b.underline && b.line_through
+    assert !c.underline && !c.line_through
+    assert d.underline && !d.line_through
+    assert e.underline && e.line_through
+    assert f.underline && !f.line_through
+}
+
+test "overline follows decoration list resets and inherited profile" {
+    let doc=engine.html.parse("<style>#a{text-decoration:OVERLINE underline}#b{text-decoration:initial}#c{text-decoration:overline;text-decoration:overline overline}#d{text-decoration:underline;text-decoration:overline solid #123456 2px}#e{text-decoration:underline;text-decoration:red}#f{text-decoration-line:overline line-through;text-decoration-line:overline bogus}</style><p id=a>A<span id=child>B</span><span id=b>C</span></p><p id=c>D</p><p id=d>E</p><p id=e>F</p><p id=f>G</p>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let a=cs.get(query_selector(doc,doc.root,"#a"))
+    let child=cs.get(query_selector(doc,doc.root,"#child"))
+    let b=cs.get(query_selector(doc,doc.root,"#b"))
+    let c=cs.get(query_selector(doc,doc.root,"#c"))
+    let d=cs.get(query_selector(doc,doc.root,"#d"))
+    let e=cs.get(query_selector(doc,doc.root,"#e"))
+    let f=cs.get(query_selector(doc,doc.root,"#f"))
+    assert a.underline && a.overline && !a.line_through
+    assert child.underline && child.overline
+    assert !b.underline && !b.overline && !b.line_through
+    assert c.overline
+    assert d.overline && !d.underline
+    assert !e.underline && !e.overline && !e.line_through
+    assert f.overline && f.line_through && !f.underline
 }
