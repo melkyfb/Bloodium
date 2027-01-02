@@ -179,7 +179,8 @@ pub fn session_raster(s: DocumentSession) -> gfx.raster.Image {
 
 /// Basic replaced-element layout. Author pixel dimensions beat HTML
 /// attributes, then intrinsic dimensions/aspect ratio; inline images gain
-/// an atomic inline-block. Full object-fit / responsive srcset are pending.
+/// an atomic inline-block. Object-fit is handled independently at paint;
+/// responsive srcset is pending.
 fn image_attr(doc:engine.dom.Document,id:engine.dom.NodeId,name:str)->Option<f64> {
     let .Some(raw)=engine.dom.get_attr(doc,id,name) else {return .None}
     let value=try {std.num.parse_f64(raw)?} catch {std.Malformed{..}=>return .None}

@@ -264,3 +264,45 @@ test "SVG clipped work budget is recomputed for the whole visible viewport" {
     }
     assert session_raster(s).px==initial.px
 }
+
+test "replaced image contain and cover preserve intrinsic aspect ratio and box geometry" {
+    let sprite=gfx.raster.Image.new(8u64,4u64,0xffcc0000u32)
+    gfx.raster.fill_rect(mut sprite,4.0,0.0,4.0,4.0,0xff0000ccu32)
+    let images:Vec<engine.paint.ExternalImage>=[engine.paint.ExternalImage{src:"x.png",image:sprite}]
+    let html="<style>body{margin:0;background:#00cc00}img{display:block;width:100px;height:100px}</style><img style='object-fit:contain' src='x.png'><img style='object-fit:cover;object-position:right center' src='x.png'><img style='object-fit:none' src='x.png'><img style='object-fit:scale-down;object-position:left top' src='x.png'><img src='x.png'>"
+    let session=open_session_resources(html,130u64,510u64,false,[],images,[])
+    let image=session_raster(session)
+    assert image.px[(10u64*130u64+10u64)*4u64+1u64]==204u8
+    assert image.px[(50u64*130u64+10u64)*4u64]==204u8
+    assert image.px[(50u64*130u64+90u64)*4u64+2u64]==204u8
+    assert image.px[(150u64*130u64+10u64)*4u64+2u64]==204u8
+    assert image.px[(150u64*130u64+90u64)*4u64+2u64]==204u8
+    assert image.px[(210u64*130u64+10u64)*4u64+1u64]==204u8
+    assert image.px[(249u64*130u64+47u64)*4u64]==204u8
+    assert image.px[(249u64*130u64+51u64)*4u64+2u64]==204u8
+    assert image.px[(301u64*130u64+2u64)*4u64]==204u8
+    assert image.px[(301u64*130u64+6u64)*4u64+2u64]==204u8
+    assert image.px[(350u64*130u64+10u64)*4u64+1u64]==204u8
+    assert image.px[(410u64*130u64+10u64)*4u64]==204u8
+    assert image.px[(410u64*130u64+90u64)*4u64+2u64]==204u8
+    assert image.px[(505u64*130u64+10u64)*4u64+1u64]==204u8
+}
+
+test "fitted rounded alpha image scroll strips equal independent viewport paint" {
+    let image=gfx.raster.Image.new(9u64,17u64,0xff004488u32)
+    for row in 0u64..17u64 {
+        gfx.raster.fill_rect(mut image,0.0,row.to_f64(),9.0,1.0,engine.css.rgba((row*13u64).to_u8(),(row*7u64).to_u8(),255u8,180u8))
+    }
+    let html="<style>body{margin:0;background:#dfe1e3}img{display:block;margin-top:17.3px;width:87.5px;height:102.5px;border-radius:12.7px;object-position:75% 25%}.back{height:250.3px;background:rgba(124,53,93,.71)}</style><img style='object-fit:cover' src='x.png'><div class=back></div><img style='object-fit:contain' src='x.png'><img style='object-fit:scale-down' src='x.png'><div class=back></div>"
+    let s=open_session_resources(html,131u64,117u64,false,[],[engine.paint.ExternalImage{src:"x.png",image:image}],[])
+    let _=session_raster_cached(mut s)
+    for target in [1u64,2u64,7u64,15u64,40u64,103u64,105u64,119u64,360u64,395u64,423u64,521u64,393u64,0u64] {
+        let prior=session_offset(s)
+        session_scroll(mut s,target)
+        let actual=session_offset(s)
+        let delta=if actual>=prior {actual-prior} else {prior-actual}
+        let (img,rows)=session_raster_cached(mut s)
+        assert rows==std.num.min(delta,117u64)
+        assert img.px==session_raster(s).px
+    }
+}

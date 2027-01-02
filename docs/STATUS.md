@@ -711,3 +711,21 @@ renderer with its own undecorated baseline. Decoration propagation remains the
 existing simplified inherited profile; continuous painting across inline
 whitespace, skip-ink, custom color/style/thickness, and font-specific
 decoration metrics are not implemented by this change.
+
+## Replaced image object sizing
+
+Decoded PNG/JPEG/WebP images now support `object-fit: fill | contain | cover |
+none | scale-down`. The independent concrete image rectangle respects
+intrinsic aspect ratio and `object-position` one/two-axis keywords or bounded
+lengths/percentages, resolved against the remaining content space (including
+negative free space for cover). The element's layout dimensions do not change.
+The image is clipped to its content box and existing uniform rounded mask;
+fill at the default position retains its earlier sampling path. Real native
+BLS2 decoding plus an isolated Firefox screenshot agree at 21 selected
+interior pixels, including letterboxes, edge crops, native-size and radius
+masking. Fractional rounded alpha images also produce byte-identical full and
+incremental scroll frames.
+
+This is a bounded subset: responsive srcset, SVG-specific sizing semantics,
+four-value edge offsets, mixed calc positions, high-quality filtering and full
+replaced-element intrinsic layout remain pending.
