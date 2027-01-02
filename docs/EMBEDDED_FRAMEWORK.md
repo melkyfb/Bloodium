@@ -117,6 +117,14 @@ for new load and resume workers. The host retains exclusive lifecycle
 control and selects which views to park; a denied start leaves existing
 validated frames and generations unchanged.
 
+## Token-guarded document lifecycle
+
+[ADR-013](BEF_GUARDED_LOAD.md) adds optional compare-and-start operations
+for replacing a quiescent current frame or resuming a specifically
+parked historical frame. A delayed call targeting a stale or wrong
+view cannot allocate a generation or spawn a worker; ordinary budget
+admission and trusted-local policy remain unchanged.
+
 ## Non-goals and follow-up
 
 The first facade is pre-alpha and does not authorize hostile browsing.

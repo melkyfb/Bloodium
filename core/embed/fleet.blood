@@ -160,6 +160,43 @@ pub fn fleet_begin_resume_with_budget(mut fleet:Fleet,view:ViewIdentity,html:str
     .Result{result:fleet_begin_resume(mut fleet,view,html)}
 }
 
+/// Compare the caller's observed document before any budget check or child I/O.
+fn guarded_start_rejection(fleet:Fleet,view:ViewIdentity,expected:FrameToken,resume:bool)->Option<Rejection> {
+    if expected.view!=view {return .Some(Rejection.WrongView)}
+    let .Some(snapshot)=fleet_view_snapshot(fleet,view) else {return .Some(Rejection.NoDocument)}
+    let .Some(frame)=snapshot.committed else {return .Some(Rejection.NoDocument)}
+    if resume {
+        if snapshot.state!=State.Empty || !snapshot.suspended || frame.disposition!=FrameDisposition.Historical {
+            return .Some(Rejection.NoDocument)
+        }
+        let .Some(saved)=fleet_suspended_view(fleet,view) else {return .Some(Rejection.NoDocument)}
+        if expected!=saved.token {return .Some(Rejection.StaleFrame)}
+    } else {
+        if snapshot.state!=State.Ready || snapshot.suspended || frame.disposition!=FrameDisposition.Current {
+            return .Some(Rejection.NoDocument)
+        }
+    }
+    if expected!=frame.token {return .Some(Rejection.StaleFrame)}
+    if snapshot.load!=LoadStage.Idle || snapshot.input!=InputStage.Idle {return .Some(Rejection.InvalidInput)}
+    .None
+}
+
+/// Opt-in transactional replacement of an exact quiescent committed frame.
+pub fn fleet_begin_replace_if_current(mut fleet:Fleet,view:ViewIdentity,expected:FrameToken,html:str,limit:u64)->LoadAdmission needs {std.sys.Process,std.sys.Clock} {
+    if guarded_start_rejection(fleet,view,expected,false) is .Some(reason) {
+        return .Result{result:BeginLoad.Rejected{reason:reason}}
+    }
+    fleet_begin_load_with_budget(mut fleet,view,html,limit)
+}
+
+/// Resume only the exact historical frame of an explicitly parked view.
+pub fn fleet_begin_resume_if_parked(mut fleet:Fleet,view:ViewIdentity,expected:FrameToken,html:str,limit:u64)->LoadAdmission needs {std.sys.Process,std.sys.Clock} {
+    if guarded_start_rejection(fleet,view,expected,true) is .Some(reason) {
+        return .Result{result:BeginLoad.Rejected{reason:reason}}
+    }
+    fleet_begin_resume_with_budget(mut fleet,view,html,limit)
+}
+
 pub fn fleet_begin_dispatch(mut fleet:Fleet,view:ViewIdentity,token:FrameToken,command:Command)->BeginDispatch needs {std.sys.Process,std.sys.Clock} {
     let .Some(i)=fleet_index(fleet,view) else {return .Rejected{reason:Rejection.NoDocument}}
     let .Some(slot)=std.mem.replace(mut fleet.slots[i],.None) else {return .Rejected{reason:Rejection.NoDocument}}

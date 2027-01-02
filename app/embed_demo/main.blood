@@ -836,19 +836,108 @@ fn demo_budget(left_renderer:str,peer_renderer:str,html:str)->u8 needs {std.sys.
     try {line("closed")?;0u8} catch {std.sys.IoError{..}=>1u8}
 }
 
+fn guard_rejected(result:bloodium.embed.LoadAdmission,reason:bloodium.embed.Rejection)->bool {
+    result==(bloodium.embed.LoadAdmission.Result{result:bloodium.embed.BeginLoad.Rejected{reason:reason}})
+}
+
+fn guard_started(result:bloodium.embed.LoadAdmission)->bool {
+    result==(bloodium.embed.LoadAdmission.Result{result:bloodium.embed.BeginLoad.Started})
+}
+
+fn run_guarded(mut fleet:bloodium.embed.Fleet,left_renderer:str,peer_renderer:str,html:str)->bool needs {std.sys.Process,std.sys.Clock,std.sys.Stdio} fails {std.sys.IoError} {
+    let peer_html="<style>body{margin:0;background:#654321}div{height:900px;background:#654321}</style><div>Peer</div>"
+    let scroll=bloodium.embed.Command.Scroll{offset:100u16}
+    let .Some(left)=bloodium.embed.fleet_open(mut fleet,left_renderer) else {return false}
+    let .Some(peer)=bloodium.embed.fleet_open(mut fleet,peer_renderer) else {return false}
+    let empty=bloodium.embed.FrameToken{view:left,generation:0u32,sequence:0u32}
+    if !guard_rejected(bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,empty,html,4u64),bloodium.embed.Rejection.NoDocument) {return false}
+    if bloodium.embed.fleet_begin_load(mut fleet,left,html)!=bloodium.embed.BeginLoad.Started {return false}
+    let .Some(l)=fleet_finish_frame(mut fleet,"left",left)? else {return false}
+    if bloodium.embed.fleet_begin_load(mut fleet,peer,peer_html)!=bloodium.embed.BeginLoad.Started {return false}
+    let .Some(r)=fleet_finish_frame(mut fleet,"peer",peer)? else {return false}
+    let before=bloodium.embed.fleet_view_snapshot(fleet,left)
+    if !guard_rejected(bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,r,html,0u64),bloodium.embed.Rejection.WrongView) {return false}
+    if !guard_rejected(bloodium.embed.fleet_begin_resume_if_parked(mut fleet,left,l,html,4u64),bloodium.embed.Rejection.NoDocument) {return false}
+    if before!=bloodium.embed.fleet_view_snapshot(fleet,left) {return false}
+    if bloodium.embed.fleet_begin_dispatch(mut fleet,left,l,scroll)!=bloodium.embed.BeginDispatch.Started {return false}
+    let busy=bloodium.embed.fleet_view_snapshot(fleet,left)
+    if !guard_rejected(bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,l,html,4u64),bloodium.embed.Rejection.InvalidInput) {return false}
+    if busy!=bloodium.embed.fleet_view_snapshot(fleet,left) {return false}
+    let .Some(scrolled)=fleet_finish_frame(mut fleet,"scrolled",left)? else {return false}
+    let current=bloodium.embed.fleet_view_snapshot(fleet,left)
+    if !guard_rejected(bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,l,html,4u64),bloodium.embed.Rejection.StaleFrame) {return false}
+    if bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,scrolled,html,5u64)!=bloodium.embed.LoadAdmission.InvalidBudget {return false}
+    if bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,scrolled,html,2u64)!=(bloodium.embed.LoadAdmission.BudgetFull{owned:2u64,limit:2u64}) {return false}
+    if current!=bloodium.embed.fleet_view_snapshot(fleet,left) {return false}
+    if !guard_started(bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,scrolled,html,3u64)) {return false}
+    let candidate=bloodium.embed.fleet_view_snapshot(fleet,left)
+    if !guard_rejected(bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,scrolled,html,4u64),bloodium.embed.Rejection.InvalidInput) {return false}
+    if candidate!=bloodium.embed.fleet_view_snapshot(fleet,left) {return false}
+    std.sys.Clock.sleep(std.time.millis(250i64))
+    if !bloodium.embed.fleet_cancel_load(mut fleet,left) {return false}
+    if current!=bloodium.embed.fleet_view_snapshot(fleet,left) {return false}
+    if !guard_started(bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,scrolled,html,3u64)) {return false}
+    let .Some(replaced)=fleet_finish_frame(mut fleet,"replaced",left)? else {return false}
+    if replaced.generation!=3u32 {return false}
+    if !guard_rejected(bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,scrolled,html,4u64),bloodium.embed.Rejection.StaleFrame) {return false}
+    let resize=bloodium.embed.Command.Resize{width:320u16,height:240u16}
+    if bloodium.embed.fleet_begin_dispatch(mut fleet,left,replaced,resize)!=bloodium.embed.BeginDispatch.Started {return false}
+    let .Some(resized)=fleet_finish_frame(mut fleet,"resized",left)? else {return false}
+    if bloodium.embed.fleet_begin_dispatch(mut fleet,left,resized,scroll)!=bloodium.embed.BeginDispatch.Started {return false}
+    let .Some(park_token)=fleet_finish_frame(mut fleet,"park-token",left)? else {return false}
+    if bloodium.embed.fleet_suspend(mut fleet,left).is_none() {return false}
+    let parked=bloodium.embed.fleet_view_snapshot(fleet,left)
+    if !guard_rejected(bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,park_token,html,4u64),bloodium.embed.Rejection.NoDocument) {return false}
+    if !guard_rejected(bloodium.embed.fleet_begin_resume_if_parked(mut fleet,left,r,html,4u64),bloodium.embed.Rejection.WrongView) {return false}
+    if !guard_rejected(bloodium.embed.fleet_begin_resume_if_parked(mut fleet,left,resized,html,4u64),bloodium.embed.Rejection.StaleFrame) {return false}
+    if bloodium.embed.fleet_begin_resume_if_parked(mut fleet,left,park_token,html,1u64)!=(bloodium.embed.LoadAdmission.BudgetFull{owned:1u64,limit:1u64}) {return false}
+    if parked!=bloodium.embed.fleet_view_snapshot(fleet,left) {return false}
+    if !guard_started(bloodium.embed.fleet_begin_resume_if_parked(mut fleet,left,park_token,html,2u64)) {return false}
+    loop {
+        let .Some(snapshot)=bloodium.embed.fleet_view_snapshot(fleet,left) else {return false}
+        if snapshot.load==bloodium.embed.LoadStage.Restoring {break}
+        if !(bloodium.embed.fleet_poll(mut fleet,bloodium.embed.MAX_POLL_NS) is .Pending{..}) {return false}
+    }
+    let restoring=bloodium.embed.fleet_view_snapshot(fleet,left)
+    if !guard_rejected(bloodium.embed.fleet_begin_resume_if_parked(mut fleet,left,park_token,html,4u64),bloodium.embed.Rejection.InvalidInput) {return false}
+    if restoring!=bloodium.embed.fleet_view_snapshot(fleet,left) {return false}
+    if !bloodium.embed.fleet_cancel_load(mut fleet,left) {return false}
+    if parked!=bloodium.embed.fleet_view_snapshot(fleet,left) {return false}
+    if !guard_started(bloodium.embed.fleet_begin_resume_if_parked(mut fleet,left,park_token,html,2u64)) {return false}
+    let .Some(resumed)=fleet_finish_frame(mut fleet,"resumed",left)? else {return false}
+    if resumed.generation!=5u32 {return false}
+    if !guard_rejected(bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,park_token,html,4u64),bloodium.embed.Rejection.StaleFrame) {return false}
+    if bloodium.embed.fleet_begin_dispatch(mut fleet,peer,r,scroll)!=bloodium.embed.BeginDispatch.Started {return false}
+    if (fleet_finish_frame(mut fleet,"peer-still-live",peer)?).is_none() {return false}
+    if !bloodium.embed.fleet_close_view(mut fleet,left) {return false}
+    if !guard_rejected(bloodium.embed.fleet_begin_replace_if_current(mut fleet,left,resumed,html,4u64),bloodium.embed.Rejection.NoDocument) {return false}
+    if bloodium.embed.fleet_view_snapshot(fleet,left).is_some() {return false}
+    true
+}
+
+fn demo_guarded(left_renderer:str,peer_renderer:str,html:str)->u8 needs {std.sys.Process,std.sys.Clock,std.sys.Stdio} {
+    let .Some(fleet)=bloodium.embed.fleet_new(41u32,2u64) else {return 2u8}
+    let ok=try {run_guarded(mut fleet,left_renderer,peer_renderer,html)?} catch {std.sys.IoError{..}=>false}
+    bloodium.embed.fleet_close(move fleet)
+    if !ok {return 1u8}
+    try {line("closed")?;0u8} catch {std.sys.IoError{..}=>1u8}
+}
+
 pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env,std.sys.Process,std.sys.Clock} {
     let args=std.os.args()
+    let guarded=args.len()==3u64 && args[0]=="--trusted-local-guarded"
     let budget=args.len()==3u64 && args[0]=="--trusted-local-budget"
     let snapshot=args.len()==3u64 && args[0]=="--trusted-local-snapshot"
     let suspend=args.len()==3u64 && args[0]=="--trusted-local-suspend"
     let fleet=args.len()==4u64 && args[0]=="--trusted-local-fleet"
     let interleaved=args.len()==3u64 && args[0]=="--trusted-local-interleaved"
-    if !budget && !snapshot && !suspend && !fleet && !interleaved && (args.len()!=2u64 || (args[0]!="--trusted-local" && args[0]!="--trusted-local-pair" && args[0]!="--trusted-local-pending" && args[0]!="--trusted-local-input" && args[0]!="--trusted-local-input-cancel")) {
-        std.sys.Stdio.eprintln("usage: bloodium-embed-demo --trusted-local|--trusted-local-pair|--trusted-local-pending|--trusted-local-input|--trusted-local-input-cancel /absolute/session-renderer < fixture.html; or --trusted-local-interleaved /absolute/session-renderer MODE < fixture.html; or --trusted-local-fleet STALLED PEER OTHER < fixture.html; or --trusted-local-suspend RENDERER MODE < fixture.html; or --trusted-local-snapshot LEFT PEER < fixture.html; or --trusted-local-budget LEFT PEER < fixture.html")
+    if !guarded && !budget && !snapshot && !suspend && !fleet && !interleaved && (args.len()!=2u64 || (args[0]!="--trusted-local" && args[0]!="--trusted-local-pair" && args[0]!="--trusted-local-pending" && args[0]!="--trusted-local-input" && args[0]!="--trusted-local-input-cancel")) {
+        std.sys.Stdio.eprintln("usage: bloodium-embed-demo --trusted-local|--trusted-local-pair|--trusted-local-pending|--trusted-local-input|--trusted-local-input-cancel /absolute/session-renderer < fixture.html; or --trusted-local-interleaved /absolute/session-renderer MODE < fixture.html; or --trusted-local-fleet STALLED PEER OTHER < fixture.html; or --trusted-local-suspend RENDERER MODE < fixture.html; or --trusted-local-snapshot LEFT PEER < fixture.html; or --trusted-local-budget LEFT PEER < fixture.html; or --trusted-local-guarded LEFT PEER < fixture.html")
         return 2u8
     }
     let data=try {std.sys.Stdio.read_all_bytes(bloodium.embed.MAX_HTML_BYTES)?} catch {std.sys.IoError{..}=>return 2u8}
     let html=try {data.to_str()?} catch {std.Malformed{..}=>return 2u8}
+    if guarded {return demo_guarded(args[1],args[2],html)}
     if budget {return demo_budget(args[1],args[2],html)}
     if snapshot {return demo_snapshot(args[1],args[2],html)}
     if suspend {return demo_suspend(args[1],html,args[2])}
