@@ -6,6 +6,14 @@ pub const MAX_FLEET_VIEWS:u64=16u64
 @derive(Copy, Eq)
 pub enum WorkKind { Load, Input }
 
+/// Admission result for an explicit per-call owned-worker ceiling.
+@derive(Copy, Eq)
+pub enum LoadAdmission {
+    InvalidBudget
+    BudgetFull{owned:u64,limit:u64}
+    Result{result:BeginLoad}
+}
+
 pub enum FleetProgress {
     Idle
     Pending{view:ViewIdentity,work:WorkKind}
@@ -124,6 +132,32 @@ pub fn fleet_begin_load(mut fleet:Fleet,view:ViewIdentity,html:str)->BeginLoad n
     let result=begin_load(mut slot.session,html)
     restore_slot(mut fleet,i,move slot)
     result
+}
+
+/// No child I/O, clock, cursor mutation or candidate generation allocation.
+fn budget_rejection(fleet:Fleet,view:ViewIdentity,limit:u64)->Option<LoadAdmission> {
+    if limit>fleet.capacity*2u64 {return .Some(.InvalidBudget)}
+    if fleet_index(fleet,view).is_none() {
+        return .Some(.Result{result:BeginLoad.Rejected{reason:Rejection.NoDocument}})
+    }
+    let owned=0u64
+    for i in 0u64..fleet.slots.len() {
+        if fleet.slots[i] is .Some(slot) {owned+=view_snapshot(slot.session).owned_workers.to_u64()}
+    }
+    if owned>=limit {return .Some(.BudgetFull{owned:owned,limit:limit})}
+    .None
+}
+
+/// Opt-in admission of one additional worker. Existing views are never evicted.
+pub fn fleet_begin_load_with_budget(mut fleet:Fleet,view:ViewIdentity,html:str,limit:u64)->LoadAdmission needs {std.sys.Process,std.sys.Clock} {
+    if budget_rejection(fleet,view,limit) is .Some(rejected) {return rejected}
+    .Result{result:fleet_begin_load(mut fleet,view,html)}
+}
+
+/// The same admission rule applies to explicit trusted-local restoration.
+pub fn fleet_begin_resume_with_budget(mut fleet:Fleet,view:ViewIdentity,html:str,limit:u64)->LoadAdmission needs {std.sys.Process,std.sys.Clock} {
+    if budget_rejection(fleet,view,limit) is .Some(rejected) {return rejected}
+    .Result{result:fleet_begin_resume(mut fleet,view,html)}
 }
 
 pub fn fleet_begin_dispatch(mut fleet:Fleet,view:ViewIdentity,token:FrameToken,command:Command)->BeginDispatch needs {std.sys.Process,std.sys.Clock} {
