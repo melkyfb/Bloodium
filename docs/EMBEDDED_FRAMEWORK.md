@@ -110,6 +110,13 @@ current/historical disposition, cooperative operation stages, ownership
 counts and input readiness without changing polling order or accessing a
 process. No source, pixels or renderer handles are exposed.
 
+## Opt-in renderer worker budgets
+
+[ADR-012](BEF_WORKER_BUDGET.md) adds explicit per-call admission budgets
+for new load and resume workers. The host retains exclusive lifecycle
+control and selects which views to park; a denied start leaves existing
+validated frames and generations unchanged.
+
 ## Non-goals and follow-up
 
 The first facade is pre-alpha and does not authorize hostile browsing.
