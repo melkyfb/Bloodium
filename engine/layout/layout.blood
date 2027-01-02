@@ -621,6 +621,7 @@ struct Line {
     items: Vec<LineItem>
     width: f64
     height: f64
+    soft_wrap: bool
 }
 
 fn line_height(style: engine.css.Style) -> f64 {
@@ -745,7 +746,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
         let wrap_allowed = st.white_space is engine.css.WhiteSpace.Normal || st.white_space is engine.css.WhiteSpace.PreWrap || st.white_space is engine.css.WhiteSpace.PreLine
         if tok.kind is TokenKind.Newline {
             let h = if line_max_h > 0.0 { line_max_h } else { line_height(line_text_style) }
-            lines.push(Line { items: items.clone(), width: cur_x, height: h })
+            lines.push(Line { items: items.clone(), width: cur_x, height: h, soft_wrap: false })
             items.clear()
             cur_x = 0.0
             has_pending_space = false
@@ -774,7 +775,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
             let pending_w=if has_pending_space && cur_x>0.0 {engine.css.glyph_width(cs,pending_style,32u32)} else {0.0}
             if wrap_allowed && cur_x > 0.0 && cur_x + pending_w + bw > avail_w+fit_epsilon {
                 let h = if line_max_h > 0.0 { line_max_h } else { line_height(line_text_style) }
-                lines.push(Line { items: items.clone(), width: cur_x, height: h })
+                lines.push(Line { items: items.clone(), width: cur_x, height: h, soft_wrap: true })
                 items.clear()
                 cur_x = 0.0
                 has_pending_space = false
@@ -798,7 +799,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
         }
         if wrap_allowed && cur_x>0.0 && breaks.contains(token_idx) {
             let h=if line_max_h>0.0 {line_max_h} else {line_height(line_text_style)}
-            lines.push(Line{items:items.clone(),width:cur_x,height:h})
+            lines.push(Line{items:items.clone(),width:cur_x,height:h,soft_wrap:true})
             items.clear()
             cur_x=0.0
             has_pending_space=false
@@ -820,7 +821,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
             if wrap_allowed && cur_x>0.0 && remaining_w>room+fit_epsilon &&
                 (if st.word_break_all {first_w>room+fit_epsilon} else {legal_boundary || (allow_split && first_w>room+fit_epsilon)}) {
                 let h=if line_max_h>0.0 {line_max_h} else {line_height(line_text_style)}
-                lines.push(Line{items:items.clone(),width:cur_x,height:h})
+                lines.push(Line{items:items.clone(),width:cur_x,height:h,soft_wrap:true})
                 items.clear()
                 cur_x=0.0
                 has_pending_space=false
@@ -859,7 +860,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
             line_text_style=st
             if offset<tok.text.len() && wrap_allowed {
                 let h=if line_max_h>0.0 {line_max_h} else {line_height(line_text_style)}
-                lines.push(Line{items:items.clone(),width:cur_x,height:h})
+                lines.push(Line{items:items.clone(),width:cur_x,height:h,soft_wrap:true})
                 items.clear()
                 cur_x=0.0
                 has_pending_space=false
@@ -870,7 +871,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
     }
     if items.len() > 0 || lines.len() == 0 {
         let h = if line_max_h > 0.0 { line_max_h } else { line_height(box.style) }
-        lines.push(Line { items: items.clone(), width: cur_x, height: h })
+        lines.push(Line { items: items.clone(), width: cur_x, height: h, soft_wrap: false })
     }
 
     // Place lines.
@@ -883,7 +884,16 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
             let d = avail_w - line.width
             if d > 0.0 { d } else { 0.0 }
         } else { 0.0 }
-        for item in line.items {
+        let gaps=0u64
+        if box.style.text_align is engine.css.TextAlign.Justify && line.soft_wrap && avail_w>line.width+fit_epsilon {
+            for i in 0u64..line.items.len() {
+                if i>0u64 && i+1u64<line.items.len() && justification_gap(line.items[i]) {gaps+=1u64}
+            }
+        }
+        let extra_gap=if gaps>0u64 {(avail_w-line.width)/gaps.to_f64()} else {0.0}
+        let justified=0.0
+        for i in 0u64..line.items.len() {
+            let item=line.items[i]
             if item.kind == 0u8 {
                 let is_space_only = count_nonspace(item.text) == 0
                 if !is_space_only {
@@ -891,7 +901,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
                     // CSS allows negative half-leading for a tight line-height.
                     let ty = y + (line.height - gh) / 2.0
                     box.text.push(TextRun {
-                        x: content_x + shift + item.x
+                        x: content_x + shift + item.x + justified
                         y: ty
                         w: item.w
                         h: gh
@@ -911,15 +921,24 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
                 let b = boxes[item.box_idx].clone()
                 let old_x = b.x
                 let old_y = b.y
-                let new_x = content_x + shift + item.x + b.margin_left
+                let new_x = content_x + shift + item.x + justified + b.margin_left
                 let new_y = if b.inline_fragment {y+(line.height-b.content_h)/2.0-(b.content_y-b.y)} else {y + std.num.max<f64>(0.0, (line.height - b.h - b.margin_top - b.margin_bottom) / 2.0) + b.margin_top}
                 translate_box(mut b, new_x - old_x, new_y - old_y)
                 box.children.push(b)
             }
+            if gaps>0u64 && i>0u64 && i+1u64<line.items.len() && justification_gap(item) {justified+=extra_gap}
         }
         y = y + line.height
     }
     y
+}
+
+
+// CSS Text's normal inter-word justification: preserved whitespace and
+// glyph-level justification are intentionally left out of this subset.
+fn justification_gap(item:LineItem)->bool {
+    item.kind==0u8 && item.text==" " &&
+    (item.style.white_space is engine.css.WhiteSpace.Normal || item.style.white_space is engine.css.WhiteSpace.PreLine)
 }
 
 fn count_nonspace(s: str) -> u64 {
@@ -2810,4 +2829,50 @@ test "wrapped cross-axis alignment respects row-reverse and min-height without m
     assert n.children[0u64].y-n.y==0.0
     assert o.children[0u64].y-o.y==0.0 && o.children[2u64].y-o.y==30.0
     assert s.children[0u64].y-s.y==40.0
+}
+
+test "justify distributes internal collapsed whitespace only on soft-wrapped lines" {
+    let doc=engine.html.parse("<style>body{margin:0}p{width:100px;margin:0;font-size:16px;text-align:justify}</style><p>aaa bbb ccc ddd eee</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(res.root,engine.dom.find_first(doc,doc.root,"p")) ?? res.root
+    assert b.text.len()==5u64
+    assert b.text[0u64].x==0.0
+    assert b.text[2u64].x+b.text[2u64].w==100.0
+    assert b.text[1u64].x-b.text[0u64].w==b.text[2u64].x-b.text[1u64].x-b.text[1u64].w
+    assert b.text[3u64].x==0.0
+    assert b.text[4u64].x<50.0
+}
+
+test "justify leaves forced breaks and last lines unexpanded; handles inherited alignment" {
+    let doc=engine.html.parse("<style>body{margin:0;text-align:justify}p{width:100px;margin:0;font-size:16px}</style><p>aaa bbb<br>ccc ddd</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(res.root,engine.dom.find_first(doc,doc.root,"p")) ?? res.root
+    assert b.text.len()==4u64
+    assert b.text[0u64].x==0.0 && b.text[2u64].x==0.0
+    assert b.text[1u64].x==b.text[3u64].x
+    assert b.text[1u64].x+b.text[1u64].w<100.0
+}
+
+test "justify does not stretch preserved whitespace or overflowing unbreakable words" {
+    let doc=engine.html.parse("<style>body{margin:0}p{width:100px;margin:0;font-size:16px;text-align:justify;white-space:pre-wrap}#long{white-space:normal}</style><p id=preserved>aaa  bbb  ccc</p><p id=long>averylongunbreakableword x</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let a=find_box(res.root,engine.css.query_selector(doc,doc.root,"#preserved")) ?? res.root
+    let b=find_box(res.root,engine.css.query_selector(doc,doc.root,"#long")) ?? res.root
+    assert a.text.len()==3u64
+    assert a.text[1u64].x==a.text[0u64].w+engine.css.glyph_width(cs,a.style,32u32)*2.0
+    assert b.text[0u64].x==0.0 && b.text[0u64].w>100.0
+    assert b.text[1u64].x==0.0
+}
+
+test "justify positions atomic inline boxes at exact distributed edges" {
+    let doc=engine.html.parse("<style>body{margin:0}div{width:120px;font-size:16px;text-align:justify}span{display:inline-block;width:30px;height:12px}</style><div><span></span> <span></span> <span></span> <span></span> <span></span></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(res.root,engine.dom.find_first(doc,doc.root,"div")) ?? res.root
+    assert b.children.len()==5u64
+    assert b.children[0u64].x==0.0 && b.children[1u64].x==45.0 && b.children[2u64].x==90.0
+    assert b.children[3u64].x==0.0 && b.children[4u64].x<90.0
 }

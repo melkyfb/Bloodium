@@ -650,3 +650,13 @@ Normal/stretch line expansion, wrap-reverse, column wrapping, logical
 writing modes, baseline and unsafe overflow alignment remain out of scope.
 Insufficient space retains start positioning; no networking, scripting,
 sandbox, IPC or host capabilities have changed.
+
+## Initial CSS text justification
+
+The horizontal LTR inline engine implements bounded `text-align: justify`
+on soft-wrapped lines by distributing positive free width across collapsed
+internal spaces, preserving forced/final lines, preserved whitespace and
+overlong-word behavior. Native tests and an optional actual Firefox
+pixel-geometry comparison cover the behavior; see [rendering fidelity](RENDERING_FIDELITY.md).
+Language-specific justification, bidi, vertical typography and
+`text-align-last` remain pending. No network or runtime capabilities added.
