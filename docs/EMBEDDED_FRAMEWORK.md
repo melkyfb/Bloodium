@@ -77,6 +77,12 @@ laboratory feature today.
 replacement while leaving the committed view usable. The host controls polling
 and must consume close; existing synchronous loading and input remain available.
 
+## Cooperative input dispatch
+
+[ADR-007](BEF_COOPERATIVE_INPUT.md) adds begin/poll/cancel for typed input, with
+complete correlated raster validation, compact-scroll reconstruction and
+fail-closed cancellation. Existing synchronous APIs remain available.
+
 ## Non-goals and follow-up
 
 The first facade is pre-alpha and does not authorize hostile browsing.

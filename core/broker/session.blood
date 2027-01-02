@@ -177,35 +177,139 @@ pub fn session_messages_remaining(s:LiveSession)->u32 {
     bloodium.ipc.SESSION_MAX_MESSAGES-s.id
 }
 
-pub fn session_event(mut s: LiveSession, kind: u8, x: u16, y: u16) -> Option<bloodium.ipc.SessionFrame> needs { std.sys.Clock } {
-    if s.id >= bloodium.ipc.SESSION_MAX_MESSAGES { return .None }
-    let next = s.id + 1u32
+/// Correlation and viewport data shared by synchronous/cooperative paths.
+struct PreparedEvent {
+    next:u32
+    responsive:bool
+    width:u16
+    height:u16
+    kind:u8
+    y:u16
+    request:Vec<u8>
+}
+
+fn prepare_event(s:LiveSession,kind:u8,x:u16,y:u16)->Option<PreparedEvent> {
+    if s.id>=bloodium.ipc.SESSION_MAX_MESSAGES {return .None}
+    let next=s.id+1u32
     let responsive=s.responsive || kind==6u8
     let w=if kind==6u8 {x} else {s.width}
     let h=if kind==6u8 {y} else {s.height}
     if kind==2u8 && (x>=w || y>=h) {return .None}
     let request=if responsive {bloodium.ipc.viewport_command(kind,next,s.epoch,x,y)} else {bloodium.ipc.session_command(kind,next,s.epoch,x,y)}
-    if request.len() == 0u64 { return .None }
-    let sent = send_bounded(mut s.child,request)
-    if !sent { return .None }
-    let patch=kind==bloodium.ipc.SCROLL_PATCH_COMMAND
-    let .Some(raw)=receive_reply(mut s.child,next,s.epoch,responsive,w,h,patch) else {return .None}
+    if request.is_empty() {return .None}
+    .Some(PreparedEvent{next:next,responsive:responsive,width:w,height:h,kind:kind,y:y,request:request})
+}
+
+fn commit_event(mut s:LiveSession,event:PreparedEvent,raw:[u8])->Option<bloodium.ipc.SessionFrame> {
+    let patch=event.kind==bloodium.ipc.SCROLL_PATCH_COMMAND
     let decoded=if patch && bloodium.ipc.is_scroll_patch(raw) {
-        bloodium.ipc.scroll_patch_apply(raw,s.previous,next,s.epoch,y)
-    } else if responsive {bloodium.ipc.viewport_decode_response(raw,next,s.epoch,w,h)}
-    else {bloodium.ipc.session_decode_response(raw,next,s.epoch)}
+        bloodium.ipc.scroll_patch_apply(raw,s.previous,event.next,s.epoch,event.y)
+    } else if event.responsive {bloodium.ipc.viewport_decode_response(raw,event.next,s.epoch,event.width,event.height)}
+    else {bloodium.ipc.session_decode_response(raw,event.next,s.epoch)}
     let .Some(frame)=decoded else {return .None}
-    if patch && (frame.max_scroll!=s.previous.max_scroll || frame.scroll!=std.num.min(y,s.previous.max_scroll)) {return .None}
-    if kind != 2u8 && frame.link != bloodium.ipc.LinkIntent.Noop { return .None }
+    if patch && (frame.max_scroll!=s.previous.max_scroll || frame.scroll!=std.num.min(event.y,s.previous.max_scroll)) {return .None}
+    if event.kind!=2u8 && frame.link!=bloodium.ipc.LinkIntent.Noop {return .None}
     // Capabilities are known by the broker, not by renderer-provided flags.
-    // In particular, a compromised remote renderer must not make its forged
-    // native/local-page intent visible or replace the committed pixels.
     if frame.link is .Href{..} && !s.remote {return .None}
     if s.remote && (frame.link is .Home || frame.link is .Demo) {return .None}
-    s.id = next
-    s.responsive=responsive;s.width=w;s.height=h
+    s.id=event.next
+    s.responsive=event.responsive;s.width=event.width;s.height=event.height
     s.previous=frame.clone()
     .Some(frame)
+}
+
+pub fn session_event(mut s:LiveSession,kind:u8,x:u16,y:u16)->Option<bloodium.ipc.SessionFrame> needs {std.sys.Clock} {
+    let .Some(event)=prepare_event(s,kind,x,y) else {return .None}
+    if !send_bounded(mut s.child,event.request) {return .None}
+    let patch=event.kind==bloodium.ipc.SCROLL_PATCH_COMMAND
+    let .Some(raw)=receive_reply(mut s.child,event.next,s.epoch,event.responsive,event.width,event.height,patch) else {return .None}
+    commit_event(mut s,event,raw)
+}
+
+/// Own a live transport until one complete event is validated or retired.
+pub struct PendingEvent {
+    session:LiveSession
+    event:PreparedEvent
+    offset:u64
+    output:std.bytes.Bytes
+    expected:u64
+    started:u64
+    sending:bool
+    failed:bool
+    frame:Option<bloodium.ipc.SessionFrame>
+}
+
+pub enum StartEvent {
+    Started{pending:PendingEvent}
+    Rejected{session:LiveSession}
+}
+
+/// This entry does not perform a pipe operation.
+pub fn begin_session_event(move s:LiveSession,kind:u8,x:u16,y:u16)->StartEvent needs {std.sys.Clock} {
+    let .Some(event)=prepare_event(s,kind,x,y) else {return .Rejected{session:move s}}
+    .Started{pending:PendingEvent{session:move s,event:move event,offset:0u64,
+        output:std.bytes.Bytes.new(),expected:bloodium.ipc.HEADER_SIZE,started:std.sys.Clock.now(),sending:true,failed:false,frame:.None}}
+}
+
+fn event_reply_size(p:PendingEvent)->Option<u64> {
+    let h=p.output.view_of()
+    let e=p.event
+    if e.kind==bloodium.ipc.SCROLL_PATCH_COMMAND && bloodium.ipc.is_scroll_patch(h) {
+        bloodium.ipc.scroll_patch_response_size(h,e.next,p.session.epoch,e.width,e.height)
+    } else if e.responsive {bloodium.ipc.viewport_response_size(h,e.next,p.session.epoch,e.width,e.height)}
+    else {bloodium.ipc.session_response_size(h,e.next,p.session.epoch)}
+}
+
+fn poll_event_step(mut p:PendingEvent,budget:u64)->SessionProgress needs {std.sys.Clock} {
+    let elapsed=std.sys.Clock.now()-p.started
+    if elapsed>=SESSION_RESPONSE_NS {return .Failed}
+    if budget==0u64 {return .Pending}
+    if p.sending {
+        let n=try {p.session.child.write_some(p.event.request[p.offset..p.event.request.len()])?} catch {
+            std.sys.IoError{kind:.WouldBlock,..}=>return .Pending,
+            std.sys.IoError{..}=>return .Failed
+        }
+        if n>p.event.request.len()-p.offset {return .Failed}
+        p.offset+=n
+        if p.offset==p.event.request.len() {p.sending=false;p.started=std.sys.Clock.now()}
+        return .Pending
+    }
+    let wait=std.num.min(std.num.min(budget,SESSION_POLL_MAX_NS),SESSION_RESPONSE_NS-elapsed)
+    let n=try {p.session.child.read_stdout_within(mut p.output,wait)?} catch {
+        std.sys.IoError{kind:.TimedOut,..}=>return .Pending,
+        std.sys.IoError{..}=>return .Failed
+    }
+    if n==0u64 {return .Failed}
+    if p.output.len()>=bloodium.ipc.HEADER_SIZE {
+        let .Some(size)=event_reply_size(p) else {return .Failed}
+        p.expected=bloodium.ipc.HEADER_SIZE+size
+    }
+    if p.output.len()>p.expected {return .Failed}
+    if p.output.len()!=p.expected || p.output.len()<bloodium.ipc.HEADER_SIZE {return .Pending}
+    let raw=std.mem.replace(mut p.output,std.bytes.Bytes.new()).into_vec()
+    let .Some(frame)=commit_event(mut p.session,p.event,raw) else {return .Failed}
+    p.frame=.Some(frame)
+    .Ready
+}
+
+pub fn poll_session_event(mut p:PendingEvent,budget:u64)->SessionProgress needs {std.sys.Clock} {
+    if p.failed {return .Failed}
+    if p.frame.is_some() {return .Ready}
+    let progress=poll_event_step(mut p,budget)
+    if progress==SessionProgress.Failed {p.failed=true}
+    progress
+}
+
+pub fn cancel_session_event(move p:PendingEvent) needs {std.sys.Process} {
+    let PendingEvent{session,event:_,offset:_,output:_,expected:_,started:_,sending:_,failed:_,frame:_}=move p
+    close_session(move session)
+}
+
+pub fn finish_session_event(move p:PendingEvent)->Option<SessionStart> needs {std.sys.Process} {
+    let PendingEvent{session,event:_,offset:_,output:_,expected:_,started:_,sending:_,failed,frame}=move p
+    let .Some(ready)=move frame else {close_session(move session);return .None}
+    if failed {close_session(move session);return .None}
+    .Some(SessionStart{session:move session,frame:ready})
 }
 
 pub fn close_session(move s: LiveSession) needs { std.sys.Process } {

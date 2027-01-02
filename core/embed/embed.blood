@@ -89,6 +89,11 @@ pub enum BeginLoad {
     LoadFailed
 }
 
+@derive(Copy, Eq)
+pub enum BeginDispatch { Started, Rejected{reason:Rejection} }
+
+pub enum InputProgress { Idle, Pending, Complete{outcome:Outcome} }
+
 pub enum LoadProgress {
     Idle
     Pending
@@ -102,6 +107,7 @@ pub linear struct Session {
     view:ViewIdentity
     live:Option<bloodium.broker.LiveSession>
     candidate:Option<bloodium.broker.PendingSession>
+    input:Option<bloodium.broker.PendingEvent>
     attempted:u32
     token:FrameToken
     state:State
@@ -111,7 +117,7 @@ pub linear struct Session {
 
 pub fn open(mut issuer:ViewIssuer,renderer:str)->Option<Session> {
     let .Some(view)=next_view(mut issuer) else {return .None}
-    .Some(Session{renderer:renderer.clone(),view:view,live:.None,candidate:.None,attempted:0u32,
+    .Some(Session{renderer:renderer.clone(),view:view,live:.None,candidate:.None,input:.None,attempted:0u32,
         token:FrameToken{view:view,generation:0u32,sequence:0u32},state:State.Empty,width:0u16,height:0u16})
 }
 
@@ -128,7 +134,8 @@ fn retire(mut session:Session) needs {std.sys.Process} {
 }
 
 pub fn close(move session:Session) needs {std.sys.Process} {
-    let Session{renderer:_,view:_,live,candidate,attempted:_,token:_,state:_,width:_,height:_}=move session
+    let Session{renderer:_,view:_,live,candidate,input,attempted:_,token:_,state:_,width:_,height:_}=move session
+    if move input is .Some(p) {bloodium.broker.cancel_session_event(move p)}
     if move candidate is .Some(p) {bloodium.broker.cancel_local_candidate(move p)}
     if move live is .Some(old) {bloodium.broker.close_session(move old)}
 }
@@ -145,7 +152,7 @@ fn commit_frame(mut session:Session,move raw:bloodium.ipc.SessionFrame)->Frame {
 }
 
 fn load_valid(session:Session,html:str)->bool {
-    session.candidate.is_none() && session.renderer.starts_with("/") &&
+    session.input.is_none() && session.candidate.is_none() && session.renderer.starts_with("/") &&
         session.renderer.len()<=4096u64 && html.len()<=MAX_HTML_BYTES
 }
 
@@ -220,6 +227,7 @@ fn command_fields(command:Command,w:u16,h:u16)->Option<(u8,u16,u16)> {
 /// child. Once an accepted IPC command fails, retire its transport.
 pub fn dispatch(mut session:Session,token:FrameToken,command:Command)->Outcome needs {std.sys.Process,std.sys.Clock} {
     if token.view!=session.view {return .Rejected{reason:Rejection.WrongView}}
+    if session.input.is_some() {return .Rejected{reason:Rejection.InvalidInput}}
     if session.state!=State.Ready || session.live.is_none() {return .Rejected{reason:Rejection.NoDocument}}
     if token!=session.token {return .Rejected{reason:Rejection.StaleFrame}}
     let .Some(fields)=command_fields(command,session.width,session.height) else {return .Rejected{reason:Rejection.InvalidInput}}
@@ -238,6 +246,67 @@ pub fn dispatch(mut session:Session,token:FrameToken,command:Command)->Outcome n
     if std.mem.replace(mut session.live,.Some(move conn)) is .Some(old) {bloodium.broker.close_session(move old)}
     let .Some(frame)=move reply else {return .RendererLost}
     .Frame{frame:commit_frame(mut session,move frame)}
+}
+
+pub fn has_pending_dispatch(session:Session)->bool {
+    session.input.is_some()
+}
+
+pub fn begin_dispatch(mut session:Session,token:FrameToken,command:Command)->BeginDispatch needs {std.sys.Process,std.sys.Clock} {
+    if token.view!=session.view {return .Rejected{reason:Rejection.WrongView}}
+    if session.input.is_some() || session.candidate.is_some() {return .Rejected{reason:Rejection.InvalidInput}}
+    if session.state!=State.Ready || session.live.is_none() {return .Rejected{reason:Rejection.NoDocument}}
+    if token!=session.token {return .Rejected{reason:Rejection.StaleFrame}}
+    let .Some(fields)=command_fields(command,session.width,session.height) else {return .Rejected{reason:Rejection.InvalidInput}}
+    let .Some(conn)=std.mem.replace(mut session.live,.None) else {return .Rejected{reason:Rejection.NoDocument}}
+    if bloodium.broker.session_messages_remaining(conn)==0u32 {
+        if std.mem.replace(mut session.live,.Some(move conn)) is .Some(old) {bloodium.broker.close_session(move old)}
+        return .Rejected{reason:Rejection.MessageLimit}
+    }
+    let (kind,x,y)=fields
+    match bloodium.broker.begin_session_event(move conn,kind,x,y) {
+        .Rejected{session:conn}=>{
+            if std.mem.replace(mut session.live,.Some(move conn)) is .Some(old) {bloodium.broker.close_session(move old)}
+            .Rejected{reason:Rejection.InvalidInput}
+        },
+        .Started{pending}=>{
+            if std.mem.replace(mut session.input,.Some(move pending)) is .Some(old) {bloodium.broker.cancel_session_event(move old)}
+            .Started
+        }
+    }
+}
+
+pub fn cancel_dispatch(mut session:Session)->bool needs {std.sys.Process} {
+    if std.mem.replace(mut session.input,.None) is .Some(p) {
+        bloodium.broker.cancel_session_event(move p)
+        session.state=State.Lost
+        return true
+    }
+    false
+}
+
+pub fn poll_dispatch(mut session:Session,budget:u64)->InputProgress needs {std.sys.Process,std.sys.Clock} {
+    let .Some(input)=std.mem.replace(mut session.input,.None) else {return .Idle}
+    match bloodium.broker.poll_session_event(mut input,budget) {
+        .Pending=>{
+            if std.mem.replace(mut session.input,.Some(move input)) is .Some(old) {bloodium.broker.cancel_session_event(move old)}
+            .Pending
+        },
+        .Failed=>{
+            bloodium.broker.cancel_session_event(move input)
+            session.state=State.Lost
+            .Complete{outcome:Outcome.RendererLost}
+        },
+        .Ready=>{
+            let .Some(done)=bloodium.broker.finish_session_event(move input) else {
+                session.state=State.Lost
+                return .Complete{outcome:Outcome.RendererLost}
+            }
+            let bloodium.broker.SessionStart{session:conn,frame}=move done
+            if std.mem.replace(mut session.live,.Some(move conn)) is .Some(old) {bloodium.broker.close_session(move old)}
+            .Complete{outcome:Outcome.Frame{frame:commit_frame(mut session,move frame)}}
+        }
+    }
 }
 
 test "embed command bounds reject before transport" {
