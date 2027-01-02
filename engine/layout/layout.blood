@@ -17,6 +17,7 @@ pub struct TextRun {
     pub bold: bool
     pub italic: bool
     pub underline: bool
+    pub overline: bool
     pub line_through: bool
 }
 
@@ -970,6 +971,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
                         bold: item.style.font_weight >= 600u16
                         italic: item.style.italic
                         underline: item.style.underline
+                        overline: item.style.overline
                         line_through: item.style.line_through
                     })
                 }

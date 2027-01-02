@@ -188,6 +188,9 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
                     }
                 }
                 if !used {let _=gfx.raster.draw_spaced_text(mut img,run.x,run.y-scroll,run.text.clone(),run.color,gh,run.bold,run.letter_spacing)}
+                if run.overline {
+                    gfx.raster.fill_rect(mut img, run.x, run.y - scroll, run.w, stroke, run.color)
+                }
                 if run.underline {
                     gfx.raster.fill_rect(mut img, run.x, run.y - scroll + gh - stroke, run.w, stroke, run.color)
                 }
@@ -327,4 +330,28 @@ test "rounded external image clips corner pixels without changing content geomet
     assert img.px[corner]==255u8 && img.px[corner+1u64]==255u8 && img.px[corner+2u64]==255u8
     let center=(22u64*60u64+22u64)*4u64
     assert img.px[center]==0u8 && img.px[center+1u64]==255u8 && img.px[center+2u64]==0u8
+}
+
+test "three line decorations add distinct horizontal ink bands" {
+    let plain=engine.html.parse("<style>body{margin:0;background:white;color:black;font-size:24px;line-height:40px;font-family:monospace}</style><p style='margin:0'>iiiiiiiiiiii</p>")
+    let styled=engine.html.parse("<style>body{margin:0;background:white;color:black;font-size:24px;line-height:40px;font-family:monospace}</style><p style='margin:0;text-decoration:underline overline line-through'>iiiiiiiiiiii</p>")
+    let c1=engine.css.compute_document_styles(plain,240.0,80.0)
+    let c2=engine.css.compute_document_styles(styled,240.0,80.0)
+    let l1=engine.layout.layout_document(plain,c1,240.0,80.0)
+    let l2=engine.layout.layout_document(styled,c2,240.0,80.0)
+    let a=paint_viewport(plain,c1,l1,80u64)
+    let b=paint_viewport(styled,c2,l2,80u64)
+    let bands=0u64
+    let previous=false
+    for y in 0u64..40u64 {
+        let changed=0u64
+        for x in 0u64..240u64 {
+            let offset=(y*240u64+x)*4u64
+            if a.px[offset]!=b.px[offset] {changed+=1u64}
+        }
+        let active=changed>8u64
+        if active && !previous {bands+=1u64}
+        previous=active
+    }
+    assert bands==3u64
 }

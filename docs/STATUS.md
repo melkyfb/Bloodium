@@ -699,3 +699,15 @@ independent Firefox/Bloodium transformed-vs-literal PNG comparisons
 verify the scoped behavior. See [rendering fidelity](RENDERING_FIDELITY.md).
 Locale-specific casing, expansions, capitalize and other-script cases
 remain unsupported.
+
+## Combined CSS text-decoration lines
+
+The bounded CSS pipeline now preserves multiple `text-decoration-line`
+keywords in one declaration, including overline, underline and line-through.
+Shorthand, longhand, variables, case-insensitive line keywords and resets are
+covered by cascade tests, and a native raster regression detects three
+separate ink bands. The optional Firefox reference fixture compares each
+renderer with its own undecorated baseline. Decoration propagation remains the
+existing simplified inherited profile; continuous painting across inline
+whitespace, skip-ink, custom color/style/thickness, and font-specific
+decoration metrics are not implemented by this change.

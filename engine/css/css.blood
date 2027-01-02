@@ -464,6 +464,7 @@ pub struct Style {
     pub overflow_wrap: bool
     pub word_break_all: bool
     pub underline: bool
+    pub overline: bool
     pub line_through: bool
     pub visibility: Visibility
     pub opacity: f64
@@ -548,6 +549,7 @@ pub fn Style.initial() -> Style {
         overflow_wrap: false
         word_break_all: false
         underline: false
+        overline: false
         line_through: false
         visibility: Visibility.Visible
         opacity: 1.0
@@ -623,6 +625,7 @@ pub fn Style.inherited_from(parent: Style) -> Style {
     s.overflow_wrap = parent.overflow_wrap
     s.word_break_all = parent.word_break_all
     s.underline = parent.underline
+    s.overline = parent.overline
     s.line_through = parent.line_through
     s.visibility = parent.visibility
     s.line_height = parent.line_height
