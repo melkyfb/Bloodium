@@ -80,6 +80,38 @@ pub fn paint_viewport_band(doc:engine.dom.Document,cs:engine.css.ComputedStyles,
     img
 }
 
+/// Size the decoded object independently from the replaced element box.
+/// Clip to the element content rectangle (including its rounded corners),
+/// not to the possibly larger concrete image. Existing fill behavior keeps
+/// its exact sample coordinates; the general path uses the same sampler.
+fn paint_replaced_image(mut canvas:gfx.raster.Image,source:gfx.raster.Image,box:engine.layout.LayoutBox,scroll:f64,content_rad:f64) {
+    let cw=box.content_w
+    let ch=box.content_h
+    if source.w==0u64 || source.h==0u64 || cw<=0.0 || ch<=0.0 {return}
+    let iw=source.w.to_f64()
+    let ih=source.h.to_f64()
+    let s=box.style
+    let contain=std.num.min(cw/iw,ch/ih)
+    let scale=match s.object_fit {
+        engine.css.ObjectFit.Contain=>contain,
+        engine.css.ObjectFit.Cover=>std.num.max(cw/iw,ch/ih),
+        engine.css.ObjectFit.None=>1.0,
+        engine.css.ObjectFit.ScaleDown=>std.num.min(1.0,contain),
+        engine.css.ObjectFit.Fill=>1.0,
+    }
+    let w=if s.object_fit is engine.css.ObjectFit.Fill {cw} else {iw*scale}
+    let h=if s.object_fit is engine.css.ObjectFit.Fill {ch} else {ih*scale}
+    let x=box.content_x+engine.css.resolve_dim(s.object_position_x,cw-w)
+    let y=box.content_y-scroll+engine.css.resolve_dim(s.object_position_y,ch-h)
+    if x==box.content_x && y==box.content_y-scroll && w==cw && h==ch {
+        gfx.raster.blit_scaled_rounded(mut canvas,source,x,y,w,h,content_rad)
+        return
+    }
+    if !gfx.raster.push_paint_clip(mut canvas,box.content_x,box.content_y-scroll,cw,ch,content_rad) {return}
+    gfx.raster.blit_scaled(mut canvas,source,x,y,w,h)
+    gfx.raster.pop_paint_clip(mut canvas)
+}
+
 fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css.ComputedStyles, b: engine.layout.LayoutBox, propagated_index: u32, depth: u64, document_scroll: f64,band_origin:u64,viewport_height:u64,images:Vec<ExternalImage>,fonts:Vec<gfx.raster.FontAtlas>) {
     if depth > 256u64 { return }
     let s = b.style
@@ -159,7 +191,7 @@ fn paint_box(mut img: gfx.raster.Image, doc: engine.dom.Document, cs: engine.css
                             let uniform=inset>=0.0 && std.f64.abs(b.content_y-b.y-inset)<0.01 &&
                                 std.f64.abs(b.w-b.content_w-2.0*inset)<0.01 && std.f64.abs(b.h-b.content_h-2.0*inset)<0.01
                             let content_rad=if uniform {std.num.max(0.0,rad-inset)} else {0.0}
-                            gfx.raster.blit_scaled_rounded(mut img,resource.image,b.content_x,b.content_y-scroll,b.content_w,b.content_h,content_rad)
+                            paint_replaced_image(mut img,resource.image,b,scroll,content_rad)
                             break
                         }
                     }

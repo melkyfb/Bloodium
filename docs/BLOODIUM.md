@@ -330,3 +330,16 @@ single-line declarations. Native painting uses the existing solid,
 current-color stroke approximation. This is not the full CSS Text Decoration
 module: authored decoration style, color, thickness, skip-ink and standard
 descendant propagation are intentionally outside this checkpoint.
+
+### Replaced image object sizing
+
+For explicitly sized decoded image elements, `object-fit` implements all five
+basic modes while leaving the CSS content box and surrounding layout unchanged.
+`object-position` supports one or two basic axis keywords and bounded lengths
+or percentages; percentages resolve against box minus concrete object size.
+Paint clips to the content rectangle (including the existing uniform radius)
+using the viewport-bounded raster sampler. The Linux release gate exercises
+real PNG resources through the sandboxed BLS2 worker, and an optional Firefox
+reference checks the same geometry. Responsive source selection, full
+intrinsic sizing, complex position syntax and higher-quality resampling remain
+outside this milestone.

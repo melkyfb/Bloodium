@@ -272,6 +272,9 @@ pub enum WhiteSpace { Normal, Pre, NoWrap, PreWrap, PreLine, BreakSpaces }
 pub enum Visibility { Visible, Hidden }
 
 @derive(Copy, Eq, Show)
+pub enum ObjectFit { Fill, Contain, Cover, None, ScaleDown }
+
+@derive(Copy, Eq, Show)
 pub enum FlexDirection { Row, RowReverse, Column, ColumnReverse }
 
 @derive(Copy, Eq, Show)
@@ -449,6 +452,9 @@ pub struct Style {
     pub background_color: u32
     pub gradient:LinearGradient
     pub corner_radius:Dim
+    pub object_fit:ObjectFit
+    pub object_position_x:Dim
+    pub object_position_y:Dim
     pub font_size: f64
     pub letter_spacing:f64
     pub word_spacing:f64
@@ -534,6 +540,9 @@ pub fn Style.initial() -> Style {
         background_color: COLOR_TRANSPARENT
         gradient:LinearGradient.initial()
         corner_radius:Dim.Px{v:0.0}
+        object_fit:ObjectFit.Fill
+        object_position_x:Dim.Percent{v:50.0}
+        object_position_y:Dim.Percent{v:50.0}
         font_size: 16.0
         letter_spacing:0.0
         word_spacing:0.0

@@ -1137,3 +1137,13 @@ to its own literal-case equivalent (zero mismatched channel bytes).
 The native headless DOM dump retains the original case; its rendered
 text dump displays the transformed case. The comparison does not claim
 that the two independent font rasters are themselves identical.
+
+### Concrete replaced-image geometry
+
+Portfolio and LendLoop stylesheets use `object-fit: contain`; the W3C page
+also uses `cover`. Previously all decoded images filled the content box
+independently along each axis. The paint stage now computes concrete object
+size and axis position without changing element layout dimensions. The
+native session renderer and Firefox agree on the geometry demonstrated by
+`tests/object_fit_reference.py` (21 solid-color interior samples); this does
+not claim identical filters, antialiasing, or full CSS Images conformance.

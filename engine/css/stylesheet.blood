@@ -814,6 +814,44 @@ fn empty_legacy_clip(value:str,fs:f64,root:f64,vw:f64,vh:f64)->bool {
     vals[2]<=vals[0] || vals[1]<=vals[3]
 }
 
+/// Parse the single- and two-value position subset, preserving percentages
+/// for resolution against the free space after concrete object sizing.
+/// Four-value edge offsets and mixed calc percentages are not supported.
+fn object_position_axis(value:str,horizontal:bool,fs:f64,root:f64,vw:f64,vh:f64)->Option<Dim> {
+    if value=="center" {return .Some(Dim.Percent{v:50.0})}
+    if horizontal && value=="left" || !horizontal && value=="top" {return .Some(Dim.Percent{v:0.0})}
+    if horizontal && value=="right" || !horizontal && value=="bottom" {return .Some(Dim.Percent{v:100.0})}
+    if value.len()==0u64 {return .None}
+    let first=value.byte(0u64)
+    if !(first>='0' && first<='9') && first!='+' && first!='-' && first!='.' {return .None}
+    let d=parse_dim(value,fs,root,vw,vh)
+    let n=match d {.Some(Dim.Px{v})=>v,.Some(Dim.Percent{v})=>v,_=>return .None}
+    if std.f64.is_nan(n) || std.f64.is_infinite(n) || std.f64.abs(n)>1000000.0 {return .None}
+    d
+}
+
+fn parse_object_position(value:str,fs:f64,root:f64,vw:f64,vh:f64)->Option<(Dim,Dim)> {
+    let parts=split_tokens(std.text.ascii_lower_str(value))
+    let center=Dim.Percent{v:50.0}
+    if parts.len()==1u64 {
+        let t=parts[0u64]
+        if t=="top" || t=="bottom" {
+            let .Some(y)=object_position_axis(t,false,fs,root,vw,vh) else {return .None}
+            return .Some((center,y))
+        }
+        let .Some(x)=object_position_axis(t,true,fs,root,vw,vh) else {return .None}
+        return .Some((x,center))
+    }
+    if parts.len()!=2u64 {return .None}
+    let a=parts[0u64]
+    let b=parts[1u64]
+    let swap=(a=="top" || a=="bottom") && (b=="left" || b=="right" || b=="center") ||
+        a=="center" && (b=="left" || b=="right")
+    let .Some(x)=object_position_axis(if swap {b} else {a},true,fs,root,vw,vh) else {return .None}
+    let .Some(y)=object_position_axis(if swap {a} else {b},false,fs,root,vw,vh) else {return .None}
+    .Some((x,y))
+}
+
 fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f64, vw: f64, vh: f64) {
     let fs = s.font_size
     let parent_fs=parent.font_size
@@ -821,11 +859,13 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
     if v=="inherit" || v=="initial" || v=="unset" {
         // Supported inherited typography fields and text-decoration-line.
         // Decoration propagation remains simplified in this layout profile.
-        let inherited=name!="text-decoration-line" && name!="background-color"
+        let inherited=name!="text-decoration-line" && name!="background-color" && name!="object-fit" && name!="object-position"
         let src=if v=="inherit" || (v=="unset" && inherited) {parent} else {Style.initial()}
         match name {
             "color"=>{s.color=src.color},
             "background-color"=>{s.background_color=src.background_color},
+            "object-fit"=>{s.object_fit=src.object_fit},
+            "object-position"=>{s.object_position_x=src.object_position_x;s.object_position_y=src.object_position_y},
             "text-decoration-line"=>{s.underline=src.underline;s.overline=src.overline;s.line_through=src.line_through},
             "font-family"=>{s.font_family=src.font_family;s.font_mono_fallback=src.font_mono_fallback},
             "font-size"=>{s.font_size=src.font_size},
@@ -1032,6 +1072,22 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
                 s.underline=underline
                 s.overline=overline
                 s.line_through=strike
+            }
+        },
+        "object-fit" => {
+            match std.text.ascii_lower_str(v) {
+                "fill"=>{s.object_fit=ObjectFit.Fill},
+                "contain"=>{s.object_fit=ObjectFit.Contain},
+                "cover"=>{s.object_fit=ObjectFit.Cover},
+                "none"=>{s.object_fit=ObjectFit.None},
+                "scale-down"=>{s.object_fit=ObjectFit.ScaleDown},
+                _=>(),
+            }
+        },
+        "object-position" => {
+            if parse_object_position(v,fs,root_fs,vw,vh) is .Some((x,y)) {
+                s.object_position_x=x
+                s.object_position_y=y
             }
         },
         "visibility" => {
@@ -1366,7 +1422,7 @@ fn font_dependent_property(name:str)->bool {
     name=="letter-spacing" || name=="word-spacing" || name=="border-radius" || name=="top" ||
     name=="right" || name=="bottom" || name=="left" || name=="gap" ||
     name=="row-gap" || name=="column-gap" || name=="flex" || name=="flex-basis" || name=="flex-grow" || name=="flex-shrink" ||
-    name=="transform"
+    name=="transform" || name=="object-position"
 }
 
 fn compute_recursive(doc: engine.dom.Document, id: engine.dom.NodeId, parent_style: Style, sheets: Vec<Stylesheet>, pseudos:Vec<Stylesheet>, vw: f64, vh: f64, root_fs: f64,parent_vars:Vec<Variable>,mut out: ComputedStyles) {
@@ -1748,4 +1804,30 @@ test "overline follows decoration list resets and inherited profile" {
     assert d.overline && !d.underline
     assert !e.underline && !e.overline && !e.line_through
     assert f.overline && f.line_through && !f.underline
+}
+
+test "object position supports bounded axes and object fit is not inherited" {
+    let doc=engine.html.parse("<style>#outer{object-fit:cover;object-position:bottom right}#c{object-fit:inherit;object-position:inherit}#d{object-fit:contain;object-fit:bogus;object-position:25% 75%;object-position:left right}#e{object-fit:none;object-fit:unset;object-position:top;object-position:initial}#f{object-position:1em -5px;font-size:20px}#g{object-position:bottom;object-position:99999999999999999999999999999999999999999px}#h{object-position:top center}</style><div id=outer><img id=b><img id=c><img id=d><img id=e><img id=f><img id=g><img id=h></div>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let outer=cs.get(query_selector(doc,doc.root,"#outer"))
+    let b=cs.get(query_selector(doc,doc.root,"#b"))
+    let c=cs.get(query_selector(doc,doc.root,"#c"))
+    let d=cs.get(query_selector(doc,doc.root,"#d"))
+    let e=cs.get(query_selector(doc,doc.root,"#e"))
+    let f=cs.get(query_selector(doc,doc.root,"#f"))
+    let g=cs.get(query_selector(doc,doc.root,"#g"))
+    let h=cs.get(query_selector(doc,doc.root,"#h"))
+    assert outer.object_fit is ObjectFit.Cover
+    assert outer.object_position_x==Dim.Percent{v:100.0} && outer.object_position_y==Dim.Percent{v:100.0}
+    assert b.object_fit is ObjectFit.Fill
+    assert b.object_position_x==Dim.Percent{v:50.0} && b.object_position_y==Dim.Percent{v:50.0}
+    assert c.object_fit is ObjectFit.Cover
+    assert c.object_position_x==outer.object_position_x && c.object_position_y==outer.object_position_y
+    assert d.object_fit is ObjectFit.Contain
+    assert d.object_position_x==Dim.Percent{v:25.0} && d.object_position_y==Dim.Percent{v:75.0}
+    assert e.object_fit is ObjectFit.Fill
+    assert e.object_position_x==Dim.Percent{v:50.0} && e.object_position_y==Dim.Percent{v:50.0}
+    assert f.object_position_x==Dim.Px{v:20.0} && f.object_position_y==Dim.Px{v:-5.0}
+    assert g.object_position_x==Dim.Percent{v:50.0} && g.object_position_y==Dim.Percent{v:100.0}
+    assert h.object_position_x==Dim.Percent{v:50.0} && h.object_position_y==Dim.Percent{v:0.0}
 }
