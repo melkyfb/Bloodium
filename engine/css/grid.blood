@@ -97,3 +97,128 @@ test "grid parser accepts bounded fixed lengths and percentage tracks" {
     assert parse_grid_tracks("10000000px 1fr").is_none()
     assert parse_grid_tracks("repeat(9, 20%)").is_none()
 }
+
+/// Bounded, exact ASCII names. No hash collisions or unbounded retained
+/// author strings in the copyable computed style.
+@derive(Copy)
+pub struct GridAreaName {pub bytes:[u8;24]}
+pub fn GridAreaName.empty()->GridAreaName {GridAreaName{bytes:[0u8;24]}}
+
+pub fn parse_grid_area_name(raw:str)->Option<GridAreaName> {
+    let v=raw.trim()
+    if std.text.ascii_lower_str(v)=="auto" {return .Some(GridAreaName.empty())}
+    if v.len()==0u64 || v.len()>24u64 {return .None}
+    let lower=std.text.ascii_lower_str(v)
+    if lower=="auto" || lower=="span" || lower=="none" || lower=="inherit" || lower=="initial" || lower=="unset" || lower=="revert" || lower=="revert-layer" || lower=="default" {return .None}
+    let name=GridAreaName.empty()
+    for i in 0u64..v.len() {
+        let c=v.byte(i)
+        let letter=(c>=65u8 && c<=90u8)||(c>=97u8 && c<=122u8)
+        if !(letter || c==95u8 || c==45u8 || (i>0u64 && c>=48u8 && c<=57u8)) {return .None}
+        name.bytes[i]=c
+    }
+    if v=="-" || (v.starts_with("-") && v.len()>1u64 && v.byte(1u64)>=48u8 && v.byte(1u64)<=57u8) {return .None}
+    .Some(name)
+}
+
+@derive(Copy)
+pub struct NamedGridArea {pub name:GridAreaName,pub col:u64,pub row:u64,pub cols:u64,pub rows:u64}
+// Coordinates are bounded to eight; retain compact byte-sized records
+// inside every copyable Style and widen only a matched area for layout.
+@derive(Copy)
+pub struct GridAreaSlot {pub name:GridAreaName,pub col:u8,pub row:u8,pub cols:u8,pub rows:u8}
+fn GridAreaSlot.empty()->GridAreaSlot {GridAreaSlot{name:GridAreaName.empty(),col:0u8,row:0u8,cols:0u8,rows:0u8}}
+fn GridAreaSlot.geometry(slot:GridAreaSlot)->NamedGridArea {NamedGridArea{name:slot.name,col:slot.col.to_u64(),row:slot.row.to_u64(),cols:slot.cols.to_u64(),rows:slot.rows.to_u64()}}
+
+@derive(Copy)
+pub struct GridAreas {pub cols:u64,pub rows:u64,pub count:u64,pub items:[GridAreaSlot;8]}
+pub fn GridAreas.empty()->GridAreas {GridAreas{cols:0u64,rows:0u64,count:0u64,items:[GridAreaSlot.empty();8]}}
+
+pub fn GridAreas.find(g:GridAreas,name:GridAreaName)->Option<NamedGridArea> {
+    if name.bytes==GridAreaName.empty().bytes {return .None}
+    for i in 0u64..g.count {if g.items[i].name.bytes==name.bytes {return .Some(g.items[i].geometry())}}
+    .None
+}
+
+fn null_area(raw:str)->bool {
+    if raw.len()==0u64 {return false}
+    for c in std.bytes.of_str(raw) {if c!=46u8 {return false}}
+    true
+}
+
+/// Quoted rows, up to 8x8 cells, at most eight named rectangles. Reject
+/// ragged or disconnected regions atomically so the cascade keeps its
+/// previous valid declaration. Null cells contain only one or more dots.
+pub fn parse_grid_areas(raw:str)->Option<GridAreas> {
+    if raw.len()>4096u64 {return .None}
+    if std.text.ascii_lower_str(raw.trim())=="none" {return .Some(GridAreas.empty())}
+    let result=GridAreas.empty()
+    let cells:Vec<u64>=[]
+    let at=0u64
+    while at<raw.len() {
+        let q=raw.byte(at)
+        if q==32u8 || q==9u8 || q==10u8 || q==13u8 {at+=1u64;continue}
+        if result.rows>=8u64 || (q!=34u8 && q!=39u8) {return .None}
+        at+=1u64
+        let start=at
+        while at<raw.len() && raw.byte(at)!=q {
+            if raw.byte(at)==92u8 {return .None}
+            at+=1u64
+        }
+        if at>=raw.len() {return .None}
+        let row=split_tokens(raw[start..at])
+        at+=1u64
+        if row.len()==0u64 || row.len()>8u64 || (result.rows>0u64 && row.len()!=result.cols) {return .None}
+        result.cols=row.len()
+        for col in 0u64..row.len() {
+            if null_area(row[col]) {cells.push(8u64)}
+            else {
+                let .Some(name)=parse_grid_area_name(row[col]) else {return .None}
+                if name.bytes==GridAreaName.empty().bytes {return .None}
+                let index=result.count
+                for i in 0u64..result.count {if result.items[i].name.bytes==name.bytes {index=i;break}}
+                if index==result.count {
+                    if result.count>=8u64 {return .None}
+                    result.items[index]=GridAreaSlot{name:name,col:col.to_u8(),row:result.rows.to_u8(),cols:1u8,rows:1u8}
+                    result.count+=1u64
+                } else {
+                    let old=result.items[index].geometry()
+                    let left=std.num.min(old.col,col)
+                    let right=std.num.max(old.col+old.cols,col+1u64)
+                    result.items[index].col=left.to_u8()
+                    result.items[index].cols=(right-left).to_u8()
+                    result.items[index].rows=(result.rows-old.row+1u64).to_u8()
+                }
+                cells.push(index)
+            }
+        }
+        result.rows+=1u64
+    }
+    if result.rows==0u64 {return .None}
+    for i in 0u64..result.count {
+        let area=result.items[i].geometry()
+        for row in area.row..area.row+area.rows {
+            for col in area.col..area.col+area.cols {if cells[row*result.cols+col]!=i {return .None}}
+        }
+    }
+    .Some(result)
+}
+
+test "grid area parser preserves exact names and rejects malformed rectangles" {
+    let .Some(g)=parse_grid_areas("'head head' 'side Main' 'side Main'") else {assert false;return}
+    assert g.cols==2u64 && g.rows==3u64 && g.count==3u64
+    let .Some(side)=g.find(parse_grid_area_name("side")??GridAreaName.empty()) else {assert false;return}
+    assert side.row==1u64 && side.col==0u64 && side.rows==2u64 && side.cols==1u64
+    assert g.find(parse_grid_area_name("main")??GridAreaName.empty()).is_none()
+    assert parse_grid_areas("'x x' 'x .'").is_none()
+    assert parse_grid_areas("'x .' '. x'").is_none()
+    assert parse_grid_areas("'x x' 'x'").is_none()
+    assert parse_grid_areas("'x . . . . . . . .'").is_none()
+    assert parse_grid_areas("'.. ...'").is_some()
+    assert parse_grid_areas("none").is_some()
+}
+
+test "minified adjacent template rows keep their separate quoted boundaries" {
+    let .Some(g)=parse_grid_areas("\"head head\"\"side main\"") else {assert false;return}
+    assert g.rows==2u64 && g.cols==2u64
+}

@@ -362,6 +362,33 @@ shorthand changes both axes atomically, and resets do not inherit by default.
 Percentage horizontal gaps resolve against laid-out content width; percentage
 row gaps use the definite preferred/explicit height available to the existing
 grid/flex path, or zero when that base is indefinite. Full cyclic percentage
-row-gap handling, named grid areas/lines, complex repeat/minmax, complete
+row-gap handling, named grid lines, complex repeat/minmax, complete
 intrinsic track sizing and definite row sizing remain outside this subset.
 Existing sparse placement bounds and old large-grid fallback are preserved.
+
+### Named Grid template areas
+
+The laboratory supports quoted `grid-template-areas` rows (including adjacent
+quoted rows in minified CSS), dot-only null cells, and single ASCII custom
+identifiers in `grid-area`. The template is bounded to eight rows, eight
+columns, eight distinct names and 24 bytes per exact case-sensitive name.
+All named areas must be rectangular; malformed, disconnected or oversized
+templates are rejected without overwriting the preceding valid declaration.
+`none`, `auto` and supported CSS-wide resets retain a non-inherited default.
+
+All definite named items reserve their cells before sparse row-major
+auto-placement, even if later in source order. Multiple items may occupy
+the same area, preserving order-modified document paint order. Rectangular
+areas can span columns and auto-sized rows. Additional unsized columns
+created by a template use intrinsic auto tracks; concrete existing columns
+retain their sizes. The existing 128-item/256-row advanced placement budget
+continues to apply, with the existing large-grid fallback outside that bound.
+
+Native and isolated Firefox headless screenshots agree on 22 exact interior
+geometry samples. The fixture exercises out-of-order items, auto placement
+into a hole, overlapping items, row/column spans, template-only implicit
+auto columns, invalid declarations and resets. Named-line syntax, numeric
+`grid-area` shorthand, mixing named areas with overriding numeric lines,
+unknown-name implicit line creation, escape/non-ASCII identifiers,
+comprehensive intrinsic sizing and definite row tracks are not implemented.
+An unresolved named area follows the existing bounded auto-placement path.

@@ -500,6 +500,9 @@ pub struct Style {
     pub overflow_hidden: bool
     pub box_sizing_border: bool
     pub grid_tracks:GridTracks
+    pub grid_columns_explicit:bool
+    pub grid_areas:GridAreas
+    pub grid_area_name:GridAreaName
     pub grid_span:u64
     pub grid_row_span:u64
     pub flex_direction: FlexDirection
@@ -588,6 +591,9 @@ pub fn Style.initial() -> Style {
         overflow_hidden: false
         box_sizing_border: false
         grid_tracks:GridTracks.initial()
+        grid_columns_explicit:false
+        grid_areas:GridAreas.empty()
+        grid_area_name:GridAreaName.empty()
         grid_span:1u64
         grid_row_span:1u64
         flex_direction: FlexDirection.Row

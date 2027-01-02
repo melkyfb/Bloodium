@@ -900,7 +900,9 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             "visibility"=>{s.visibility=src.visibility},
             "flex" => {let f=if v=="inherit" {parent} else {Style.initial()};s.flex_grow=f.flex_grow;s.flex_shrink=f.flex_shrink;s.flex_basis=f.flex_basis},
             "flex-basis"=>{s.flex_basis=if v=="inherit" {parent.flex_basis} else {Dim.Auto}},
-            "grid-template-columns"=>{s.grid_tracks=if v=="inherit" {parent.grid_tracks} else {GridTracks.initial()}},
+            "grid-template-columns"=>{s.grid_tracks=if v=="inherit" {parent.grid_tracks} else {GridTracks.initial()};s.grid_columns_explicit=v=="inherit" && parent.grid_columns_explicit},
+            "grid-template-areas"=>{s.grid_areas=if v=="inherit" {parent.grid_areas} else {GridAreas.empty()}},
+            "grid-area"=>{s.grid_area_name=if v=="inherit" {parent.grid_area_name} else {GridAreaName.empty()};s.grid_span=if v=="inherit" {parent.grid_span} else {1u64};s.grid_row_span=if v=="inherit" {parent.grid_row_span} else {1u64}},
             "gap"=>{let f=if v=="inherit" {parent} else {Style.initial()};s.row_gap=f.row_gap;s.column_gap=f.column_gap},
             "column-gap"=>{s.column_gap=if v=="inherit" {parent.column_gap} else {Dim.Px{v:0.0}}},
             "row-gap"=>{s.row_gap=if v=="inherit" {parent.row_gap} else {Dim.Px{v:0.0}}},
@@ -1229,7 +1231,9 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         },
         "grid-column" => {if parse_grid_span(value) is .Some(span) {s.grid_span=span}},
         "grid-row" => {if parse_grid_span(value) is .Some(span) && span>0u64 {s.grid_row_span=span}},
-        "grid-template-columns" => {if parse_grid_tracks(v) is .Some(tracks) {s.grid_tracks=tracks}}
+        "grid-template-columns" => {if parse_grid_tracks(v) is .Some(tracks) {s.grid_tracks=tracks;s.grid_columns_explicit=std.text.ascii_lower_str(v)!="none"}},
+        "grid-template-areas" => {if parse_grid_areas(v) is .Some(areas) {s.grid_areas=areas}},
+        "grid-area" => {if parse_grid_area_name(v) is .Some(name) {s.grid_area_name=name;s.grid_span=1u64;s.grid_row_span=1u64}}
         "gap" => {
             let parts=split_tokens(v)
             if parts.len()==1u64 || parts.len()==2u64 {
@@ -1864,4 +1868,17 @@ test "grid gap aliases preserve cascade reset and reject invalid shorthand atomi
     assert b.grid_tracks.count==1u64 && b.grid_tracks.weights[0u64]==1.0
     assert b.column_gap==Dim.Px{v:0.0} && b.row_gap==Dim.Px{v:0.0}
     assert child.column_gap==Dim.Px{v:20.0}
+}
+
+test "named grid cascade resets templates and names without implicit inheritance" {
+    let doc=engine.html.parse("<style>#g{grid-template-areas:'left right';grid-template-areas:unset;grid-template-columns:50px 1fr;grid-template-columns:none;grid-area:left;grid-area:auto}#none{grid-template-areas:'left right';grid-template-areas:none}#p{grid-template-areas:'one';grid-area:one}#i{grid-template-areas:inherit;grid-area:inherit}</style><div id=g></div><div id=none></div><div id=p><div id=i></div><div id=n></div></div>")
+    let cs=compute_document_styles(doc,800.0,600.0)
+    let g=cs.get(query_selector(doc,doc.root,"#g"))
+    let no=cs.get(query_selector(doc,doc.root,"#none"))
+    let i=cs.get(query_selector(doc,doc.root,"#i"))
+    let n=cs.get(query_selector(doc,doc.root,"#n"))
+    assert g.grid_areas.cols==0u64 && !g.grid_columns_explicit && g.grid_area_name.bytes==GridAreaName.empty().bytes
+    assert no.grid_areas.cols==0u64
+    assert i.grid_areas.cols==1u64 && i.grid_area_name.bytes!=GridAreaName.empty().bytes
+    assert n.grid_areas.cols==0u64 && n.grid_area_name.bytes==GridAreaName.empty().bytes
 }
