@@ -30,12 +30,12 @@ command at a time.
 - `has_pending_dispatch(session) -> bool` exposes scheduling state.
   State remains Ready while an operation is pending because it describes
   the latest committed document, not its in-flight action.
-- No second event (synchronous or cooperative) or document load may start
-  in the same view while an event is pending. Likewise cooperative input
-  refuses to start while a candidate load is pending; the original
-  synchronous input during a candidate load remains supported. Busy
-  conflicts use InvalidInput; wrong-view and stale-token rejection remains
-  explicit. A neighboring view can continue its own work.
+- No second event (synchronous or cooperative) may start in the same
+  view while an event or superseded-input notification is pending. A
+  cooperative candidate load may now coexist with old input; see
+  [ADR-008](BEF_INTERLEAVED.md) for publication order and cancellation.
+  Synchronous replacement still rejects an in-flight input. Busy conflicts
+  use InvalidInput. A neighboring view can continue its own work.
 
 Close consumes the linear view and reaps any pending renderer. Neither
 the new API nor the shared validation adds capabilities, scripts,

@@ -25,6 +25,8 @@ views remain independent. This is cooperative I/O, not a thread scheduler.
   `load_trusted` and `dispatch` remain supported; synchronous replacement
   refuses a second candidate with InvalidInput. Dispatch operates on the
   latest committed frame, even while its replacement is pending.
+  [ADR-008](BEF_INTERLEAVED.md) permits cooperative input and load
+  to coexist, with deterministic supersession when the candidate wins.
 
 A failed or cancelled candidate cannot consume a committed frame sequence,
 and its attempted generation is never reused. A delayed reply cannot

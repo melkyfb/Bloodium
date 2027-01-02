@@ -108,6 +108,7 @@ pub linear struct Session {
     live:Option<bloodium.broker.LiveSession>
     candidate:Option<bloodium.broker.PendingSession>
     input:Option<bloodium.broker.PendingEvent>
+    superseded_input:bool
     attempted:u32
     token:FrameToken
     state:State
@@ -117,7 +118,7 @@ pub linear struct Session {
 
 pub fn open(mut issuer:ViewIssuer,renderer:str)->Option<Session> {
     let .Some(view)=next_view(mut issuer) else {return .None}
-    .Some(Session{renderer:renderer.clone(),view:view,live:.None,candidate:.None,input:.None,attempted:0u32,
+    .Some(Session{renderer:renderer.clone(),view:view,live:.None,candidate:.None,input:.None,superseded_input:false,attempted:0u32,
         token:FrameToken{view:view,generation:0u32,sequence:0u32},state:State.Empty,width:0u16,height:0u16})
 }
 
@@ -134,7 +135,7 @@ fn retire(mut session:Session) needs {std.sys.Process} {
 }
 
 pub fn close(move session:Session) needs {std.sys.Process} {
-    let Session{renderer:_,view:_,live,candidate,input,attempted:_,token:_,state:_,width:_,height:_}=move session
+    let Session{renderer:_,view:_,live,candidate,input,superseded_input:_,attempted:_,token:_,state:_,width:_,height:_}=move session
     if move input is .Some(p) {bloodium.broker.cancel_session_event(move p)}
     if move candidate is .Some(p) {bloodium.broker.cancel_local_candidate(move p)}
     if move live is .Some(old) {bloodium.broker.close_session(move old)}
@@ -152,7 +153,7 @@ fn commit_frame(mut session:Session,move raw:bloodium.ipc.SessionFrame)->Frame {
 }
 
 fn load_valid(session:Session,html:str)->bool {
-    session.input.is_none() && session.candidate.is_none() && session.renderer.starts_with("/") &&
+    session.candidate.is_none() && session.renderer.starts_with("/") &&
         session.renderer.len()<=4096u64 && html.len()<=MAX_HTML_BYTES
 }
 
@@ -193,6 +194,12 @@ pub fn poll_load(mut session:Session,budget:u64)->LoadProgress needs {std.sys.Pr
         .Ready=>{
             let .Some(start)=bloodium.broker.finish_local_candidate(move candidate) else {return .Complete{outcome:Outcome.LoadFailed}}
             let bloodium.broker.SessionStart{session:next,frame}=move start
+            // A complete new generation wins over an old in-flight input.
+            // Preserve exactly one terminal notification, never old pixels.
+            if std.mem.replace(mut session.input,.None) is .Some(p) {
+                bloodium.broker.cancel_session_event(move p)
+                session.superseded_input=true
+            }
             retire(mut session)
             if std.mem.replace(mut session.live,.Some(move next)) is .Some(old) {bloodium.broker.close_session(move old)}
             .Complete{outcome:Outcome.Frame{frame:commit_frame(mut session,move frame)}}
@@ -203,7 +210,7 @@ pub fn poll_load(mut session:Session,budget:u64)->LoadProgress needs {std.sys.Pr
 /// Transactional replacement: failed candidate loads never commit new
 /// state or retire the existing document. Attempted epochs never repeat.
 pub fn load_trusted(mut session:Session,html:str)->Outcome needs {std.sys.Process,std.sys.Clock} {
-    if !load_valid(session,html) {
+    if session.input.is_some() || !load_valid(session,html) {
         return .Rejected{reason:Rejection.InvalidInput}
     }
     if session.attempted==0xffffffffu32 {return .Rejected{reason:Rejection.EpochLimit}}
@@ -227,7 +234,7 @@ fn command_fields(command:Command,w:u16,h:u16)->Option<(u8,u16,u16)> {
 /// child. Once an accepted IPC command fails, retire its transport.
 pub fn dispatch(mut session:Session,token:FrameToken,command:Command)->Outcome needs {std.sys.Process,std.sys.Clock} {
     if token.view!=session.view {return .Rejected{reason:Rejection.WrongView}}
-    if session.input.is_some() {return .Rejected{reason:Rejection.InvalidInput}}
+    if has_pending_dispatch(session) {return .Rejected{reason:Rejection.InvalidInput}}
     if session.state!=State.Ready || session.live.is_none() {return .Rejected{reason:Rejection.NoDocument}}
     if token!=session.token {return .Rejected{reason:Rejection.StaleFrame}}
     let .Some(fields)=command_fields(command,session.width,session.height) else {return .Rejected{reason:Rejection.InvalidInput}}
@@ -249,12 +256,12 @@ pub fn dispatch(mut session:Session,token:FrameToken,command:Command)->Outcome n
 }
 
 pub fn has_pending_dispatch(session:Session)->bool {
-    session.input.is_some()
+    session.input.is_some() || session.superseded_input
 }
 
 pub fn begin_dispatch(mut session:Session,token:FrameToken,command:Command)->BeginDispatch needs {std.sys.Process,std.sys.Clock} {
     if token.view!=session.view {return .Rejected{reason:Rejection.WrongView}}
-    if session.input.is_some() || session.candidate.is_some() {return .Rejected{reason:Rejection.InvalidInput}}
+    if has_pending_dispatch(session) {return .Rejected{reason:Rejection.InvalidInput}}
     if session.state!=State.Ready || session.live.is_none() {return .Rejected{reason:Rejection.NoDocument}}
     if token!=session.token {return .Rejected{reason:Rejection.StaleFrame}}
     let .Some(fields)=command_fields(command,session.width,session.height) else {return .Rejected{reason:Rejection.InvalidInput}}
@@ -277,6 +284,12 @@ pub fn begin_dispatch(mut session:Session,token:FrameToken,command:Command)->Beg
 }
 
 pub fn cancel_dispatch(mut session:Session)->bool needs {std.sys.Process} {
+    if session.superseded_input {
+        // Old transport was already reaped when candidate committed.
+        // This is only notification cancellation, not new renderer loss.
+        session.superseded_input=false
+        return true
+    }
     if std.mem.replace(mut session.input,.None) is .Some(p) {
         bloodium.broker.cancel_session_event(move p)
         session.state=State.Lost
@@ -286,6 +299,10 @@ pub fn cancel_dispatch(mut session:Session)->bool needs {std.sys.Process} {
 }
 
 pub fn poll_dispatch(mut session:Session,budget:u64)->InputProgress needs {std.sys.Process,std.sys.Clock} {
+    if session.superseded_input {
+        session.superseded_input=false
+        return .Complete{outcome:Outcome.Rejected{reason:Rejection.StaleFrame}}
+    }
     let .Some(input)=std.mem.replace(mut session.input,.None) else {return .Idle}
     match bloodium.broker.poll_session_event(mut input,budget) {
         .Pending=>{
