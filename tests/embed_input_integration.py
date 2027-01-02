@@ -80,7 +80,7 @@ if __name__=="__main__":
         "resize started",
         "duplicate rejected invalid-input",
         "sync-duplicate rejected invalid-input",
-        "load-busy rejected invalid-input",
+        "sync-load-busy rejected invalid-input",
         "zero pending",
         "tick pending",
         "right-scroll frame 17 2 1 2 800 600 100 300 1920000 654321ff false",

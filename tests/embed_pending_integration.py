@@ -62,7 +62,7 @@ if __name__=="__main__":
         "begin started",
         "second rejected invalid-input",
         "sync-second rejected invalid-input",
-        "input-busy rejected invalid-input",
+        "input-cross rejected wrong-view",
         "zero pending",
         "tick pending",
         "right-scroll frame 17 2 1 2 800 600 100 300 1920000 654321ff false",

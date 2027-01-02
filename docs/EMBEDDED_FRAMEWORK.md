@@ -83,6 +83,13 @@ and must consume close; existing synchronous loading and input remain available.
 complete correlated raster validation, compact-scroll reconstruction and
 fail-closed cancellation. Existing synchronous APIs remain available.
 
+## Interleaved loading and input
+
+[ADR-008](BEF_INTERLEAVED.md) allows one independent pending input and one
+replacement candidate. A validated replacement reaps the old renderer and
+turns any old pending action into one stale completion; failed candidates
+do not affect the old action. No new grants or wire changes.
+
 ## Non-goals and follow-up
 
 The first facade is pre-alpha and does not authorize hostile browsing.
