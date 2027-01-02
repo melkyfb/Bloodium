@@ -1015,9 +1015,9 @@ word spaces. Both text runs and atomic inline boxes after a space move
 by the same cumulative offset; widths, line heights and line-breaking
 decisions remain unchanged. Preserved spaces, overflowing words,
 single-item lines and forced/final lines are not stretched. The pass
-is linear in line items. CSS `text-align-last`, language-specific
-justification, glyph expansion, bidirectional and vertical typography
-remain pending; this is not a complete CSS Text implementation.
+is linear in line items. At this stage, `text-align-last` was still
+pending (implemented below); language-specific justification, glyph
+expansion, bidirectional and vertical typography remain pending.
 
 Four native regressions cover justified text, explicit line breaks,
 inheritance, pre-wrap and overlong words. The optional
@@ -1052,3 +1052,31 @@ engines agree on the relative change in marker position `[0, +12, −4,
 and inherited spacing); absolute baseline gaps differ by two pixels due
 to the selected fonts. No browser or additional product dependency is
 introduced.
+
+### Independent final-line alignment
+
+The horizontal left-to-right inline cascade now recognizes inherited
+`text-align-last: auto | start | end | left | right | center | justify`
+independently of `text-align`. Explicit values apply to the final line
+and to lines ending in a forced break; soft-wrapped lines continue to
+follow `text-align`. The default `auto` retains ordinary alignment,
+except that justified text uses start-aligned final and forced lines.
+Explicit final-line justification shares the existing collapsed-space
+distribution pass, including atomic inline boxes. No extra glyph
+expansion, whitespace shaping or layout pass is introduced. Alignment
+continues to distribute only positive free width in this laboratory
+subset; bidirectional/vertical alignment, language-specific
+justification, overflow alignment and full CSS Text conformance remain
+pending.
+
+Four native regressions cover cascade/reset/invalid input, inherited
+alignment, explicit forced/final alignment versus soft wraps, explicit
+final-line justify and the default auto behavior. The optional
+`tests/text_align_last_reference.py` compares actual Bloodium and Firefox
+PNG pixels using a trusted local fixture. Both renderers place the
+right-aligned final marker at x=90–119, the justified soft-wrapped
+markers at x=0–29, 45–74 and 90–119, and the explicit final justified
+markers at x=0–29 and 90–119. The initial marker of the right-aligned
+two-word forced line differs by two pixels due to the font metrics, as
+expected; its right edge matches exactly. Neither Firefox nor any new
+library enters the product.

@@ -669,3 +669,12 @@ wrapping, preserved whitespace and justification consume the same metric.
 Native unit tests and an optional actual Firefox image comparison cover
 positive, negative and inherited spacing. See [rendering fidelity](RENDERING_FIDELITY.md).
 No additional runtime capabilities; general Unicode spacing remains pending.
+
+## Independent CSS final-line alignment
+
+The existing LTR line layout now honors inherited `text-align-last`
+for final lines and forced breaks, with explicit start/center/end/justify
+and default auto semantics. Soft wraps retain their ordinary alignment.
+Native tests and a real Firefox pixel differential cover the geometry;
+see [rendering fidelity](RENDERING_FIDELITY.md). Overflow alignment and
+general bidi/vertical typography remain pending. No new capabilities.
