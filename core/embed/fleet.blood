@@ -13,6 +13,14 @@ pub enum FleetProgress {
     Input{view:ViewIdentity,outcome:Outcome}
 }
 
+/// Snapshot contains no handles, renderer paths, source or raster bytes.
+pub struct FleetSnapshot {
+    pub capacity:u64
+    pub views:Vec<ViewSnapshot>
+    pub owned_workers:u64
+    pub pending_operations:u64
+}
+
 linear struct FleetSlot {
     session:Session
     prefer_input:bool
@@ -68,6 +76,27 @@ fn restore_slot(mut fleet:Fleet,index:u64,move slot:FleetSlot) needs {std.sys.Pr
 pub fn fleet_state(fleet:Fleet,view:ViewIdentity)->Option<State> {
     let .Some(i)=fleet_index(fleet,view) else {return .None}
     if fleet.slots[i] is .Some(slot) {.Some(state(slot.session))} else {.None}
+}
+
+pub fn fleet_view_snapshot(fleet:Fleet,view:ViewIdentity)->Option<ViewSnapshot> {
+    let .Some(i)=fleet_index(fleet,view) else {return .None}
+    if fleet.slots[i] is .Some(slot) {.Some(view_snapshot(slot.session))} else {.None}
+}
+
+pub fn fleet_snapshot(fleet:Fleet)->FleetSnapshot {
+    let views:Vec<ViewSnapshot>=[]
+    let workers=0u64
+    let pending=0u64
+    for i in 0u64..fleet.slots.len() {
+        if fleet.slots[i] is .Some(slot) {
+            let snapshot=view_snapshot(slot.session)
+            workers+=snapshot.owned_workers.to_u64()
+            if snapshot.load!=LoadStage.Idle {pending+=1u64}
+            if snapshot.input!=InputStage.Idle {pending+=1u64}
+            views.push(snapshot)
+        }
+    }
+    FleetSnapshot{capacity:fleet.capacity,views:views,owned_workers:workers,pending_operations:pending}
 }
 
 pub fn fleet_close_view(mut fleet:Fleet,view:ViewIdentity)->bool needs {std.sys.Process} {

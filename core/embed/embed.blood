@@ -108,6 +108,38 @@ pub struct SuspendedView {
     pub scroll:u16
 }
 
+@derive(Copy, Eq)
+pub enum FrameDisposition { Current, Historical }
+
+@derive(Copy, Eq)
+pub enum LoadStage { Idle, Candidate, ResumeCandidate, Restoring }
+
+@derive(Copy, Eq)
+pub enum InputStage { Idle, InFlight, Superseded }
+
+@derive(Copy, Eq)
+pub struct FrameMetadata {
+    pub token:FrameToken
+    pub width:u16
+    pub height:u16
+    pub scroll:u16
+    pub max_scroll:u16
+    pub disposition:FrameDisposition
+}
+
+@derive(Copy, Eq)
+pub struct ViewSnapshot {
+    pub view:ViewIdentity
+    pub state:State
+    pub committed:Option<FrameMetadata>
+    pub suspended:bool
+    pub load:LoadStage
+    pub input:InputStage
+    pub owned_workers:u8
+    pub remaining_messages:Option<u32>
+    pub input_ready:bool
+}
+
 /// Unique handle; only the home package constructs or consumes it.
 /// The host must call close once, even after rejected input or renderer loss.
 pub linear struct Session {
@@ -126,12 +158,13 @@ pub linear struct Session {
     width:u16
     height:u16
     scroll:u16
+    max_scroll:u16
 }
 
 pub fn open(mut issuer:ViewIssuer,renderer:str)->Option<Session> {
     let .Some(view)=next_view(mut issuer) else {return .None}
     .Some(Session{renderer:renderer.clone(),view:view,live:.None,candidate:.None,input:.None,superseded_input:false,suspended:.None,resume_active:false,restore_event:.None,attempted:0u32,
-        token:FrameToken{view:view,generation:0u32,sequence:0u32},state:State.Empty,width:0u16,height:0u16,scroll:0u16})
+        token:FrameToken{view:view,generation:0u32,sequence:0u32},state:State.Empty,width:0u16,height:0u16,scroll:0u16,max_scroll:0u16})
 }
 
 pub fn view_identity(session:Session)->ViewIdentity {
@@ -142,12 +175,38 @@ pub fn state(session:Session)->State {
     session.state
 }
 
+/// A copied view observation. No child I/O, clock, or scheduler advance.
+pub fn view_snapshot(session:Session)->ViewSnapshot {
+    let disposition=if session.state==State.Ready {FrameDisposition.Current} else {FrameDisposition.Historical}
+    let committed:Option<FrameMetadata>=if session.token.generation==0u32 {.None} else {
+        .Some(FrameMetadata{token:session.token,width:session.width,height:session.height,
+            scroll:session.scroll,max_scroll:session.max_scroll,disposition:disposition})
+    }
+    let load=if session.restore_event.is_some() {LoadStage.Restoring}
+        else if session.candidate.is_some() {
+            if session.resume_active {LoadStage.ResumeCandidate} else {LoadStage.Candidate}
+        } else {LoadStage.Idle}
+    let input=if session.superseded_input {InputStage.Superseded}
+        else if session.input.is_some() {InputStage.InFlight} else {InputStage.Idle}
+    let owned=0u8
+    if session.live.is_some() {owned+=1u8}
+    if session.candidate.is_some() {owned+=1u8}
+    if session.input.is_some() {owned+=1u8}
+    if session.restore_event.is_some() {owned+=1u8}
+    let remaining:Option<u32>=if session.live is .Some(conn) {
+        .Some(bloodium.broker.session_messages_remaining(conn))
+    } else {.None}
+    let ready=session.state==State.Ready && input==InputStage.Idle && remaining.unwrap_or(0u32)>0u32
+    ViewSnapshot{view:session.view,state:session.state,committed:committed,suspended:session.suspended.is_some(),
+        load:load,input:input,owned_workers:owned,remaining_messages:remaining,input_ready:ready}
+}
+
 fn retire(mut session:Session) needs {std.sys.Process} {
     if std.mem.replace(mut session.live,.None) is .Some(old) {bloodium.broker.close_session(move old)}
 }
 
 pub fn close(move session:Session) needs {std.sys.Process} {
-    let Session{renderer:_,view:_,live,candidate,input,superseded_input:_,suspended:_,resume_active:_,restore_event,attempted:_,token:_,state:_,width:_,height:_,scroll:_}=move session
+    let Session{renderer:_,view:_,live,candidate,input,superseded_input:_,suspended:_,resume_active:_,restore_event,attempted:_,token:_,state:_,width:_,height:_,scroll:_,max_scroll:_}=move session
     if move restore_event is .Some(p) {bloodium.broker.cancel_session_event(move p)}
     if move input is .Some(p) {bloodium.broker.cancel_session_event(move p)}
     if move candidate is .Some(p) {bloodium.broker.cancel_local_candidate(move p)}
@@ -161,6 +220,7 @@ fn commit_frame(mut session:Session,move raw:bloodium.ipc.SessionFrame)->Frame {
     session.width=width
     session.height=height
     session.scroll=scroll
+    session.max_scroll=max_scroll
     session.suspended=.None
     session.resume_active=false
     session.state=State.Ready

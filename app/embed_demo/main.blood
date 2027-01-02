@@ -623,17 +623,169 @@ fn demo_suspend(renderer:str,html:str,mode:str)->u8 needs {std.sys.Process,std.s
     try {line("closed")?;0u8} catch {std.sys.IoError{..}=>1u8}
 }
 
+fn state_name(state:bloodium.embed.State)->str {
+    match state {.Empty=>"empty",.Ready=>"ready",.Lost=>"lost"}
+}
+fn load_stage_name(stage:bloodium.embed.LoadStage)->str {
+    match stage {.Idle=>"idle",.Candidate=>"candidate",.ResumeCandidate=>"resume-candidate",.Restoring=>"restoring"}
+}
+fn input_stage_name(stage:bloodium.embed.InputStage)->str {
+    match stage {.Idle=>"idle",.InFlight=>"inflight",.Superseded=>"superseded"}
+}
+fn show_view_snapshot(label:str,snap:bloodium.embed.ViewSnapshot) needs {std.sys.Stdio} fails {std.sys.IoError} {
+    let remaining=if snap.remaining_messages is .Some(n) {"$n"} else {"none"}
+    let meta=if snap.committed is .Some(f) {
+        let disposition=if f.disposition==bloodium.embed.FrameDisposition.Current {"current"} else {"historical"}
+        "${f.token.generation}:${f.token.sequence}:${f.width}:${f.height}:${f.scroll}:${f.max_scroll}:$disposition"
+    } else {"none"}
+    line("$label ${snap.view.serial} ${state_name(snap.state)} ${load_stage_name(snap.load)} ${input_stage_name(snap.input)} ${snap.suspended} ${snap.owned_workers} $remaining ${snap.input_ready} $meta")?
+}
+fn show_fleet_snapshot(label:str,snap:bloodium.embed.FleetSnapshot) needs {std.sys.Stdio} fails {std.sys.IoError} {
+    line("$label capacity=${snap.capacity} views=${snap.views.len()} workers=${snap.owned_workers} pending=${snap.pending_operations}")?
+}
+fn inspect_view(fleet:bloodium.embed.Fleet,view:bloodium.embed.ViewIdentity,label:str)->bool needs {std.sys.Stdio} fails {std.sys.IoError} {
+    let .Some(snap)=bloodium.embed.fleet_view_snapshot(fleet,view) else {return false}
+    show_view_snapshot(label,snap)?
+    true
+}
+/// Consume a validated input without printing each quota-test frame.
+fn finish_snapshot_input(mut fleet:bloodium.embed.Fleet,expected:bloodium.embed.ViewIdentity)->Option<bloodium.embed.FrameToken> needs {std.sys.Process,std.sys.Clock} {
+    loop {
+        match bloodium.embed.fleet_poll(mut fleet,bloodium.embed.MAX_POLL_NS) {
+            .Pending{..}=>{},
+            .Input{view,outcome}=>{
+                if view!=expected {return .None}
+                return if move outcome is .Frame{frame} {.Some(frame.token)} else {.None}
+            },
+            _=>return .None
+        }
+    }
+}
+fn run_snapshot(mut fleet:bloodium.embed.Fleet,left_renderer:str,peer_renderer:str,html:str)->bool needs {std.sys.Process,std.sys.Clock,std.sys.Stdio} fails {std.sys.IoError} {
+    let peer_html="<style>body{margin:0;background:#654321}div{height:900px;background:#654321}</style><div>Peer</div>"
+    let resize=bloodium.embed.Command.Resize{width:320u16,height:240u16}
+    let scroll=bloodium.embed.Command.Scroll{offset:100u16}
+    let .Some(left)=bloodium.embed.fleet_open(mut fleet,left_renderer) else {return false}
+    let .Some(peer)=bloodium.embed.fleet_open(mut fleet,peer_renderer) else {return false}
+    let foreign=bloodium.embed.ViewIdentity{namespace_id:99u32,serial:1u32}
+    if bloodium.embed.fleet_view_snapshot(fleet,foreign).is_some() {return false}
+    if !inspect_view(fleet,left,"empty")? {return false}
+    show_fleet_snapshot("empty-fleet",bloodium.embed.fleet_snapshot(fleet))?
+    if bloodium.embed.fleet_begin_load(mut fleet,left,html)!=bloodium.embed.BeginLoad.Started {return false}
+    if bloodium.embed.fleet_begin_load(mut fleet,peer,peer_html)!=bloodium.embed.BeginLoad.Started {return false}
+    if !inspect_view(fleet,left,"candidate")? {return false}
+    show_fleet_snapshot("candidate-fleet",bloodium.embed.fleet_snapshot(fleet))?
+    // Repeated observations must not advance or reorder pending work.
+    for _ in 0u64..2u64 {
+        let snap=bloodium.embed.fleet_snapshot(fleet)
+        if snap.owned_workers!=2u64 || snap.pending_operations!=2u64 {return false}
+        if !fleet_tick(mut fleet,"initial-tick")? {return false}
+    }
+    let left_token:Option<bloodium.embed.FrameToken>=.None
+    let peer_token:Option<bloodium.embed.FrameToken>=.None
+    while left_token.is_none() || peer_token.is_none() {
+        match bloodium.embed.fleet_poll(mut fleet,bloodium.embed.MAX_POLL_NS) {
+            .Pending{..}=>{},
+            .Load{view,outcome}=>{
+                let .Some(token)=pair_emit("initial",move outcome)? else {return false}
+                if view==left {left_token=.Some(token)}
+                else if view==peer {peer_token=.Some(token)}
+                else {return false}
+            },
+            _=>return false
+        }
+    }
+    let .Some(l)=left_token else {return false}
+    let .Some(r)=peer_token else {return false}
+    let .Some(old_snapshot)=bloodium.embed.fleet_view_snapshot(fleet,left) else {return false}
+    let old_inventory=bloodium.embed.fleet_snapshot(fleet)
+    show_view_snapshot("ready",old_snapshot)?
+    show_fleet_snapshot("ready-fleet",old_inventory)?
+    if bloodium.embed.fleet_begin_dispatch(mut fleet,left,l,resize)!=bloodium.embed.BeginDispatch.Started {return false}
+    if !inspect_view(fleet,left,"input")? {return false}
+    if !(bloodium.embed.fleet_poll(mut fleet,bloodium.embed.MAX_POLL_NS) is .Pending{..}) {return false}
+    if bloodium.embed.fleet_begin_load(mut fleet,left,html)!=bloodium.embed.BeginLoad.Started {return false}
+    if !inspect_view(fleet,left,"interleaved")? {return false}
+    show_fleet_snapshot("busy-fleet",bloodium.embed.fleet_snapshot(fleet))?
+    let .Some(replaced)=fleet_finish_frame(mut fleet,"replacement",left)? else {return false}
+    if !inspect_view(fleet,left,"superseded")? {return false}
+    show_fleet_snapshot("superseded-fleet",bloodium.embed.fleet_snapshot(fleet))?
+    match bloodium.embed.fleet_poll(mut fleet,0u64) {
+        .Input{view,outcome}=>{
+            if view!=left {return false}
+            if (pair_emit("notification",move outcome)?).is_some() {return false}
+        },
+        _=>return false
+    }
+    if !inspect_view(fleet,left,"drained")? {return false}
+    if bloodium.embed.fleet_begin_dispatch(mut fleet,left,replaced,resize)!=bloodium.embed.BeginDispatch.Started {return false}
+    let .Some(resized)=fleet_finish_frame(mut fleet,"resize",left)? else {return false}
+    if bloodium.embed.fleet_begin_dispatch(mut fleet,left,resized,scroll)!=bloodium.embed.BeginDispatch.Started {return false}
+    if (fleet_finish_frame(mut fleet,"scroll",left)?).is_none() {return false}
+    if !inspect_view(fleet,left,"scrolled")? {return false}
+    if bloodium.embed.fleet_suspend(mut fleet,left).is_none() {return false}
+    if !inspect_view(fleet,left,"parked")? {return false}
+    show_fleet_snapshot("parked-fleet",bloodium.embed.fleet_snapshot(fleet))?
+    if bloodium.embed.fleet_begin_resume(mut fleet,left,html)!=bloodium.embed.BeginLoad.Started {return false}
+    if !inspect_view(fleet,left,"resume-candidate")? {return false}
+    loop {
+        let .Some(snapshot)=bloodium.embed.fleet_view_snapshot(fleet,left) else {return false}
+        if snapshot.load==bloodium.embed.LoadStage.Restoring {break}
+        if !(bloodium.embed.fleet_poll(mut fleet,bloodium.embed.MAX_POLL_NS) is .Pending{..}) {return false}
+    }
+    if !inspect_view(fleet,left,"restoring")? {return false}
+    if !(bloodium.embed.fleet_poll(mut fleet,bloodium.embed.MAX_POLL_NS) is .Pending{..}) {return false}
+    std.sys.Clock.sleep(std.time.millis(250i64))
+    if !bloodium.embed.fleet_cancel_load(mut fleet,left) {return false}
+    if !inspect_view(fleet,left,"cancelled")? {return false}
+    if bloodium.embed.fleet_begin_resume(mut fleet,left,html)!=bloodium.embed.BeginLoad.Started {return false}
+    let .Some(restored)=fleet_finish_frame(mut fleet,"resumed",left)? else {return false}
+    if !inspect_view(fleet,left,"resumed")? {return false}
+    let current=restored
+    for _ in restored.sequence..bloodium.embed.MAX_MESSAGES {
+        if bloodium.embed.fleet_begin_dispatch(mut fleet,left,current,scroll)!=bloodium.embed.BeginDispatch.Started {return false}
+        let .Some(next)=finish_snapshot_input(mut fleet,left) else {return false}
+        current=next
+    }
+    if !inspect_view(fleet,left,"quota-exhausted")? {return false}
+    if show_dispatch("quota-input",bloodium.embed.fleet_begin_dispatch(mut fleet,left,current,scroll))? {return false}
+
+    if bloodium.embed.fleet_begin_dispatch(mut fleet,peer,r,scroll)!=bloodium.embed.BeginDispatch.Started {return false}
+    if !bloodium.embed.fleet_cancel_dispatch(mut fleet,peer) {return false}
+    if !inspect_view(fleet,peer,"lost-peer")? {return false}
+    if !bloodium.embed.fleet_close_view(mut fleet,left) {return false}
+    if bloodium.embed.fleet_view_snapshot(fleet,left).is_some() {return false}
+    show_fleet_snapshot("closed-fleet",bloodium.embed.fleet_snapshot(fleet))?
+    let .Some(reopened)=bloodium.embed.fleet_open(mut fleet,left_renderer) else {return false}
+    if reopened==left || bloodium.embed.fleet_view_snapshot(fleet,left).is_some() {return false}
+    if !inspect_view(fleet,reopened,"reopened")? {return false}
+    show_fleet_snapshot("reopened-fleet",bloodium.embed.fleet_snapshot(fleet))?
+    show_view_snapshot("old-snapshot",old_snapshot)?
+    show_fleet_snapshot("old-inventory",old_inventory)?
+    if old_inventory.views.len()!=2u64 || old_inventory.views[0]!=old_snapshot {return false}
+    true
+}
+fn demo_snapshot(left_renderer:str,peer_renderer:str,html:str)->u8 needs {std.sys.Process,std.sys.Clock,std.sys.Stdio} {
+    let .Some(fleet)=bloodium.embed.fleet_new(31u32,2u64) else {return 2u8}
+    let ok=try {run_snapshot(mut fleet,left_renderer,peer_renderer,html)?} catch {std.sys.IoError{..}=>false}
+    bloodium.embed.fleet_close(move fleet)
+    if !ok {return 1u8}
+    try {line("closed")?;0u8} catch {std.sys.IoError{..}=>1u8}
+}
+
 pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env,std.sys.Process,std.sys.Clock} {
     let args=std.os.args()
+    let snapshot=args.len()==3u64 && args[0]=="--trusted-local-snapshot"
     let suspend=args.len()==3u64 && args[0]=="--trusted-local-suspend"
     let fleet=args.len()==4u64 && args[0]=="--trusted-local-fleet"
     let interleaved=args.len()==3u64 && args[0]=="--trusted-local-interleaved"
-    if !suspend && !fleet && !interleaved && (args.len()!=2u64 || (args[0]!="--trusted-local" && args[0]!="--trusted-local-pair" && args[0]!="--trusted-local-pending" && args[0]!="--trusted-local-input" && args[0]!="--trusted-local-input-cancel")) {
-        std.sys.Stdio.eprintln("usage: bloodium-embed-demo --trusted-local|--trusted-local-pair|--trusted-local-pending|--trusted-local-input|--trusted-local-input-cancel /absolute/session-renderer < fixture.html; or --trusted-local-interleaved /absolute/session-renderer MODE < fixture.html; or --trusted-local-fleet STALLED PEER OTHER < fixture.html; or --trusted-local-suspend RENDERER MODE < fixture.html")
+    if !snapshot && !suspend && !fleet && !interleaved && (args.len()!=2u64 || (args[0]!="--trusted-local" && args[0]!="--trusted-local-pair" && args[0]!="--trusted-local-pending" && args[0]!="--trusted-local-input" && args[0]!="--trusted-local-input-cancel")) {
+        std.sys.Stdio.eprintln("usage: bloodium-embed-demo --trusted-local|--trusted-local-pair|--trusted-local-pending|--trusted-local-input|--trusted-local-input-cancel /absolute/session-renderer < fixture.html; or --trusted-local-interleaved /absolute/session-renderer MODE < fixture.html; or --trusted-local-fleet STALLED PEER OTHER < fixture.html; or --trusted-local-suspend RENDERER MODE < fixture.html; or --trusted-local-snapshot LEFT PEER < fixture.html")
         return 2u8
     }
     let data=try {std.sys.Stdio.read_all_bytes(bloodium.embed.MAX_HTML_BYTES)?} catch {std.sys.IoError{..}=>return 2u8}
     let html=try {data.to_str()?} catch {std.Malformed{..}=>return 2u8}
+    if snapshot {return demo_snapshot(args[1],args[2],html)}
     if suspend {return demo_suspend(args[1],html,args[2])}
     if fleet {return demo_fleet(FleetDemoConfig{stalled:args[1].clone(),peer:args[2].clone(),other:args[3].clone(),html:html.clone()})}
     if interleaved {return demo_interleaved(args[1],html,args[2])}

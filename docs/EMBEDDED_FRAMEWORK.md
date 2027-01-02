@@ -103,6 +103,13 @@ only validated viewport/scroll metadata and logical identity. The host
 explicitly supplies trusted HTML; cooperative resume publishes one fresh
 validated frame after restoration, with no intermediate tokens or pixels.
 
+## Metadata-only view and fleet snapshots
+
+[ADR-011](BEF_VIEW_SNAPSHOT.md) exposes copied validated frame metadata,
+current/historical disposition, cooperative operation stages, ownership
+counts and input readiness without changing polling order or accessing a
+process. No source, pixels or renderer handles are exposed.
+
 ## Non-goals and follow-up
 
 The first facade is pre-alpha and does not authorize hostile browsing.
