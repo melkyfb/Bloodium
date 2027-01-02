@@ -65,6 +65,16 @@ pub enum Rejection {
     EpochLimit
 }
 
+/// A validated local click indication, never an execution grant or URL.
+@derive(Copy, Eq)
+pub enum LocalNavigation { Home, Demo, Blocked }
+
+@derive(Copy, Eq)
+pub struct NavigationNotice {
+    pub token:FrameToken
+    pub kind:LocalNavigation
+}
+
 pub struct Frame {
     pub token:FrameToken
     pub width:u16
@@ -159,12 +169,13 @@ pub linear struct Session {
     height:u16
     scroll:u16
     max_scroll:u16
+    notice:Option<NavigationNotice>
 }
 
 pub fn open(mut issuer:ViewIssuer,renderer:str)->Option<Session> {
     let .Some(view)=next_view(mut issuer) else {return .None}
     .Some(Session{renderer:renderer.clone(),view:view,live:.None,candidate:.None,input:.None,superseded_input:false,suspended:.None,resume_active:false,restore_event:.None,attempted:0u32,
-        token:FrameToken{view:view,generation:0u32,sequence:0u32},state:State.Empty,width:0u16,height:0u16,scroll:0u16,max_scroll:0u16})
+        token:FrameToken{view:view,generation:0u32,sequence:0u32},state:State.Empty,width:0u16,height:0u16,scroll:0u16,max_scroll:0u16,notice:.None})
 }
 
 pub fn view_identity(session:Session)->ViewIdentity {
@@ -201,12 +212,30 @@ pub fn view_snapshot(session:Session)->ViewSnapshot {
         load:load,input:input,owned_workers:owned,remaining_messages:remaining,input_ready:ready}
 }
 
+/// Side-effect-free access for the exact quiescent validated frame only.
+pub fn navigation_notice(session:Session,token:FrameToken)->Option<NavigationNotice> {
+    if token!=session.token || session.state!=State.Ready || session.live.is_none() ||
+        has_pending_load(session) || has_pending_dispatch(session) {return .None}
+    if session.notice is .Some(notice) {
+        if notice.token==token {return .Some(notice)}
+    }
+    .None
+}
+
+/// Consume the one-slot notification without changing the frame or snapshot.
+pub fn take_navigation_notice(mut session:Session,token:FrameToken)->Option<NavigationNotice> {
+    let .Some(notice)=navigation_notice(session,token) else {return .None}
+    session.notice=.None
+    .Some(notice)
+}
+
 fn retire(mut session:Session) needs {std.sys.Process} {
+    session.notice=.None
     if std.mem.replace(mut session.live,.None) is .Some(old) {bloodium.broker.close_session(move old)}
 }
 
 pub fn close(move session:Session) needs {std.sys.Process} {
-    let Session{renderer:_,view:_,live,candidate,input,superseded_input:_,suspended:_,resume_active:_,restore_event,attempted:_,token:_,state:_,width:_,height:_,scroll:_,max_scroll:_}=move session
+    let Session{renderer:_,view:_,live,candidate,input,superseded_input:_,suspended:_,resume_active:_,restore_event,attempted:_,token:_,state:_,width:_,height:_,scroll:_,max_scroll:_,notice:_}=move session
     if move restore_event is .Some(p) {bloodium.broker.cancel_session_event(move p)}
     if move input is .Some(p) {bloodium.broker.cancel_session_event(move p)}
     if move candidate is .Some(p) {bloodium.broker.cancel_local_candidate(move p)}
@@ -224,8 +253,17 @@ fn commit_frame(mut session:Session,move raw:bloodium.ipc.SessionFrame)->Frame {
     session.suspended=.None
     session.resume_active=false
     session.state=State.Ready
+    let kind:Option<LocalNavigation>=match link {
+        .Home=>.Some(LocalNavigation.Home),
+        .Demo=>.Some(LocalNavigation.Demo),
+        .Blocked=>.Some(LocalNavigation.Blocked),
+        // Local broker rejects Href before this point. Never expose the value.
+        .Href{..}=>.Some(LocalNavigation.Blocked),
+        .Noop=>.None
+    }
+    session.notice=if kind is .Some(value) {.Some(NavigationNotice{token:token,kind:value})} else {.None}
     Frame{token:token,width:width,height:height,scroll:scroll,max_scroll:max_scroll,
-        pixels:pixels,navigation_blocked:link!=bloodium.ipc.LinkIntent.Noop}
+        pixels:pixels,navigation_blocked:kind.is_some()}
 }
 
 fn load_valid(session:Session,html:str)->bool {
@@ -410,6 +448,7 @@ pub fn dispatch(mut session:Session,token:FrameToken,command:Command)->Outcome n
     if reply is .None {
         bloodium.broker.close_session(move conn)
         session.state=State.Lost
+        session.notice=.None
         return .RendererLost
     }
     if std.mem.replace(mut session.live,.Some(move conn)) is .Some(old) {bloodium.broker.close_session(move old)}
@@ -455,6 +494,7 @@ pub fn cancel_dispatch(mut session:Session)->bool needs {std.sys.Process} {
     if std.mem.replace(mut session.input,.None) is .Some(p) {
         bloodium.broker.cancel_session_event(move p)
         session.state=State.Lost
+        session.notice=.None
         return true
     }
     false
@@ -474,11 +514,13 @@ pub fn poll_dispatch(mut session:Session,budget:u64)->InputProgress needs {std.s
         .Failed=>{
             bloodium.broker.cancel_session_event(move input)
             session.state=State.Lost
+            session.notice=.None
             .Complete{outcome:Outcome.RendererLost}
         },
         .Ready=>{
             let .Some(done)=bloodium.broker.finish_session_event(move input) else {
                 session.state=State.Lost
+                session.notice=.None
                 return .Complete{outcome:Outcome.RendererLost}
             }
             let bloodium.broker.SessionStart{session:conn,frame}=move done

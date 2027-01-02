@@ -133,6 +133,14 @@ A stale or busy observation is refused without changing any worker
 or scheduler state. The scope is observation consistency, not
 authentication or liveness.
 
+## Typed local navigation notices
+
+[ADR-015](BEF_NAVIGATION_NOTICE.md) exposes a bounded one-slot notice
+for the exact validated click frame. Hosts may peek or take a typed
+Home, Demo or Blocked indication; no arbitrary URL, execution grant
+or navigation is exposed. Frame identity and existing flags remain
+unchanged.
+
 ## Non-goals and follow-up
 
 The first facade is pre-alpha and does not authorize hostile browsing.

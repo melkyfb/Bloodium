@@ -103,6 +103,22 @@ pub fn fleet_view_snapshot(fleet:Fleet,view:ViewIdentity)->Option<ViewSnapshot> 
     if fleet.slots[i] is .Some(slot) {.Some(view_snapshot(slot.session))} else {.None}
 }
 
+/// Metadata-only peek of the named view's exact validated click notice.
+pub fn fleet_navigation_notice(fleet:Fleet,view:ViewIdentity,token:FrameToken)->Option<NavigationNotice> {
+    let .Some(i)=fleet_index(fleet,view) else {return .None}
+    if fleet.slots[i] is .Some(slot) {navigation_notice(slot.session,token)} else {.None}
+}
+
+/// Denied peeks/takes leave slots untouched; successful take consumes only the notice.
+pub fn fleet_take_navigation_notice(mut fleet:Fleet,view:ViewIdentity,token:FrameToken)->Option<NavigationNotice> needs {std.sys.Process} {
+    if fleet_navigation_notice(fleet,view,token).is_none() {return .None}
+    let .Some(i)=fleet_index(fleet,view) else {return .None}
+    let .Some(slot)=std.mem.replace(mut fleet.slots[i],.None) else {return .None}
+    let result=take_navigation_notice(mut slot.session,token)
+    restore_slot(mut fleet,i,move slot)
+    result
+}
+
 pub fn fleet_snapshot(fleet:Fleet)->FleetSnapshot {
     let views:Vec<ViewSnapshot>=[]
     let workers=0u64
