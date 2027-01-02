@@ -622,3 +622,31 @@ renderer loss, explicit peer continuity after close, and all worker PIDs reaped.
 No new dependencies, grants, wire fields or pure-engine changes; [migration
 and limits](BEF_MULTI_VIEW.md) document the pre-alpha API change. This is not
 cryptographic authentication or a global active-view scheduler.
+
+## Flexbox wrapped-line cross-axis alignment
+
+Wrapped horizontal flex containers now support explicit `align-content`
+start, center, end, space-between, space-around and space-evenly. Free
+cross-axis space is computed from the clamped container content height
+and the measured line heights, including fixed row gaps. Distribution
+moves each existing flex line and its complete paint subtrees without
+changing source order, main-axis geometry or the item alignment inside
+each line. A nowrap container is unaffected, and auto-height containers
+without extra space retain their existing geometry.
+
+This bounded implementation follows [CSS Flexible Box Layout §8.4](https://www.w3.org/TR/css-flexbox-1/#align-content-property)
+and the positive-space distribution rules in [CSS Box Alignment §4.3](https://www.w3.org/TR/css-align-3/#distribution-values).
+Two geometry tests exercise all five non-start distribution modes, reverse
+row direction, min-height, nowrap, a singleton line and insufficient
+space. The first test reproduced a second-line origin of 30px instead of
+the expected 120px before the implementation. The persistent renderer
+fixture in `tests/session_integration.py` checks eight exact RGB samples
+including a nested subtree and both line/gap boundaries. All eight
+expected samples were independently verified in Firefox 162.0.2 at
+800×600 using the synthetic fixture with a fresh headless profile.
+
+This is cross-axis line positioning, not full Flexbox conformance.
+Normal/stretch line expansion, wrap-reverse, column wrapping, logical
+writing modes, baseline and unsafe overflow alignment remain out of scope.
+Insufficient space retains start positioning; no networking, scripting,
+sandbox, IPC or host capabilities have changed.
