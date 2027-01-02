@@ -2876,3 +2876,26 @@ test "justify positions atomic inline boxes at exact distributed edges" {
     assert b.children[0u64].x==0.0 && b.children[1u64].x==45.0 && b.children[2u64].x==90.0
     assert b.children[3u64].x==0.0 && b.children[4u64].x<90.0
 }
+
+test "word spacing moves subsequent words, changes wraps and preserves collapsed spaces" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{width:100px;margin:0}#wide{word-spacing:12px}</style><p id=normal>aaa   bbb ccc</p><p id=wide>aaa   bbb ccc</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let a=find_box(res.root,engine.css.query_selector(doc,doc.root,"#normal")) ?? res.root
+    let b=find_box(res.root,engine.css.query_selector(doc,doc.root,"#wide")) ?? res.root
+    assert a.text.len()==3u64 && b.text.len()==3u64
+    assert a.text[1u64].x==32.0 && b.text[1u64].x==44.0
+    assert a.text[2u64].y==a.text[0u64].y
+    assert b.text[2u64].x==0.0 && b.text[2u64].y>b.text[0u64].y
+}
+
+test "word spacing preserves preformatted individual spaces and contributes to intrinsic width" {
+    let doc=engine.html.parse("<style>body{margin:0}p{font-size:16px;word-spacing:4px;white-space:pre;margin:0}</style><p>A  B</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let node=engine.dom.find_first(doc,doc.root,"p")
+    let style=cs.get(node)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(res.root,node) ?? res.root
+    assert max_content_width(doc,cs,node,style)==40.0
+    assert b.text.len()==2u64 && b.text[1u64].x==32.0
+}

@@ -1027,3 +1027,28 @@ with colored atomic inline words. Both engines produced the same
 justified marker ranges (x=0–29, 45–74 and 90–119); final/forced lines
 were ragged, with expected differences from font metrics. No browser
 or additional library is included in the Blood product.
+
+### Initial CSS word spacing
+
+The cascade now recognizes inherited `word-spacing` of `normal` or a
+supported absolute/font-relative length (including `px` and `em`),
+resolves lengths after font size, and handles inherited and initial
+computed values. The existing font-selection metric path adjusts only
+ASCII space advance, independently from letter spacing. Normal wrapping,
+collapsed whitespace, preformatted spaces, intrinsic width measurement
+and justified inline positioning therefore share the same metric without
+stretching glyph ink. Lengths are bounded to −64…128 CSS px and combined
+advances retain the engine's existing quarter-cell minimum. Percentages,
+non-ASCII word separators, shaping-specific spacing and negative total
+advances remain outside this subset.
+
+Four native tests cover computed font-relative values and inheritance,
+normal reset, signed lengths, unsupported percentages, letter spacing,
+collapsed/preformatted spaces, word positions, intrinsic widths and
+wrapping. The optional `tests/word_spacing_reference.py` compares actual
+native Bloodium and Firefox PNG marker pixels using a local fixture. Both
+engines agree on the relative change in marker position `[0, +12, −4,
++12]` pixels (normal, positive font-relative length, negative length,
+and inherited spacing); absolute baseline gaps differ by two pixels due
+to the selected fonts. No browser or additional product dependency is
+introduced.

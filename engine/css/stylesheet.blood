@@ -610,6 +610,8 @@ fn metric_advance(font:FontMetrics,cp:u32,covered_only:bool)->Option<u16> {
 }
 
 pub fn glyph_width(cs:ComputedStyles,style:Style,cp:u32)->f64 {
+    // Word spacing changes only the visible ASCII word separator, not the ink.
+    let spacing=style.letter_spacing+if cp==32u32 {style.word_spacing} else {0.0}
     let height=std.num.clamp(style.font_size,4.0,256.0)
     if style.font_family!=0u64 {
         let legacy:Option<u16>=.None
@@ -617,7 +619,7 @@ pub fn glyph_width(cs:ComputedStyles,style:Style,cp:u32)->f64 {
             if font.key==style.font_family {
                 if metric_advance(font,cp,true) is .Some(advance) {
                     let base=height*std.num.min(advance.to_u64(),4096u64).to_f64()/1024.0
-                    return std.num.max(base*0.25,base+style.letter_spacing)
+                    return std.num.max(base*0.25,base+spacing)
                 }
                 legacy=metric_advance(font,cp,false)
                 break
@@ -628,17 +630,17 @@ pub fn glyph_width(cs:ComputedStyles,style:Style,cp:u32)->f64 {
             for font in cs.font_metrics {
                 if font.key==fallback && metric_advance(font,cp,true) is .Some(advance) {
                     let base=height*std.num.min(advance.to_u64(),4096u64).to_f64()/1024.0
-                    return std.num.max(base*0.25,base+style.letter_spacing)
+                    return std.num.max(base*0.25,base+spacing)
                 }
             }
         }
         if legacy is .Some(advance) {
             let base=height*std.num.min(advance.to_u64(),4096u64).to_f64()/1024.0
-            return std.num.max(base*0.25,base+style.letter_spacing)
+            return std.num.max(base*0.25,base+spacing)
         }
     }
     let base=height*if cp>=0x2190u32 && cp<=0x2193u32 {0.75} else {0.5}
-    std.num.max(base*0.25,base+style.letter_spacing)
+    std.num.max(base*0.25,base+spacing)
 }
 
 pub fn text_advance(cs:ComputedStyles,style:Style,value:str)->f64 {
@@ -770,6 +772,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             "font-family"=>{s.font_family=src.font_family;s.font_mono_fallback=src.font_mono_fallback},
             "font-size"=>{s.font_size=src.font_size},
             "letter-spacing"=>{s.letter_spacing=src.letter_spacing},
+            "word-spacing"=>{s.word_spacing=src.word_spacing},
             "font-weight"=>{s.font_weight=src.font_weight},
             "font-style"=>{s.italic=src.italic},
             "line-height"=>{s.line_height=src.line_height;s.line_height_normal=src.line_height_normal;s.line_height_fixed=src.line_height_fixed},
@@ -902,6 +905,15 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             else if low!="thin" && low!="medium" && low!="thick" {
                 if parse_dim(low,fs,root_fs,vw,vh) is .Some(.Px{v:px}) {
                     if !std.f64.is_nan(px) && !std.f64.is_infinite(px) {s.letter_spacing=std.num.clamp(px,-64.0,128.0)}
+                }
+            }
+        },
+        "word-spacing" => {
+            let low=std.text.ascii_lower_str(v)
+            if low=="normal" {s.word_spacing=0.0}
+            else if low!="thin" && low!="medium" && low!="thick" {
+                if parse_dim(low,fs,root_fs,vw,vh) is .Some(.Px{v:px}) {
+                    if !std.f64.is_nan(px) && !std.f64.is_infinite(px) {s.word_spacing=std.num.clamp(px,-64.0,128.0)}
                 }
             }
         },
@@ -1284,7 +1296,7 @@ fn font_dependent_property(name:str)->bool {
     (name.starts_with("border-") && name.ends_with("-width")) ||
     name=="width" || name=="height" || name=="min-width" || name=="max-width" ||
     name=="min-height" || name=="max-height" || name=="line-height" ||
-    name=="letter-spacing" || name=="border-radius" || name=="top" ||
+    name=="letter-spacing" || name=="word-spacing" || name=="border-radius" || name=="top" ||
     name=="right" || name=="bottom" || name=="left" || name=="gap" ||
     name=="row-gap" || name=="column-gap" || name=="flex" || name=="flex-basis" || name=="flex-grow" || name=="flex-shrink" ||
     name=="transform"
@@ -1553,4 +1565,32 @@ test "horizontal writing mode logical longhands share physical cascade slots" {
     assert st.margin_left==Dim.Px{v:10.0}
     assert st.padding_bottom==Dim.Px{v:6.0}
     assert st.inset_right==Dim.Px{v:8.0}
+}
+
+test "word spacing affects spaces but not glyph ink, inherits computed length and resets" {
+    let doc=engine.html.parse("<style>p{word-spacing:.5em;font-size:20px}span{font-size:10px}b{word-spacing:normal}i{word-spacing:-2px}em{word-spacing:initial}</style><p>A B<span>A B</span><b>A B</b><i>A B<em>A B</em></i></p>")
+    let cs=compute_document_styles(doc,200.0,200.0)
+    let p=cs.get(engine.dom.find_first(doc,doc.root,"p"))
+    let span=cs.get(engine.dom.find_first(doc,doc.root,"span"))
+    let b=cs.get(engine.dom.find_first(doc,doc.root,"b"))
+    let i=cs.get(engine.dom.find_first(doc,doc.root,"i"))
+    let em=cs.get(engine.dom.find_first(doc,doc.root,"em"))
+    assert text_advance(cs,p,"AB")==20.0
+    assert text_advance(cs,p,"A B")==40.0
+    assert text_advance(cs,span,"A B")==25.0
+    assert text_advance(cs,b,"A B")==30.0
+    assert text_advance(cs,i,"A B")==28.0
+    assert text_advance(cs,em,"A B")==30.0
+}
+
+test "word spacing combines with letter spacing, clamps extreme negative space advances and ignores unsupported percentages" {
+    let doc=engine.html.parse("<style>p{font-size:20px;letter-spacing:2px;word-spacing:-900px}span{word-spacing:4px;word-spacing:50%}b{word-spacing:normal}</style><p>A B<span>A B</span><b>A B</b></p>")
+    let cs=compute_document_styles(doc,200.0,200.0)
+    let p=cs.get(engine.dom.find_first(doc,doc.root,"p"))
+    let a=cs.get(engine.dom.find_first(doc,doc.root,"span"))
+    let b=cs.get(engine.dom.find_first(doc,doc.root,"b"))
+    assert text_advance(cs,p,"AB")==24.0
+    assert glyph_width(cs,p,32u32)==2.5
+    assert text_advance(cs,a,"A B")==40.0
+    assert text_advance(cs,b,"A B")==36.0
 }
