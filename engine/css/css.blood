@@ -260,7 +260,7 @@ pub enum ClearSide { None, Left, Right, Both }
 pub enum Position { Static, Relative, Absolute, Fixed }
 
 @derive(Copy, Eq, Show)
-pub enum TextAlign { Left, Center, Right }
+pub enum TextAlign { Left, Center, Right, Justify }
 
 @derive(Copy, Eq, Show)
 pub enum WhiteSpace { Normal, Pre, NoWrap, PreWrap, PreLine }
