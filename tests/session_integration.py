@@ -396,3 +396,25 @@ try:
     p.stdin.close();assert p.wait(timeout=5)==0
     print('ok - flex main-axis distributed spacing and column-reverse reach expected renderer pixels')
 finally:stop(p)
+
+# Exact cross-axis colors for two wrapped lines, including a nested subtree.
+# On a 140px container, two 20px lines plus a 10px gap leave 90px.
+wrapped=b"""<style>
+body{margin:0;background:#ffffff}
+.row{display:flex;flex-wrap:wrap;width:100px;height:140px;gap:10px;align-content:space-between;align-items:flex-start}
+.row div{width:45px;height:20px;background:#ff0000}
+.row div:last-child{background:#00ff00}
+.row span{display:block;width:10px;height:10px;background:#0000ff}
+</style><section class=row><div></div><div></div><div><span></span></div></section>"""
+p=start()
+try:
+    send(p,frame(1,1,38,body=wrapped))
+    _,_,pixels=reply(p,1,38)
+    points={(20,10):'ff0000',(75,10):'ff0000',(20,35):'ffffff',
+            (20,119):'ffffff',(20,120):'00ff00',(5,125):'0000ff',
+            (20,139):'00ff00',(20,140):'ffffff'}
+    assert all(rgb(pixels,x,y)==expected for (x,y),expected in points.items()), {
+        (x,y):(rgb(pixels,x,y),expected) for (x,y),expected in points.items()}
+    p.stdin.close();assert p.wait(timeout=5)==0
+    print('ok - flex align-content distributes wrapped cross-axis lines and nested paint geometry')
+finally:stop(p)

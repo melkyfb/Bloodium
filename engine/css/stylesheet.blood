@@ -1054,6 +1054,15 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             else if low == "space-evenly" { s.justify_content = Justify.SpaceEvenly }
             else if low == "flex-start" || low == "start" || low == "left" { s.justify_content = Justify.Start }
         },
+        "align-content" => {
+            let low=std.text.ascii_lower_str(v.clone())
+            if low=="center" {s.align_content=Justify.Center}
+            else if low=="flex-end" || low=="end" {s.align_content=Justify.End}
+            else if low=="space-between" {s.align_content=Justify.SpaceBetween}
+            else if low=="space-around" {s.align_content=Justify.SpaceAround}
+            else if low=="space-evenly" {s.align_content=Justify.SpaceEvenly}
+            else if low=="flex-start" || low=="start" || low=="normal" || low=="stretch" {s.align_content=Justify.Start}
+        },
         "align-items" => {if parse_item_align(v) is .Some(a) {s.align_items=a}},
         "justify-items" => {if parse_item_align(v) is .Some(a) {s.justify_items=a}},
         "place-items" => {

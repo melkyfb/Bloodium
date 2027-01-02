@@ -1789,6 +1789,7 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
     }
     let row_start=0u64
     let y=box.content_y
+    let line_ends:Vec<u64>=[]
     while row_start<n {
         let row_end=row_start+1u64
         if box.style.flex_wrap {
@@ -1800,7 +1801,27 @@ fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine
         } else {row_end=n}
         y=layout_flex_row(mut box,doc,cs,items[row_start..row_end],bases[row_start..row_end],grows[row_start..row_end],shrinks[row_start..row_end],minimums[row_start..row_end],maximums[row_start..row_end],y,if box.style.flex_wrap {0.0} else {preferred_h})
         row_start=row_end
+        line_ends.push(box.children.len())
         if row_start<n {y+=row_gap}
+    }
+    // align-content distributes cross-axis space between flex lines, not
+    // individual items. A single-line (nowrap) container does not use it.
+    // Translate complete subtrees after measuring their line heights.
+    if box.style.flex_wrap && !(box.style.align_content is engine.css.Justify.Start) {
+        let natural=y-box.content_y
+        let cross_h=if explicit_h.is_some() {preferred_h} else {std.num.min(max_h,std.num.max(natural,preferred_h))}
+        let (offset,extra_gap)=main_axis_spacing(box.style.align_content,cross_h-natural,line_ends.len())
+        let first=0u64
+        for i in 0u64..line_ends.len() {
+            let end=line_ends[i]
+            let shift=offset+extra_gap*i.to_f64()
+            for j in first..end {
+                let child=box.children[j].clone()
+                translate_box(mut child,0.0,shift)
+                box.children[j]=child
+            }
+            first=end
+        }
     }
     y
 }
@@ -2758,4 +2779,35 @@ test "distributed row alignment handles singleton final wrap and insufficient sp
     assert w.children[0u64].x==10.0 && w.children[1u64].x==90.0
     assert w.children[2u64].x==50.0 && w.children[2u64].y-w.y==25.0
     assert o.children[0u64].x==0.0 && o.children[1u64].x==60.0
+}
+
+test "wrapped flex align-content distributes cross-axis space between measured lines" {
+    let doc=engine.html.parse("<style>body{margin:0}.row{display:flex;flex-wrap:wrap;width:100px;height:140px;gap:10px;align-items:flex-start}.row div{width:45px;height:20px}.between{align-content:space-between}.around{align-content:space-around}.evenly{align-content:space-evenly}.end{align-content:flex-end}.center{align-content:center}</style><div id=b class='row between'><div></div><div></div><div></div></div><div id=a class='row around'><div></div><div></div><div></div></div><div id=v class='row evenly'><div></div><div></div><div></div></div><div id=e class='row end'><div></div><div></div><div></div></div><div id=c class='row center'><div></div><div></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,800.0)
+    let res=layout_document(doc,cs,200.0,800.0)
+    let b=find_box(res.root,engine.css.query_selector(doc,doc.root,"#b"))??res.root
+    let a=find_box(res.root,engine.css.query_selector(doc,doc.root,"#a"))??res.root
+    let v=find_box(res.root,engine.css.query_selector(doc,doc.root,"#v"))??res.root
+    let e=find_box(res.root,engine.css.query_selector(doc,doc.root,"#e"))??res.root
+    let c=find_box(res.root,engine.css.query_selector(doc,doc.root,"#c"))??res.root
+    assert b.children[0u64].y-b.y==0.0 && b.children[2u64].y-b.y==120.0
+    assert a.children[0u64].y-a.y==22.5 && a.children[2u64].y-a.y==97.5
+    assert v.children[0u64].y-v.y==30.0 && v.children[2u64].y-v.y==90.0
+    assert e.children[0u64].y-e.y==90.0 && e.children[2u64].y-e.y==120.0
+    assert c.children[0u64].y-c.y==45.0 && c.children[2u64].y-c.y==75.0
+}
+
+test "wrapped cross-axis alignment respects row-reverse and min-height without moving nowrap or overflow" {
+    let doc=engine.html.parse("<style>body{margin:0}.row{display:flex;flex-wrap:wrap;flex-direction:row-reverse;width:100px;min-height:100px;gap:10px;align-content:flex-end}.row div{width:45px;height:20px}.nowrap{flex-wrap:nowrap}.overflow{min-height:0;height:30px}.single{align-content:space-around}</style><div class=row id=r><div></div><div></div><div></div></div><div class='row nowrap' id=n><div></div></div><div class='row overflow' id=o><div></div><div></div><div></div></div><div class='row single' id=s><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,400.0)
+    let res=layout_document(doc,cs,200.0,400.0)
+    let r=find_box(res.root,engine.css.query_selector(doc,doc.root,"#r"))??res.root
+    let n=find_box(res.root,engine.css.query_selector(doc,doc.root,"#n"))??res.root
+    let o=find_box(res.root,engine.css.query_selector(doc,doc.root,"#o"))??res.root
+    let s=find_box(res.root,engine.css.query_selector(doc,doc.root,"#s"))??res.root
+    assert r.children[0u64].x-r.x==55.0 && r.children[0u64].y-r.y==50.0
+    assert r.children[2u64].y-r.y==80.0
+    assert n.children[0u64].y-n.y==0.0
+    assert o.children[0u64].y-o.y==0.0 && o.children[2u64].y-o.y==30.0
+    assert s.children[0u64].y-s.y==40.0
 }

@@ -306,3 +306,11 @@ session, synchronous frame tokens, transactional replacement and typed
 input. Existing pure engine and direct broker APIs remain available.
 The Linux example is independent of HematoBrowser and never executes
 page scripts, fetches a URL, or commits navigation.
+
+### Wrapped-row cross-axis flex alignment
+
+Explicit non-stretch `align-content` positions wrapped horizontal flex
+lines after natural layout using the clamped content height, fixed
+row gaps and shared positive-space distribution. The entire measured
+subtree moves with its line; a single-line nowrap container is unaffected.
+See [reference pixels, regressions and limits in STATUS.md](STATUS.md#flexbox-wrapped-line-cross-axis-alignment).
