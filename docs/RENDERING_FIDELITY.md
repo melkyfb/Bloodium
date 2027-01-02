@@ -1080,3 +1080,29 @@ markers at x=0–29 and 90–119. The initial marker of the right-aligned
 two-word forced line differs by two pixels due to the font metrics, as
 expected; its right edge matches exactly. Neither Firefox nor any new
 library enters the product.
+
+### CSS break-spaces whitespace flow
+
+The cascade now distinguishes inherited `white-space:break-spaces`
+from `pre`, which previously aliased the two modes and prevented
+wrapping entirely. Preserved ASCII space tokens remain measurable at
+the beginning/end of lines and provide a break opportunity after every
+separator. The first space after a word participates in its unbreakable
+segment for wrapping and min-content measurement. Subsequent preserved
+spaces wrap without being discarded; whitespace-only batches retain
+their line height. Maximum intrinsic measurement preserves spaces and
+resets at explicit line endings. Existing `pre`, `pre-wrap` and
+`pre-line` behavior is unchanged. The existing four-space tab
+approximation, general Unicode line breaking, exact mixed-node
+intrinsic sizing and advanced CSS Text semantics remain incomplete.
+
+Five native regressions verify mode inheritance, separation from pre,
+preserved wrapping and trailing spaces, leading spaces on the next
+line, forced breaks, whitespace-only lines, first-separator fitting
+and intrinsic dimensions. The optional
+`tests/break_spaces_reference.py` renders a trusted local fixture
+through the native Bloodium entry point and Firefox headless, measuring
+the actual colored marker pixels after each paragraph. Both engines
+place the markers at y=40, 85, 130 and 155, covering wrapping, trailing
+space lines, explicit breaks and the unwrapped `pre` control case.
+No Firefox component or new dependency is included in the product.
