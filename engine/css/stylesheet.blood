@@ -698,6 +698,17 @@ fn parse_border_width(value: str, fs: f64, root_fs: f64, vw: f64, vh: f64) -> Op
     }
 }
 
+// Logical start/end use the existing horizontal LTR mapping.
+fn parse_text_align(value:str)->Option<TextAlign> {
+    match std.text.ascii_lower_str(value) {
+        "left"|"start"=>.Some(TextAlign.Left),
+        "right"|"end"=>.Some(TextAlign.Right),
+        "center"=>.Some(TextAlign.Center),
+        "justify"=>.Some(TextAlign.Justify),
+        _=>.None,
+    }
+}
+
 fn parse_item_align(value:str)->Option<Align> {
     match std.text.ascii_lower_str(value) {
         "center"=>.Some(Align.Center),
@@ -781,6 +792,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
                 s.font_size=src.font_size;s.font_weight=src.font_weight;s.italic=src.italic;s.line_height=src.line_height;s.line_height_normal=src.line_height_normal;s.line_height_fixed=src.line_height_fixed
             },
             "text-align"=>{s.text_align=src.text_align},
+            "text-align-last"=>{s.text_align_last=src.text_align_last},
             "white-space"=>{s.white_space=src.white_space},
             "text-wrap"|"text-wrap-style"=>{s.balance_text=src.balance_text},
             "visibility"=>{s.visibility=src.visibility},
@@ -931,12 +943,11 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             s.italic = low == "italic" || low == "oblique"
         },
         "text-align" => {
-            let low = std.text.ascii_lower_str(v.clone())
-            if low == "center" { s.text_align = TextAlign.Center }
-            else if low == "right" { s.text_align = TextAlign.Right }
-            else if low == "justify" { s.text_align = TextAlign.Justify }
-            else if low == "left" || low == "start" { s.text_align = TextAlign.Left }
-            else if low == "end" { s.text_align = TextAlign.Right }
+            if parse_text_align(v) is .Some(a) {s.text_align=a}
+        },
+        "text-align-last" => {
+            if std.text.ascii_lower_str(v)=="auto" {s.text_align_last=.None}
+            else if parse_text_align(v) is .Some(a) {s.text_align_last=.Some(a)}
         },
         "overflow-wrap" | "word-wrap" => {
             let low=std.text.ascii_lower_str(value.trim())
@@ -1593,4 +1604,22 @@ test "word spacing combines with letter spacing, clamps extreme negative space a
     assert glyph_width(cs,p,32u32)==2.5
     assert text_advance(cs,a,"A B")==40.0
     assert text_advance(cs,b,"A B")==36.0
+}
+
+test "text-align-last inherits independently of text-align and resets through auto and initial" {
+    let doc=engine.html.parse("<style>p{text-align:center;text-align-last:end}b{text-align-last:auto}i{text-align-last:initial}em{text-align-last:inherit}strong{text-align-last:justify;text-align-last:unsupported}u{text-align-last:unset}</style><p><span>a</span><b>b</b><i>c</i><em>d</em><strong>e</strong><u>f</u></p>")
+    let cs=compute_document_styles(doc,200.0,200.0)
+    let p=cs.get(engine.dom.find_first(doc,doc.root,"p"))
+    let span=cs.get(engine.dom.find_first(doc,doc.root,"span"))
+    let b=cs.get(engine.dom.find_first(doc,doc.root,"b"))
+    let i=cs.get(engine.dom.find_first(doc,doc.root,"i"))
+    let em=cs.get(engine.dom.find_first(doc,doc.root,"em"))
+    let strong=cs.get(engine.dom.find_first(doc,doc.root,"strong"))
+    let u=cs.get(engine.dom.find_first(doc,doc.root,"u"))
+    assert p.text_align is TextAlign.Center
+    assert p.text_align_last==.Some(TextAlign.Right)
+    assert span.text_align_last==.Some(TextAlign.Right)
+    assert b.text_align_last.is_none() && i.text_align_last.is_none()
+    assert em.text_align_last==.Some(TextAlign.Right) && u.text_align_last==.Some(TextAlign.Right)
+    assert strong.text_align_last==.Some(TextAlign.Justify)
 }
