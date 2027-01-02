@@ -877,15 +877,19 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
     // Place lines.
     let y = start_y
     for line in lines {
-        let shift: f64 = if box.style.text_align is engine.css.TextAlign.Center {
+        let alignment=if line.soft_wrap {box.style.text_align}
+            else if box.style.text_align_last is .Some(last) {last}
+            else if box.style.text_align is engine.css.TextAlign.Justify {engine.css.TextAlign.Left}
+            else {box.style.text_align}
+        let shift: f64 = if alignment is engine.css.TextAlign.Center {
             let d = (avail_w - line.width) / 2.0
             if d > 0.0 { d } else { 0.0 }
-        } else if box.style.text_align is engine.css.TextAlign.Right {
+        } else if alignment is engine.css.TextAlign.Right {
             let d = avail_w - line.width
             if d > 0.0 { d } else { 0.0 }
         } else { 0.0 }
         let gaps=0u64
-        if box.style.text_align is engine.css.TextAlign.Justify && line.soft_wrap && avail_w>line.width+fit_epsilon {
+        if alignment is engine.css.TextAlign.Justify && avail_w>line.width+fit_epsilon {
             for i in 0u64..line.items.len() {
                 if i>0u64 && i+1u64<line.items.len() && justification_gap(line.items[i]) {gaps+=1u64}
             }
@@ -2898,4 +2902,37 @@ test "word spacing preserves preformatted individual spaces and contributes to i
     let b=find_box(res.root,node) ?? res.root
     assert max_content_width(doc,cs,node,style)==40.0
     assert b.text.len()==2u64 && b.text[1u64].x==32.0
+}
+
+test "text-align-last overrides only forced and final line positions independently of soft wraps" {
+    let doc=engine.html.parse("<style>body{margin:0}div{width:120px;font-size:16px;text-align:justify;text-align-last:right}span{display:inline-block;width:30px;height:12px}</style><div><span></span> <span></span> <span></span> <span></span> <span></span><br><span></span></div>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(res.root,engine.dom.find_first(doc,doc.root,"div")) ?? res.root
+    assert b.children.len()==6u64
+    assert b.children[0u64].x==0.0 && b.children[1u64].x==45.0 && b.children[2u64].x==90.0
+    assert b.children[3u64].x==52.0 && b.children[4u64].x==90.0
+    assert b.children[5u64].x==90.0
+}
+
+test "text-align-last justify expands final internal gaps but not a single word or overflow" {
+    let doc=engine.html.parse("<style>body{margin:0}p{width:100px;font-size:16px;margin:0;text-align-last:justify}</style><p>aaa bbb<br>ccc<br>averylongunbreakableword</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(res.root,engine.dom.find_first(doc,doc.root,"p")) ?? res.root
+    assert b.text.len()==4u64
+    assert b.text[0u64].x==0.0 && b.text[1u64].x+b.text[1u64].w==100.0
+    assert b.text[2u64].x==0.0
+    assert b.text[3u64].x==0.0 && b.text[3u64].w>100.0
+}
+
+test "text-align-last auto retains ordinary alignment but leaves justified final lines ragged" {
+    let doc=engine.html.parse("<style>body{margin:0;text-align-last:center}p{width:100px;margin:0;font-size:16px}#auto{text-align:center;text-align-last:auto}#override{text-align:left}#ragged{text-align:justify;text-align-last:auto}</style><p id=auto>aaa</p><p id=override>aaa</p><p id=ragged>aaa bbb</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let a=find_box(res.root,engine.css.query_selector(doc,doc.root,"#auto")) ?? res.root
+    let b=find_box(res.root,engine.css.query_selector(doc,doc.root,"#override")) ?? res.root
+    let c=find_box(res.root,engine.css.query_selector(doc,doc.root,"#ragged")) ?? res.root
+    assert a.text[0u64].x==38.0 && b.text[0u64].x==38.0
+    assert c.text[0u64].x==0.0 && c.text[1u64].x==32.0
 }
