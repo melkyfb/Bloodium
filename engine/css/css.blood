@@ -263,6 +263,9 @@ pub enum Position { Static, Relative, Absolute, Fixed }
 pub enum TextAlign { Left, Center, Right, Justify }
 
 @derive(Copy, Eq, Show)
+pub enum TextTransform { None, Uppercase, Lowercase }
+
+@derive(Copy, Eq, Show)
 pub enum WhiteSpace { Normal, Pre, NoWrap, PreWrap, PreLine, BreakSpaces }
 
 @derive(Copy, Eq, Show)
@@ -453,6 +456,7 @@ pub struct Style {
     pub font_mono_fallback:bool
     pub font_weight: u16
     pub italic: bool
+    pub text_transform: TextTransform
     pub text_align: TextAlign
     pub text_align_last: Option<TextAlign>
     pub white_space: WhiteSpace
@@ -536,6 +540,7 @@ pub fn Style.initial() -> Style {
         font_mono_fallback:false
         font_weight: 400u16
         italic: false
+        text_transform: TextTransform.None
         text_align: TextAlign.Left
         text_align_last: .None
         white_space: WhiteSpace.Normal
@@ -610,6 +615,7 @@ pub fn Style.inherited_from(parent: Style) -> Style {
     s.font_mono_fallback=parent.font_mono_fallback
     s.font_weight = parent.font_weight
     s.italic = parent.italic
+    s.text_transform = parent.text_transform
     s.text_align = parent.text_align
     s.text_align_last = parent.text_align_last
     s.white_space = parent.white_space
