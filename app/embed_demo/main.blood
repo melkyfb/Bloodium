@@ -137,6 +137,7 @@ fn run_pending(mut left:bloodium.embed.Session,mut right:bloodium.embed.Session,
     if !show_begin("begin",bloodium.embed.begin_load(mut left,html))? {return false}
     if show_begin("second",bloodium.embed.begin_load(mut left,html))? {return false}
     let _=pair_emit("sync-second",bloodium.embed.load_trusted(mut left,html))?
+    if show_dispatch("input-busy",bloodium.embed.begin_dispatch(mut left,l,.Click{x:10u16,y:10u16}))? {return false}
     if !bloodium.embed.has_pending_load(left) {return false}
     line("zero ${progress_name(bloodium.embed.poll_load(mut left,0u64))}")?
     line("tick ${progress_name(bloodium.embed.poll_load(mut left,bloodium.embed.MAX_POLL_NS))}")?
@@ -189,16 +190,109 @@ fn demo_pending(renderer:str,html:str)->u8 needs {std.sys.Stdio,std.sys.Process,
     try {line("left-closed")?;line("right-closed")?;0u8} catch {std.sys.IoError{..}=>1u8}
 }
 
+fn show_dispatch(label:str,start:bloodium.embed.BeginDispatch)->bool needs {std.sys.Stdio} fails {std.sys.IoError} {
+    match start {
+        .Started=>{line("$label started")?;true},
+        .Rejected{reason}=>{line("$label rejected ${reject_name(reason)}")?;false}
+    }
+}
+
+fn input_name(move progress:bloodium.embed.InputProgress)->str {
+    match move progress {
+        .Idle=>"idle",
+        .Pending=>"pending",
+        .Complete{outcome:_}=>"complete"
+    }
+}
+
+fn finish_input(mut session:bloodium.embed.Session,label:str)->Option<bloodium.embed.FrameToken> needs {std.sys.Process,std.sys.Clock,std.sys.Stdio} fails {std.sys.IoError} {
+    loop {
+        match bloodium.embed.poll_dispatch(mut session,bloodium.embed.MAX_POLL_NS) {
+            .Idle=>return .None,
+            .Pending=>{},
+            .Complete{outcome}=>return pair_emit(label,move outcome)?
+        }
+    }
+}
+
+fn run_input(mut left:bloodium.embed.Session,mut right:bloodium.embed.Session,html:str,cancel:bool)->Option<bloodium.embed.FrameToken> needs {std.sys.Stdio,std.sys.Process,std.sys.Clock} fails {std.sys.IoError} {
+    let peer_html="<style>body{margin:0;background:#654321}div{height:900px;background:#654321}</style><div>Independent right view</div>"
+    let click=bloodium.embed.Command.Click{x:10u16,y:10u16}
+    let resize=bloodium.embed.Command.Resize{width:320u16,height:240u16}
+    let .Some(l)=pair_emit("left",bloodium.embed.load_trusted(mut left,html))? else {return .None}
+    let .Some(r)=pair_emit("right",bloodium.embed.load_trusted(mut right,peer_html))? else {return .None}
+    if show_dispatch("cross",bloodium.embed.begin_dispatch(mut left,r,click))? {return .None}
+    if show_dispatch("bounds",bloodium.embed.begin_dispatch(mut left,l,.Click{x:800u16,y:10u16}))? {return .None}
+    if !show_dispatch("resize",bloodium.embed.begin_dispatch(mut left,l,resize))? {return .None}
+    if show_dispatch("duplicate",bloodium.embed.begin_dispatch(mut left,l,resize))? {return .None}
+    let _=pair_emit("sync-duplicate",bloodium.embed.dispatch(mut left,l,resize))?
+    if show_begin("load-busy",bloodium.embed.begin_load(mut left,html))? {return .None}
+    if !bloodium.embed.has_pending_dispatch(left) {return .None}
+    line("zero ${input_name(bloodium.embed.poll_dispatch(mut left,0u64))}")?
+    line("tick ${input_name(bloodium.embed.poll_dispatch(mut left,bloodium.embed.MAX_POLL_NS))}")?
+    let .Some(rs)=pair_emit("right-scroll",bloodium.embed.dispatch(mut right,r,.Scroll{offset:100u16}))? else {return .None}
+    let current:Option<bloodium.embed.FrameToken>=.None
+    if cancel {
+        // Allow the fixture to receive its command before retiring the
+        // transport. No renderer state is reused after cancellation.
+        std.sys.Clock.sleep(std.time.millis(250i64))
+        line("cancel ${bloodium.embed.cancel_dispatch(mut left)}")?
+        line("cancel-again ${bloodium.embed.cancel_dispatch(mut left)}")?
+    } else {
+        current=finish_input(mut left,"resize")?
+    }
+    line("resize-idle ${input_name(bloodium.embed.poll_dispatch(mut left,0u64))}")?
+    if current is .Some(resized) {
+        if show_dispatch("stale",bloodium.embed.begin_dispatch(mut left,l,click))? {return .None}
+        if !show_dispatch("scroll",bloodium.embed.begin_dispatch(mut left,resized,.Scroll{offset:100u16}))? {return .None}
+        let .Some(scrolled)=finish_input(mut left,"scroll")? else {
+            if show_dispatch("after-loss",bloodium.embed.begin_dispatch(mut left,resized,click))? {return .None}
+            if (pair_emit("recover",bloodium.embed.load_trusted(mut left,html))?).is_none() {return .None}
+            if show_dispatch("old",bloodium.embed.begin_dispatch(mut left,resized,click))? {return .None}
+            return .Some(rs)
+        }
+        if !show_dispatch("click",bloodium.embed.begin_dispatch(mut left,scrolled,click))? {return .None}
+        let .Some(clicked)=finish_input(mut left,"click")? else {return .None}
+        if !show_dispatch("close-pending",bloodium.embed.begin_dispatch(mut left,clicked,.Scroll{offset:0u16}))? {return .None}
+    } else {
+        if show_dispatch("after-loss",bloodium.embed.begin_dispatch(mut left,l,click))? {return .None}
+        if (pair_emit("recover",bloodium.embed.load_trusted(mut left,html))?).is_none() {return .None}
+        if show_dispatch("old",bloodium.embed.begin_dispatch(mut left,l,click))? {return .None}
+    }
+    .Some(rs)
+}
+
+fn demo_input(renderer:str,html:str,cancel:bool)->u8 needs {std.sys.Stdio,std.sys.Process,std.sys.Clock} {
+    let .Some(issuer)=bloodium.embed.new_issuer(17u32) else {return 2u8}
+    let .Some(left)=bloodium.embed.open(mut issuer,renderer) else {bloodium.embed.close_issuer(move issuer);return 2u8}
+    let .Some(right)=bloodium.embed.open(mut issuer,renderer) else {
+        bloodium.embed.close(move left)
+        bloodium.embed.close_issuer(move issuer)
+        return 2u8
+    }
+    bloodium.embed.close_issuer(move issuer)
+    let peer=try {run_input(mut left,mut right,html,cancel)?} catch {std.sys.IoError{..}=>.None}
+    bloodium.embed.close(move left)
+    let ok=try {
+        line("left-closed")?
+        if peer is .Some(token) {(pair_emit("right-final",bloodium.embed.dispatch(mut right,token,.Scroll{offset:0u16}))?).is_some()} else {false}
+    } catch {std.sys.IoError{..}=>false}
+    bloodium.embed.close(move right)
+    if !ok {return 1u8}
+    try {line("right-closed")?;0u8} catch {std.sys.IoError{..}=>1u8}
+}
+
 pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env,std.sys.Process,std.sys.Clock} {
     let args=std.os.args()
-    if args.len()!=2u64 || (args[0]!="--trusted-local" && args[0]!="--trusted-local-pair" && args[0]!="--trusted-local-pending") {
-        std.sys.Stdio.eprintln("usage: bloodium-embed-demo --trusted-local|--trusted-local-pair|--trusted-local-pending /absolute/session-renderer < fixture.html")
+    if args.len()!=2u64 || (args[0]!="--trusted-local" && args[0]!="--trusted-local-pair" && args[0]!="--trusted-local-pending" && args[0]!="--trusted-local-input" && args[0]!="--trusted-local-input-cancel") {
+        std.sys.Stdio.eprintln("usage: bloodium-embed-demo --trusted-local|--trusted-local-pair|--trusted-local-pending|--trusted-local-input|--trusted-local-input-cancel /absolute/session-renderer < fixture.html")
         return 2u8
     }
     let data=try {std.sys.Stdio.read_all_bytes(bloodium.embed.MAX_HTML_BYTES)?} catch {std.sys.IoError{..}=>return 2u8}
     let html=try {data.to_str()?} catch {std.Malformed{..}=>return 2u8}
     if args[0]=="--trusted-local-pair" {return demo_pair(args[1],html)}
     if args[0]=="--trusted-local-pending" {return demo_pending(args[1],html)}
+    if args[0]=="--trusted-local-input" || args[0]=="--trusted-local-input-cancel" {return demo_input(args[1],html,args[0]=="--trusted-local-input-cancel")}
     let .Some(issuer)=bloodium.embed.new_issuer(17u32) else {return 2u8}
     let .Some(session)=bloodium.embed.open(mut issuer,args[1]) else {bloodium.embed.close_issuer(move issuer);return 2u8}
     bloodium.embed.close_issuer(move issuer)
