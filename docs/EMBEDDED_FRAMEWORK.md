@@ -71,6 +71,12 @@ proves that failure/closure in one leaves the peer responsive, and reaps
 all children. See the [migration](BEF_MULTI_VIEW.md#migration-from-v1). Windows remains headless-only; sandboxed embedding is a Linux
 laboratory feature today.
 
+## Cooperative candidate loading
+
+[ADR-006](BEF_PENDING_LOAD.md) adds begin/poll/cancel for a pending trusted-local
+replacement while leaving the committed view usable. The host controls polling
+and must consume close; existing synchronous loading and input remain available.
+
 ## Non-goals and follow-up
 
 The first facade is pre-alpha and does not authorize hostile browsing.

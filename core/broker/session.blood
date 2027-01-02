@@ -77,6 +77,15 @@ fn start_session_mode(renderer:str,epoch:u32,html:str,run_js:bool,remote:bool,st
     if !renderer.starts_with("/") || html.len() > bloodium.ipc.MAX_REQUEST || (run_js && html.len()>MAX_INTERACTIVE_HTML) { return .None }
     let request = if remote && (!styles.is_empty() || !images.is_empty() || !fonts.is_empty()) {bloodium.ipc.session_bundle_load(epoch,bloodium.ipc.PublicDocument{html:html.clone(),styles:styles.clone(),images:images.clone(),fonts:fonts.clone()})} else if remote {bloodium.ipc.session_public_load(epoch,html)} else if html.len()>MAX_INTERACTIVE_HTML {bloodium.ipc.session_stream_load(epoch,html)} else {bloodium.ipc.session_load(epoch, html, run_js)}
     if request.len() == 0u64 { return .None }
+    let .Some(child)=spawn_session_worker(renderer) else {return .None}
+    let sent = send_bounded(mut child,request)
+    if !sent { child.abort(); return .None }
+    let .Some(frame) = receive_frame(mut child, 1u32, epoch,false,bloodium.ipc.MAX_RASTER_WIDTH,bloodium.ipc.MAX_RASTER_HEIGHT) else { child.abort(); return .None }
+    if frame.link != bloodium.ipc.LinkIntent.Noop { child.abort(); return .None }
+    .Some(SessionStart { session: LiveSession { child: child, id: 1u32, epoch: epoch,remote:remote,responsive:false,width:frame.width,height:frame.height,previous:frame.clone() }, frame: frame })
+}
+
+fn spawn_session_worker(renderer:str)->Option<std.sys.IoChild> needs {std.sys.Process} {
     let cmd = std.sys.command(renderer)
     cmd.env = .Some([])
     cmd.timeout_ns = SESSION_LIFETIME_NS
@@ -84,11 +93,83 @@ fn start_session_mode(renderer:str,epoch:u32,html:str,run_js:bool,remote:bool,st
     options.stderr = .Null
     options.own_group = true
     let child = try { std.sys.spawn_io(cmd, options)? } catch { std.sys.IoError { .. } => return .None }
-    let sent = send_bounded(mut child,request)
-    if !sent { child.abort(); return .None }
-    let .Some(frame) = receive_frame(mut child, 1u32, epoch,false,bloodium.ipc.MAX_RASTER_WIDTH,bloodium.ipc.MAX_RASTER_HEIGHT) else { child.abort(); return .None }
-    if frame.link != bloodium.ipc.LinkIntent.Noop { child.abort(); return .None }
-    .Some(SessionStart { session: LiveSession { child: child, id: 1u32, epoch: epoch,remote:remote,responsive:false,width:frame.width,height:frame.height,previous:frame.clone() }, frame: frame })
+    .Some(move child)
+}
+
+/// A trusted-local candidate owns its worker and bounded request/reply.
+/// Only finish after full validated initial frame, or cancel to reap.
+pub struct PendingSession {
+    child:std.sys.IoChild
+    request:Vec<u8>
+    offset:u64
+    output:std.bytes.Bytes
+    expected:u64
+    epoch:u32
+    started:u64
+    sending:bool
+    frame:Option<bloodium.ipc.SessionFrame>
+}
+pub const SESSION_POLL_MAX_NS:u64=10000000u64
+@derive(Copy, Eq)
+pub enum SessionProgress { Pending, Ready, Failed }
+
+pub fn start_local_candidate(renderer:str,epoch:u32,html:str)->Option<PendingSession> needs {std.sys.Process,std.sys.Clock} {
+    if !renderer.starts_with("/") || html.len()>bloodium.ipc.MAX_REQUEST {return .None}
+    let request=if html.len()>MAX_INTERACTIVE_HTML {bloodium.ipc.session_stream_load(epoch,html)} else {bloodium.ipc.session_load(epoch,html,false)}
+    if request.is_empty() {return .None}
+    let .Some(child)=spawn_session_worker(renderer) else {return .None}
+    .Some(PendingSession{child:move child,request:request,offset:0u64,output:std.bytes.Bytes.new(),
+        expected:bloodium.ipc.HEADER_SIZE,epoch:epoch,started:std.sys.Clock.now(),sending:true,frame:.None})
+}
+
+pub fn poll_local_candidate(mut p:PendingSession,budget:u64)->SessionProgress needs {std.sys.Clock} {
+    if p.frame.is_some() {return .Ready}
+    let elapsed=std.sys.Clock.now()-p.started
+    if elapsed>=SESSION_RESPONSE_NS {return .Failed}
+    if budget==0u64 {return .Pending}
+    if p.sending {
+        let n=try {p.child.write_some(p.request[p.offset..p.request.len()])?} catch {
+            std.sys.IoError{kind:.WouldBlock,..}=>return .Pending,
+            std.sys.IoError{..}=>return .Failed
+        }
+        if n>p.request.len()-p.offset {return .Failed}
+        p.offset+=n
+        if p.offset==p.request.len() {
+            p.sending=false
+            p.started=std.sys.Clock.now()
+        }
+        return .Pending
+    }
+    let wait=std.num.min(std.num.min(budget,SESSION_POLL_MAX_NS),SESSION_RESPONSE_NS-elapsed)
+    let n=try {p.child.read_stdout_within(mut p.output,wait)?} catch {
+        std.sys.IoError{kind:.TimedOut,..}=>return .Pending,
+        std.sys.IoError{..}=>return .Failed
+    }
+    if n==0u64 {return .Failed}
+    if p.output.len()>=bloodium.ipc.HEADER_SIZE {
+        let .Some(size)=bloodium.ipc.session_response_size(p.output.view_of(),1u32,p.epoch) else {return .Failed}
+        p.expected=bloodium.ipc.HEADER_SIZE+size
+    }
+    if p.output.len()>p.expected {return .Failed}
+    if p.output.len()!=p.expected || p.output.len()<bloodium.ipc.HEADER_SIZE {return .Pending}
+    // Decode only after the complete bounded correlated response arrives.
+    let raw=std.mem.replace(mut p.output,std.bytes.Bytes.new()).into_vec()
+    let .Some(frame)=bloodium.ipc.session_decode_response(raw,1u32,p.epoch) else {return .Failed}
+    if frame.link!=bloodium.ipc.LinkIntent.Noop {return .Failed}
+    p.frame=.Some(frame)
+    .Ready
+}
+
+pub fn cancel_local_candidate(move p:PendingSession) needs {std.sys.Process} {
+    let PendingSession{child,request:_,offset:_,output:_,expected:_,epoch:_,started:_,sending:_,frame:_}=move p
+    child.abort()
+}
+
+pub fn finish_local_candidate(move p:PendingSession)->Option<SessionStart> needs {std.sys.Process} {
+    let PendingSession{child,request:_,offset:_,output:_,expected:_,epoch,started:_,sending:_,frame}=move p
+    let .Some(ready)=move frame else {child.abort();return .None}
+    .Some(SessionStart{session:LiveSession{child:move child,id:1u32,epoch:epoch,remote:false,responsive:false,
+        width:ready.width,height:ready.height,previous:ready.clone()},frame:ready})
 }
 
 /// Remaining correlated replies within the existing per-document cap.
