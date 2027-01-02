@@ -294,7 +294,7 @@ fn max_content_width(doc: engine.dom.Document, cs: engine.css.ComputedStyles, no
                 collapsed_width(cs,child,engine.dom.text_data(doc,c))
             } else {box_outer_intrinsic(doc,cs,c,child)}
             if !column_direction(style.flex_direction) {
-                if n>0u64 {width+=style.column_gap}
+                if n>0u64 {width+=engine.css.resolve_dim(style.column_gap,0.0)}
                 width+=w
             } else {width=std.num.max(width,w)}
             n+=1u64
@@ -1513,19 +1513,69 @@ fn flush_grid_row(mut box:LayoutBox,placed:Vec<LayoutBox>,height:f64,y:f64)->f64
 @derive(Copy)
 struct GridPlacement {node:engine.dom.NodeId,col:u64,row:u64,cols:u64,rows:u64}
 
+/// Keep new percentage arithmetic finite even for oversized author
+/// dimensions. This is a laboratory geometry bound, not a global layout cap.
+fn bounded_track_extent(value:f64)->f64 {
+    if std.f64.is_nan(value) {return 0.0}
+    std.num.clamp(value,0.0,1000000.0)
+}
+
+fn resolved_layout_gap(dim:engine.css.Dim,base:f64)->f64 {
+    bounded_track_extent(engine.css.resolve_dim(dim,bounded_track_extent(base)))
+}
+
+/// Resolve concrete tracks against the grid content width, not the
+/// post-gap remainder. Auto/fr tracks start at zero; auto measurement
+/// in the short-grid path fills only the intrinsic-auto tracks.
+fn grid_initial_widths(tracks:engine.css.GridTracks,n:u64,content:f64)->Vec<f64> {
+    let widths=Vec.filled(n,0.0)
+    for i in 0u64..n {
+        if !(tracks.fixed[i] is engine.css.Dim.Auto) {
+            widths[i]=bounded_track_extent(engine.css.resolve_dim(tracks.fixed[i],bounded_track_extent(content)))
+        }
+    }
+    widths
+}
+
+fn grid_intrinsic_auto(tracks:engine.css.GridTracks,i:u64)->bool {
+    tracks.weights[i]==0.0 && tracks.fixed[i] is engine.css.Dim.Auto
+}
+
+fn grid_distribute_widths(mut widths:Vec<f64>,tracks:engine.css.GridTracks,n:u64,available:f64,auto_fallback:bool) {
+    let used=0.0
+    let weight_sum:f64=0.0
+    let auto_count=0u64
+    for i in 0u64..n {
+        used+=widths[i]
+        if grid_intrinsic_auto(tracks,i) {
+            auto_count+=1u64
+            if auto_fallback {weight_sum+=1.0}
+        } else {weight_sum+=tracks.weights[i]}
+    }
+    let remaining=std.num.max(0.0,bounded_track_extent(available)-used)
+    for i in 0u64..n {
+        let weight:f64=if auto_fallback && grid_intrinsic_auto(tracks,i) {1.0} else {tracks.weights[i]}
+        if weight_sum>0.0 && weight>0.0 {
+            widths[i]+=remaining*weight/weight_sum
+        } else if weight_sum==0.0 && auto_count>0u64 && grid_intrinsic_auto(tracks,i) {
+            widths[i]+=remaining/auto_count.to_f64()
+        }
+    }
+}
+
 // Bounded row-major sparse auto-placement for short grids that contain
 // intrinsic auto tracks, anonymous text or row-spanning items.
 fn layout_grid_advanced(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles,nodes:Vec<engine.dom.NodeId>,preferred:f64)->Option<f64> {
     if nodes.len()>128u64 {return .None}
     let tracks=box.style.grid_tracks
     let n=std.num.clamp(tracks.count,1u64,8u64)
-    let gap=std.num.max(0.0,box.style.column_gap)
-    let row_gap=std.num.max(0.0,box.style.row_gap)
+    let gap=resolved_layout_gap(box.style.column_gap,box.content_w)
+    let row_gap=resolved_layout_gap(box.style.row_gap,preferred)
     let occupied=Vec.filled(256u64*n,false)
     let placements:Vec<GridPlacement>=[]
     let cursor=0u64
     let rows=0u64
-    let widths:Vec<f64>=Vec.filled(n,0.0)
+    let widths=grid_initial_widths(tracks,n,box.content_w)
     for node in nodes {
         let st=flex_item_style(doc,cs,node,box.style)
         let span=if st.grid_span==0u64 {n} else {std.num.clamp(st.grid_span,1u64,n)}
@@ -1542,7 +1592,7 @@ fn layout_grid_advanced(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
                 if free {
                     for r in row..row+rspan {for c in col..col+span {occupied[r*n+c]=true}}
                     placements.push(GridPlacement{node:node,col:col,row:row,cols:span,rows:rspan})
-                    if span==1u64 && tracks.weights[col]==0.0 {
+                    if span==1u64 && grid_intrinsic_auto(tracks,col) {
                         let intrinsic=if engine.dom.kind(doc,node) is engine.dom.NodeKind.Text {collapsed_width(cs,st,engine.dom.text_data(doc,node))}
                             else {box_outer_intrinsic(doc,cs,node,st)}
                         widths[col]=std.num.max(widths[col],std.num.min(box.content_w,intrinsic))
@@ -1559,14 +1609,7 @@ fn layout_grid_advanced(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
     }
     if placements.len()==0u64 {return .Some(box.content_y)}
     let available=std.num.max(0.0,box.content_w-gap*(n-1u64).to_f64())
-    let auto_total=0.0
-    let weight_sum=0.0
-    for i in 0u64..n {auto_total+=widths[i];weight_sum+=tracks.weights[i]}
-    let remaining=std.num.max(0.0,available-auto_total)
-    for i in 0u64..n {
-        if weight_sum>0.0 && tracks.weights[i]>0.0 {widths[i]=remaining*tracks.weights[i]/weight_sum}
-        else if weight_sum==0.0 {widths[i]+=remaining/n.to_f64()}
-    }
+    grid_distribute_widths(mut widths,tracks,n,available,false)
     let placed:Vec<LayoutBox>=[]
     let heights:Vec<f64>=Vec.filled(rows,0.0)
     for place in placements {
@@ -1622,21 +1665,22 @@ fn layout_grid_advanced(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
 fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.ComputedStyles,preferred:f64)->f64 {
     let tracks=box.style.grid_tracks
     let n=std.num.clamp(tracks.count,1u64,8u64)
-    let gap=std.num.max(0.0,box.style.column_gap)
-    let row_gap=std.num.max(0.0,box.style.row_gap)
+    let gap=resolved_layout_gap(box.style.column_gap,box.content_w)
+    let row_gap=resolved_layout_gap(box.style.row_gap,preferred)
     let width=std.num.max(0.0,box.content_w-gap*(n-1u64).to_f64())
     let nodes=ordered_layout_nodes(doc,cs,box.node,true)
     let advanced=false
-    for i in 0u64..n {if tracks.weights[i]==0.0 {advanced=true}}
+    for i in 0u64..n {if grid_intrinsic_auto(tracks,i) {advanced=true}}
     for node in nodes {
         if engine.dom.kind(doc,node) is engine.dom.NodeKind.Text || cs.get(node).grid_row_span>1u64 {advanced=true}
     }
     if advanced {
         if layout_grid_advanced(mut box,doc,cs,nodes,preferred) is .Some(bottom) {return bottom}
     }
-    let sum=0.0
-    for i in 0u64..n {sum+=if tracks.weights[i]>0.0 {tracks.weights[i]} else {1.0}}
-    if sum<=0.0 {sum=n.to_f64()}
+    let widths=grid_initial_widths(tracks,n,box.content_w)
+    // Large-grid fallback retains its previous fractional treatment of
+    // unresolved auto tracks while preserving all explicit fixed widths.
+    grid_distribute_widths(mut widths,tracks,n,width,true)
 
     let total_span=0u64
     for node in nodes {
@@ -1660,7 +1704,7 @@ fn layout_grid_children(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.
             col=0u64;x=box.content_x;y=bottom+row_gap;row_h=0.0
         }
         let cell=gap*(span-1u64).to_f64()
-        for i in col..col+span {cell+=width*(if tracks.weights[i]>0.0 {tracks.weights[i]} else {1.0})/sum}
+        for i in col..col+span {cell+=widths[i]}
         let ov:Option<f64>=if st.width is engine.css.Dim.Auto && !(box.style.justify_items is engine.css.Align.Stretch) {
             .Some(shrink_content_width(doc,cs,node,st,cell))
         } else {.None}
@@ -1770,8 +1814,8 @@ fn main_axis_spacing(justify:engine.css.Justify,free:f64,count:u64)->(f64,f64) {
 fn layout_flex_children(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.css.ComputedStyles,preferred_h:f64,explicit_h:Option<f64>,max_h:f64) -> f64 {
     let items=ordered_layout_nodes(doc,cs,box.node,true)
     if items.len() == 0 { return box.content_y }
-    let gap = box.style.column_gap
-    let row_gap=box.style.row_gap
+    let gap = resolved_layout_gap(box.style.column_gap,box.content_w)
+    let row_gap=resolved_layout_gap(box.style.row_gap,explicit_h??0.0)
     let n = items.len()
     if column_direction(box.style.flex_direction) {
         let y = box.content_y
@@ -1913,7 +1957,7 @@ fn layout_flex_row(mut box:LayoutBox,doc:engine.dom.Document,cs:engine.css.Compu
     let n=items.len
     let total=0.0
     for basis in bases {total+=basis}
-    let gap=box.style.column_gap
+    let gap=resolved_layout_gap(box.style.column_gap,box.content_w)
     let gaps_total = gap * (n - 1).to_f64()
     let free = box.content_w - total - gaps_total
     let target=bases.to_vec()
@@ -3076,4 +3120,72 @@ test "text-transform changes proportional face widths, intrinsic sizing and wrap
 test "text-transform preserves unmapped scalars instead of requiring unselected glyphs" {
     assert transformed_text("ação ß ÿ α",engine.css.TextTransform.Uppercase)=="AÇÃO ß ÿ α"
     assert transformed_text("AÇÃO Ÿ İ Σ",engine.css.TextTransform.Lowercase)=="ação Ÿ İ Σ"
+}
+
+test "percentage grid tracks and legacy percentage gap match the W3C desktop rule" {
+    let doc=engine.html.parse("<style>body{margin:0}.content{display:grid;width:560px;grid-column-gap:7.857%;grid-template-columns:67.143% 25%}.content div{height:20px}</style><div class=content><div></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,800.0,600.0)
+    let r=layout_document(doc,cs,800.0,600.0)
+    let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".content"))??r.root
+    assert b.children.len()==2u64
+    assert b.children[0u64].w>375.99 && b.children[0u64].w<376.01
+    assert b.children[1u64].x>419.99 && b.children[1u64].x<420.01
+    assert b.children[1u64].w==140.0 && b.children[1u64].y==0.0
+}
+
+test "fixed and percentage grid widths precede fractional remainder and never shrink on overflow" {
+    let doc=engine.html.parse("<style>body{margin:0}.g{display:grid;width:400px;grid-template-columns:25% 60px 1fr;gap:5px 5%}.g div,.o div,.f div{height:20px}.o{display:grid;width:100px;grid-template-columns:80% 50px 1fr;column-gap:10px}.f{display:grid;width:200px;grid-template-columns:50px 25%;column-gap:20px}</style><div class=g><div></div><div></div><div></div></div><div class=o><div></div><div></div><div></div></div><div class=f><div></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,800.0,600.0)
+    let r=layout_document(doc,cs,800.0,600.0)
+    let g=find_box(r.root,engine.css.query_selector(doc,doc.root,".g"))??r.root
+    let o=find_box(r.root,engine.css.query_selector(doc,doc.root,".o"))??r.root
+    let f=find_box(r.root,engine.css.query_selector(doc,doc.root,".f"))??r.root
+    assert g.children[0u64].w==100.0 && g.children[1u64].x==120.0 && g.children[1u64].w==60.0
+    assert g.children[2u64].x==200.0 && g.children[2u64].w==200.0
+    assert o.children[0u64].w==80.0 && o.children[1u64].x==90.0 && o.children[1u64].w==50.0
+    assert o.children[2u64].x==150.0 && o.children[2u64].w==0.0
+    assert f.children[0u64].w==50.0 && f.children[1u64].x==70.0 && f.children[1u64].w==50.0
+}
+
+test "fixed grid tracks keep width alongside intrinsic auto and spanning rows" {
+    let doc=engine.html.parse("<style>body{margin:0}.g{display:grid;width:200px;grid-template-columns:40px auto 1fr;column-gap:10px}.g div{height:20px}.auto{width:50px}.wide{grid-column:1/-1}</style><div class=g><div>unbreakablylongword</div><div class=auto></div><div></div><div class=wide></div></div>")
+    let cs=engine.css.compute_document_styles(doc,800.0,600.0)
+    let r=layout_document(doc,cs,800.0,600.0)
+    let g=find_box(r.root,engine.css.query_selector(doc,doc.root,".g"))??r.root
+    assert g.children[0u64].w==40.0 && g.children[1u64].x==50.0 && g.children[1u64].w==50.0
+    assert g.children[2u64].x==110.0 && g.children[2u64].w==90.0
+    assert g.children[3u64].w==200.0 && g.children[3u64].y==20.0
+}
+
+test "portfolio percentage gap shorthand preserves horizontal grid geometry and responsive single track" {
+    let doc=engine.html.parse("<style>body{margin:0}.service{display:grid;width:500px;grid-template-columns:52% 41%;gap:7%}.prices{display:grid;width:500px;grid-template-columns:40% 54%;gap:6%}.service div,.prices div{height:20px}@media(max-width:600px){.service,.prices{width:300px;grid-template-columns:100%;gap:20px}}</style><div class=service><div></div><div></div></div><div class=prices><div></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,800.0,600.0)
+    let r=layout_document(doc,cs,800.0,600.0)
+    let a=find_box(r.root,engine.css.query_selector(doc,doc.root,".service"))??r.root
+    let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".prices"))??r.root
+    assert a.children[0u64].w==260.0 && a.children[1u64].x==295.0 && a.children[1u64].w==205.0
+    assert b.children[0u64].w==200.0 && b.children[1u64].x==230.0 && b.children[1u64].w==270.0
+    let narrow=engine.css.compute_document_styles(doc,500.0,600.0)
+    let nr=layout_document(doc,narrow,500.0,600.0)
+    let na=find_box(nr.root,engine.css.query_selector(doc,doc.root,".service"))??nr.root
+    assert na.children[0u64].w==300.0 && na.children[1u64].w==300.0
+    assert na.children[1u64].x==0.0 && na.children[1u64].y==40.0
+}
+
+
+test "zero concrete and over-one-hundred-percent grid tracks stay concrete" {
+    let doc=engine.html.parse("<style>body{margin:0}.g{display:grid;width:80px;grid-template-columns:125% 0px 1fr;gap:10px}.g div{height:20px}</style><div class=g><div></div><div></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,800.0,600.0)
+    let r=layout_document(doc,cs,800.0,600.0)
+    let g=find_box(r.root,engine.css.query_selector(doc,doc.root,".g"))??r.root
+    assert g.children[0u64].w==100.0 && g.children[1u64].x==110.0 && g.children[1u64].w==0.0
+    assert g.children[2u64].x==120.0 && g.children[2u64].w==0.0
+}
+
+test "only intrinsic auto grid tracks stretch unused space without fractional tracks" {
+    let doc=engine.html.parse("<style>body{margin:0}.g{display:grid;width:200px;grid-template-columns:40px auto;column-gap:10px}.g div{height:20px}</style><div class=g><div></div><div></div></div>")
+    let cs=engine.css.compute_document_styles(doc,800.0,600.0)
+    let r=layout_document(doc,cs,800.0,600.0)
+    let b=find_box(r.root,engine.css.query_selector(doc,doc.root,".g"))??r.root
+    assert b.children[0u64].w==40.0 && b.children[1u64].x==50.0 && b.children[1u64].w==150.0
 }

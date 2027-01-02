@@ -509,8 +509,8 @@ pub struct Style {
     pub align_content: Justify
     pub align_items: Align
     pub justify_items: Align
-    pub row_gap: f64
-    pub column_gap: f64
+    pub row_gap: Dim
+    pub column_gap: Dim
     pub flex_shrink: f64
     pub flex_grow: f64
     pub flex_basis:Dim
@@ -597,8 +597,8 @@ pub fn Style.initial() -> Style {
         align_content: Justify.Start
         align_items: Align.Stretch
         justify_items: Align.Stretch
-        row_gap: 0.0
-        column_gap: 0.0
+        row_gap: Dim.Px{v:0.0}
+        column_gap: Dim.Px{v:0.0}
         flex_shrink: 1.0
         flex_grow: 0.0
         flex_basis:Dim.Auto

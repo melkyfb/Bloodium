@@ -1147,3 +1147,36 @@ size and axis position without changing element layout dimensions. The
 native session renderer and Firefox agree on the geometry demonstrated by
 `tests/object_fit_reference.py` (21 solid-color interior samples); this does
 not claim identical filters, antialiasing, or full CSS Images conformance.
+
+
+### Fixed and percentage Grid tracks
+
+The real W3C stylesheet defines desktop article/related columns
+`67.143% 25%` with a `7.857%` legacy column gap. The prior parser refused
+the track list and produced one 560px column in the isolated fixture instead
+of the intended 376px and 140px columns. The new bounded concrete sizing
+resolves those percentages against the full content box, reserves the
+44px gap and positions the second column at x=420px. Mixed physical/fractional
+tracks consume only the positive remaining space; fixed widths are not
+normalized or shrunk when their total plus gaps exceeds the container.
+
+The user's public consulting page (`https://melky.tech/en/consulting/`)
+returned HTTP 200 through the existing bounded public HTTPS worker, with
+its 33,607-byte stylesheet. The actual `#prices` section uses
+`40% 54%` and `gap:6%`; at a 1280px viewport its 1139.2px content box
+previously placed both 1139.2px-wide children vertically at x=70.4.
+Against the identical captured HTML and inlined CSS with scripts disabled,
+the new layout places the two children at x=70.4 and 594.432, widths
+455.68px and 615.168px, on the same row. The page also uses
+`52% 41%;gap:7%` for its service-grid and 100% responsive columns.
+The service network remains hidden with scripts disabled; no interactive
+page parity is claimed. These measurements concern layout geometry, not
+font, image or full-page visual identity.
+
+The gated `tests/grid_percentage_reference.py` compares 31 actual native
+PNG geometry samples against expected colors, and its optional isolated
+Firefox reference matches all 31. Unit regressions include fixed and
+fractional mixtures, over-100%/zero fixed tracks, overflow, alias cascade
+reset, mixed intrinsic auto and spanning rows, and responsive 100% tracks.
+Complex named areas, general track sizing and indefinite cyclic percentage
+row gaps remain unsupported; the latter resolve to zero in this profile.

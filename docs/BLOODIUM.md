@@ -343,3 +343,25 @@ real PNG resources through the sandboxed BLS2 worker, and an optional Firefox
 reference checks the same geometry. Responsive source selection, full
 intrinsic sizing, complex position syntax and higher-quality resampling remain
 outside this milestone.
+
+
+### Concrete Grid columns and definite-axis gaps
+
+The explicit column parser accepts up to eight fractional, intrinsic-auto,
+fixed pixel, or percentage tracks, including bounded single-track repeat.
+Percentage tracks resolve against the grid content width, not the remainder
+after gaps. Fixed tracks are reserved before distributing positive available
+space to fractional tracks, and only intrinsic-auto tracks stretch when no
+fractional tracks remain. Over-constrained fixed tracks retain positive
+sizes instead of shrinking or assigning negative fractional widths. A
+zero-length fixed track is distinct from intrinsic auto.
+
+Column/row gaps retain px or bounded percentages through the cascade. Legacy
+grid-column-gap, grid-row-gap and grid-gap aliases share the same properties;
+shorthand changes both axes atomically, and resets do not inherit by default.
+Percentage horizontal gaps resolve against laid-out content width; percentage
+row gaps use the definite preferred/explicit height available to the existing
+grid/flex path, or zero when that base is indefinite. Full cyclic percentage
+row-gap handling, named grid areas/lines, complex repeat/minmax, complete
+intrinsic track sizing and definite row sizing remain outside this subset.
+Existing sparse placement bounds and old large-grid fallback are preserved.

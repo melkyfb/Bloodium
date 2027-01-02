@@ -21,7 +21,7 @@ Bloodium is an independent browser engine and platform implemented in Blood, ins
 - `app/`: headless CLI, isolated renderer, network and broker workers, test tools.
 - `tests/`: native integration, reference fixtures and raster benchmarks.
 
-The engine has no dependency on HematoBrowser or its UI. Its workspace exposes the existing package names and entry points; the host is responsible for windowing, browser chrome, user permissions and agent consent. See [architecture and limitations](docs/BLOODIUM.md) and [status](docs/STATUS.md).
+The engine has no dependency on HematoBrowser or its UI. Its workspace exposes the existing package names and entry points; the host is responsible for windowing, browser chrome, user permissions and agent consent. See [architecture and limitations](docs/BLOODIUM.md) and [status](docs/STATUS.md). Native Grid now supports bounded concrete pixel/percentage columns mixed with fractional and intrinsic-auto tracks, and definite-axis percentage gaps. See the [rendering fidelity report](docs/RENDERING_FIDELITY.md) for actual portfolio and W3C geometry evidence.
 
 ## Build and verify
 
