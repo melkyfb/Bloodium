@@ -966,7 +966,8 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
         },
         "white-space" => {
             let low = std.text.ascii_lower_str(v.clone())
-            if low == "pre" || low == "break-spaces" { s.white_space = WhiteSpace.Pre }
+            if low == "pre" { s.white_space = WhiteSpace.Pre }
+            else if low == "break-spaces" { s.white_space = WhiteSpace.BreakSpaces }
             else if low == "pre-wrap" { s.white_space = WhiteSpace.PreWrap }
             else if low == "pre-line" { s.white_space = WhiteSpace.PreLine }
             else if low == "nowrap" { s.white_space = WhiteSpace.NoWrap }
@@ -1622,4 +1623,19 @@ test "text-align-last inherits independently of text-align and resets through au
     assert b.text_align_last.is_none() && i.text_align_last.is_none()
     assert em.text_align_last==.Some(TextAlign.Right) && u.text_align_last==.Some(TextAlign.Right)
     assert strong.text_align_last==.Some(TextAlign.Justify)
+}
+
+test "break-spaces is distinct from pre and participates in whitespace inheritance" {
+    let doc=engine.html.parse("<style>p{white-space:break-spaces}b{white-space:pre}i{white-space:initial}em{white-space:inherit}</style><p><span>a</span><b>b</b><i>c</i><em>d</em></p>")
+    let cs=compute_document_styles(doc,200.0,200.0)
+    let p=cs.get(engine.dom.find_first(doc,doc.root,"p"))
+    let span=cs.get(engine.dom.find_first(doc,doc.root,"span"))
+    let b=cs.get(engine.dom.find_first(doc,doc.root,"b"))
+    let i=cs.get(engine.dom.find_first(doc,doc.root,"i"))
+    let em=cs.get(engine.dom.find_first(doc,doc.root,"em"))
+    assert p.white_space is WhiteSpace.BreakSpaces
+    assert span.white_space is WhiteSpace.BreakSpaces
+    assert b.white_space is WhiteSpace.Pre
+    assert i.white_space is WhiteSpace.Normal
+    assert em.white_space is WhiteSpace.BreakSpaces
 }

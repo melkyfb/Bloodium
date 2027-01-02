@@ -143,8 +143,8 @@ fn count_scalars(s: str) -> u64 {
 /// Measure after whitespace collapsing, using the same face advances as paint.
 fn collapsed_width(cs:engine.css.ComputedStyles,style:engine.css.Style,value:str)->f64 {
     if style.white_space is .Pre {return engine.css.text_advance(cs,style,value)}
-    if style.white_space is .PreWrap || style.white_space is .PreLine {
-        let preserve=style.white_space is .PreWrap
+    if style.white_space is .PreWrap || style.white_space is .PreLine || style.white_space is .BreakSpaces {
+        let preserve=style.white_space is .PreWrap || style.white_space is .BreakSpaces
         let maximum:f64=0.0
         let line:f64=0.0
         let pending=false
@@ -422,7 +422,7 @@ fn empty_inline_box(node: engine.dom.NodeId) -> LayoutBox {
 }
 
 fn push_text_tokens(mut tokens: Vec<InlineToken>, text: str, style: engine.css.Style) {
-    if style.white_space is engine.css.WhiteSpace.Pre || style.white_space is engine.css.WhiteSpace.PreWrap {
+    if style.white_space is engine.css.WhiteSpace.Pre || style.white_space is engine.css.WhiteSpace.PreWrap || style.white_space is engine.css.WhiteSpace.BreakSpaces {
         let word = ""
         let i: u64 = 0
         while i < text.len() {
@@ -743,7 +743,7 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
     for token_idx in 0u64..tokens.len() {
         let tok=tokens[token_idx]
         let st = tok.style
-        let wrap_allowed = st.white_space is engine.css.WhiteSpace.Normal || st.white_space is engine.css.WhiteSpace.PreWrap || st.white_space is engine.css.WhiteSpace.PreLine
+        let wrap_allowed = st.white_space is engine.css.WhiteSpace.Normal || st.white_space is engine.css.WhiteSpace.PreWrap || st.white_space is engine.css.WhiteSpace.PreLine || st.white_space is engine.css.WhiteSpace.BreakSpaces
         if tok.kind is TokenKind.Newline {
             let h = if line_max_h > 0.0 { line_max_h } else { line_height(line_text_style) }
             lines.push(Line { items: items.clone(), width: cur_x, height: h, soft_wrap: false })
@@ -756,8 +756,23 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
             continue
         }
         if tok.kind is TokenKind.Space {
-            if st.white_space is engine.css.WhiteSpace.Pre || st.white_space is engine.css.WhiteSpace.PreWrap {
+            if st.white_space is engine.css.WhiteSpace.Pre || st.white_space is engine.css.WhiteSpace.PreWrap || st.white_space is engine.css.WhiteSpace.BreakSpaces {
                 let sw = engine.css.glyph_width(cs,st,32u32)
+                // Break opportunities exist after each preserved space, never
+                // between a word and its first following space. Atomic inline
+                // boxes already allow a boundary. Do not discard the space.
+                if st.white_space is engine.css.WhiteSpace.BreakSpaces && cur_x>0.0 && cur_x+sw>avail_w+fit_epsilon && items.len()>0u64 {
+                    let previous=items[items.len()-1u64]
+                    if previous.kind==1u8 || previous.text==" " {
+                        let h=if line_max_h>0.0 {line_max_h} else {line_height(line_text_style)}
+                        lines.push(Line{items:items.clone(),width:cur_x,height:h,soft_wrap:true})
+                        items.clear()
+                        cur_x=0.0
+                        has_pending_space=false
+                        line_has_content=false
+                        line_max_h=0.0
+                    }
+                }
                 items.push(LineItem { kind: 0u8, x: cur_x, w: sw, text: " ".clone(), style: st, box_idx: 0u64 })
                 cur_x = cur_x + sw
                 line_has_content = true
@@ -810,15 +825,21 @@ fn layout_inline_tokens(mut box: LayoutBox,cs:engine.css.ComputedStyles, tokens:
         // bytes and width once, avoiding quadratic rescanning of long words.
         let offset=0u64
         let remaining_w=engine.css.text_advance(cs,st,tok.text)
+        // Under break-spaces the first following separator belongs to
+        // the unbreakable segment. Include it when testing whether the
+        // word fits at a preceding break opportunity.
+        let following_space=if token_idx+1u64<tokens.len() && tokens[token_idx+1u64].kind is TokenKind.Space && tokens[token_idx+1u64].style.white_space is engine.css.WhiteSpace.BreakSpaces {
+            engine.css.glyph_width(cs,tokens[token_idx+1u64].style,32u32)
+        } else {0.0}
         let allow_split=wrap_allowed && (st.word_break_all || (st.overflow_wrap && avail_w>0.0 && remaining_w>avail_w+fit_epsilon))
         while offset<tok.text.len() {
             let pending_w=if has_pending_space && cur_x>0.0 {engine.css.glyph_width(cs,pending_style,32u32)} else {0.0}
             let room=if wrap_allowed && avail_w>0.0 {avail_w-cur_x-pending_w} else {remaining_w}
-            let legal_boundary=has_pending_space || (items.len()>0u64 && (items[items.len()-1u64].kind==1u8 || (st.white_space is engine.css.WhiteSpace.PreWrap && items[items.len()-1u64].text==" ")))
+            let legal_boundary=has_pending_space || (items.len()>0u64 && (items[items.len()-1u64].kind==1u8 || ((st.white_space is engine.css.WhiteSpace.PreWrap || st.white_space is engine.css.WhiteSpace.BreakSpaces || items[items.len()-1u64].style.white_space is engine.css.WhiteSpace.BreakSpaces) && items[items.len()-1u64].text==" ")))
             let first=std.text.decode_char(tok.text,offset)
             let cp:u32=first.c
             let first_w=engine.css.glyph_width(cs,st,cp)
-            if wrap_allowed && cur_x>0.0 && remaining_w>room+fit_epsilon &&
+            if wrap_allowed && cur_x>0.0 && remaining_w+following_space>room+fit_epsilon &&
                 (if st.word_break_all {first_w>room+fit_epsilon} else {legal_boundary || (allow_split && first_w>room+fit_epsilon)}) {
                 let h=if line_max_h>0.0 {line_max_h} else {line_height(line_text_style)}
                 lines.push(Line{items:items.clone(),width:cur_x,height:h,soft_wrap:true})
@@ -1378,7 +1399,7 @@ fn flush_inline_batch(mut box: LayoutBox, doc: engine.dom.Document, cs: engine.c
     // Collapsible whitespace alone between block siblings is not a line.
     let meaningful=false
     for tok in tokens {
-        if !(tok.kind is TokenKind.Space) || tok.style.white_space is engine.css.WhiteSpace.Pre || tok.style.white_space is engine.css.WhiteSpace.PreWrap {meaningful=true;break}
+        if !(tok.kind is TokenKind.Space) || tok.style.white_space is engine.css.WhiteSpace.Pre || tok.style.white_space is engine.css.WhiteSpace.PreWrap || tok.style.white_space is engine.css.WhiteSpace.BreakSpaces {meaningful=true;break}
     }
     if !meaningful {return cur_y}
     layout_inline_tokens(mut box,cs, tokens, box.content_x, cur_y, box.content_w)
@@ -1668,7 +1689,12 @@ fn flex_min_content(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:en
         while i<value.len() {
             let d=std.text.decode_char(value,i)
             let cp:u32=d.c
-            if cp==32u32 || cp==9u32 || cp==10u32 || cp==13u32 || cp==12u32 {w=std.num.max(w,current);current=0.0}
+            if style.white_space is engine.css.WhiteSpace.BreakSpaces && (cp==32u32 || cp==9u32) {
+                // Break-spaces retains the word's first following space
+                // in its unbreakable segment. Each later space can break.
+                w=std.num.max(w,current+engine.css.glyph_width(cs,style,32u32))
+                current=0.0
+            } else if cp==32u32 || cp==9u32 || cp==10u32 || cp==13u32 || cp==12u32 {w=std.num.max(w,current);current=0.0}
             else {current+=engine.css.glyph_width(cs,style,cp)}
             i+=d.len
         }
@@ -2935,4 +2961,48 @@ test "text-align-last auto retains ordinary alignment but leaves justified final
     let c=find_box(res.root,engine.css.query_selector(doc,doc.root,"#ragged")) ?? res.root
     assert a.text[0u64].x==38.0 && b.text[0u64].x==38.0
     assert c.text[0u64].x==0.0 && c.text[1u64].x==32.0
+}
+
+test "break-spaces wraps each preserved separator and retains leading spaces on the next line" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px;line-height:20px}p{width:39px;margin:0;white-space:break-spaces}</style><p>A      B</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(res.root,engine.dom.find_first(doc,doc.root,"p")) ?? res.root
+    assert b.text.len()==2u64
+    assert b.text[0u64].x==0.0 && b.text[1u64].x==24.0
+    assert b.text[1u64].y-b.text[0u64].y==20.0
+    assert b.content_h==40.0
+}
+
+test "break-spaces includes trailing preserved spaces and honors explicit line breaks" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px;line-height:20px}p{width:39px;margin:0;white-space:break-spaces}</style><p id=trailing>A       </p><p id=forced>A\n  B</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let a=find_box(res.root,engine.css.query_selector(doc,doc.root,"#trailing")) ?? res.root
+    let b=find_box(res.root,engine.css.query_selector(doc,doc.root,"#forced")) ?? res.root
+    assert a.content_h==40.0
+    assert b.content_h==40.0 && b.text[1u64].x==16.0
+}
+
+test "break-spaces counts first following separator during fitting and intrinsic sizing" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px;line-height:20px}p{width:50px;margin:0;white-space:break-spaces}</style><p>A BBBB C</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let node=engine.dom.find_first(doc,doc.root,"p")
+    let text=engine.dom.child_at(doc,node,0u64)
+    let style=cs.get(node)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(res.root,node) ?? res.root
+    assert b.text.len()==3u64
+    assert b.text[1u64].x==0.0 && b.text[1u64].y-b.text[0u64].y==20.0
+    assert b.text[2u64].x==40.0 && b.text[2u64].y==b.text[1u64].y
+    assert flex_min_content(doc,cs,text,style,0u64)==40.0
+    assert collapsed_width(cs,style,"A   \n  BB")==32.0
+}
+
+test "break-spaces whitespace-only batches keep their layout height" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px;line-height:20px}p{width:39px;margin:0;white-space:break-spaces}</style><p>        </p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(res.root,engine.dom.find_first(doc,doc.root,"p")) ?? res.root
+    assert b.text.is_empty() && b.content_h==40.0
 }

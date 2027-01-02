@@ -678,3 +678,13 @@ and default auto semantics. Soft wraps retain their ordinary alignment.
 Native tests and a real Firefox pixel differential cover the geometry;
 see [rendering fidelity](RENDERING_FIDELITY.md). Overflow alignment and
 general bidi/vertical typography remain pending. No new capabilities.
+
+## CSS break-spaces whitespace flow
+
+The previous `pre` alias is now a distinct inherited `break-spaces`
+mode: preserved ASCII spaces wrap independently, contribute to line
+heights and intrinsic sizing, and remain visible in the layout even
+when trailing. Five native regressions and independent screenshot
+markers from Bloodium and Firefox verify the scoped behavior.
+See [rendering fidelity](RENDERING_FIDELITY.md). Exact tab stops,
+Unicode line-break rules and complete CSS Text remain pending.

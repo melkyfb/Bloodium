@@ -263,7 +263,7 @@ pub enum Position { Static, Relative, Absolute, Fixed }
 pub enum TextAlign { Left, Center, Right, Justify }
 
 @derive(Copy, Eq, Show)
-pub enum WhiteSpace { Normal, Pre, NoWrap, PreWrap, PreLine }
+pub enum WhiteSpace { Normal, Pre, NoWrap, PreWrap, PreLine, BreakSpaces }
 
 @derive(Copy, Eq, Show)
 pub enum Visibility { Visible, Hidden }
