@@ -660,3 +660,12 @@ overlong-word behavior. Native tests and an optional actual Firefox
 pixel-geometry comparison cover the behavior; see [rendering fidelity](RENDERING_FIDELITY.md).
 Language-specific justification, bidi, vertical typography and
 `text-align-last` remain pending. No network or runtime capabilities added.
+
+## Initial CSS word spacing
+
+Supported inherited, bounded `word-spacing` lengths modify ASCII word
+separator advance while leaving glyph shape unchanged. Intrinsic sizing,
+wrapping, preserved whitespace and justification consume the same metric.
+Native unit tests and an optional actual Firefox image comparison cover
+positive, negative and inherited spacing. See [rendering fidelity](RENDERING_FIDELITY.md).
+No additional runtime capabilities; general Unicode spacing remains pending.
