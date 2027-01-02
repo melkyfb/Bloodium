@@ -9,6 +9,9 @@ namespace engine.js
 
 pub const MAX_STEPS: u64 = 2_000_000u64
 pub const MAX_DEPTH: u64 = 64u64
+const MAX_DOM_LISTENERS:u64=2048u64
+const MAX_DOM_EVENT_DEPTH:u64=16u64
+const MAX_DOM_EVENTS:u64=4096u64
 
 pub struct RunResult {
     pub doc: engine.dom.Document
@@ -54,6 +57,10 @@ struct Listener {
     node: engine.dom.NodeId
     event: str
     func: Value
+    capture:bool
+    once:bool
+    passive:bool
+    active:bool
 }
 
 struct NodeObj {
@@ -78,6 +85,8 @@ struct Runtime {
     funcs: Vec<JsFuncVal>
     node_objs: Vec<NodeObj>
     listeners: Vec<Listener>
+    event_depth:u64
+    event_count:u64
     doc: engine.dom.Document
     console: str
     error: str
@@ -375,6 +384,7 @@ fn declare_func(mut rt: Runtime, name: str, fidx: u64) {
 fn init_globals(mut rt: Runtime) {
     let doc_id = new_obj(mut rt, 2u8)
     rt.objects[doc_id].dom = Option.Some(rt.doc.root)
+    rt.node_objs.push(NodeObj{node:rt.doc.root,id:doc_id})
     declare_var(mut rt, "document", Value.Object { id: doc_id })
     let console_id = new_obj(mut rt, 1u8)
     declare_var(mut rt, "console", Value.Object { id: console_id })
@@ -1002,6 +1012,11 @@ fn get_prop(mut rt: Runtime, obj: Value, name: str) -> Value {
 
 fn get_object_prop(mut rt: Runtime, id: u64, name: str) -> Value {
     let native = rt.objects[id].native
+    if native==9u8 {
+        if name=="_stop" || name=="_immediate" || name=="_passive" {return Value.Undefined}
+        if name=="returnValue" {return v_bool(!event_flag(rt,id,"defaultPrevented"))}
+        if name=="cancelBubble" {return v_bool(event_flag(rt,id,"_stop"))}
+    }
     if native == 6u8 {
         if name == "PI" { return v_num(3.141592653589793) }
         if name == "E" { return v_num(2.718281828459045) }
@@ -1183,6 +1198,19 @@ fn get_dom_prop(mut rt: Runtime, nid: engine.dom.NodeId, name: str) -> Value {
 fn set_prop(mut rt: Runtime, recv: Value, name: str, val: Value) {
     if recv is Value.Object { id } {
         let native = rt.objects[id].native
+        if native==9u8 {
+            if name=="returnValue" {
+                if !to_bool(val) && !event_flag(rt,id,"_passive") && event_flag(rt,id,"cancelable") {rt.objects[id].props.insert("defaultPrevented",v_bool(true))}
+                return
+            }
+            if name=="cancelBubble" {
+                if to_bool(val) {rt.objects[id].props.insert("_stop",v_bool(true))}
+                return
+            }
+            // Native event state is owned by the dispatcher, not writable
+            // by page assignments. Arbitrary unrelated expando keys remain.
+            if name=="type" || name=="target" || name=="currentTarget" || name=="eventPhase" || name=="bubbles" || name=="cancelable" || name=="defaultPrevented" || name=="_stop" || name=="_immediate" || name=="_passive" {return}
+        }
         if native==13u8 {
             if rt.objects[id].dom is .Some(node) && engine.dom.valid(rt.doc,node) {
                 if dataset_key(name) is .Some(key) {engine.dom.set_attr(mut rt.doc,node,key,to_string_value(val))}
@@ -1858,6 +1886,8 @@ fn by_class_selector(cls: str) -> str {
 
 fn call_document_method(mut rt: Runtime, name: str, args: Vec<Value>) -> Value {
     let root = rt.doc.root
+    if name=="addEventListener" {add_dom_listener(mut rt,root,args);return Value.Undefined}
+    if name=="removeEventListener" {remove_dom_listener(mut rt,root,args);return Value.Undefined}
     if name == "getElementById" {
         let id = to_string_value(arg_of(args, 0u64))
         return wrap_node(mut rt, engine.dom.by_id(rt.doc, id.clone(), root))
@@ -2056,34 +2086,8 @@ fn call_element_method(mut rt: Runtime, nid: engine.dom.NodeId, name: str, args:
         if engine.dom.valid(rt.doc, nid) { engine.dom.remove_attr(mut rt.doc, nid, an.clone()) }
         return Value.Undefined
     }
-    if name == "addEventListener" {
-        let ev = to_string_value(arg_of(args.clone(), 0u64))
-        let f = arg_of(args.clone(), 1u64)
-        if f is Value.Func { id: _fid } {
-            rt.listeners.push(Listener { node: nid, event: ev.clone(), func: f })
-        } else if f is Value.Undefined {
-            // ignore
-        } else {
-            // Accept callable objects by storing; call_value will report at dispatch.
-            rt.listeners.push(Listener { node: nid, event: ev.clone(), func: f })
-        }
-        return Value.Undefined
-    }
-    if name == "removeEventListener" {
-        let ev = to_string_value(arg_of(args.clone(), 0u64))
-        let f = arg_of(args, 1u64)
-        let keep: Vec<Listener> = []
-        let removed = false
-        for l in rt.listeners.clone() {
-            if !removed && l.node.index == nid.index && l.node.gen == nid.gen && l.event == ev && strict_eq(l.func.clone(), f.clone()) {
-                removed = true
-                continue
-            }
-            keep.push(l.clone())
-        }
-        rt.listeners = keep
-        return Value.Undefined
-    }
+    if name == "addEventListener" {add_dom_listener(mut rt,nid,args);return Value.Undefined}
+    if name == "removeEventListener" {remove_dom_listener(mut rt,nid,args);return Value.Undefined}
     if name == "dispatchEvent" {
         let ev = arg_of(args, 0u64)
         let etv = get_prop(mut rt, ev.clone(), "type".clone())
@@ -2134,14 +2138,65 @@ fn call_element_method(mut rt: Runtime, nid: engine.dom.NodeId, name: str, args:
 // Events
 // ---------------------------------------------------------------------------
 
+// Charge bounded native scans against the same VM execution budget as
+// script statements. No listener churn can bypass the step limit.
+fn charge_event_work(mut rt:Runtime,amount:u64)->bool {
+    if rt.failed {return false}
+    if amount>MAX_STEPS || rt.steps>MAX_STEPS-amount {fail_rt(mut rt,"script exceeded event work limit");return false}
+    rt.steps+=amount
+    true
+}
+
+fn event_option(mut rt:Runtime,opts:Value,name:str)->bool {
+    if opts is Value.Object{id:_id} {return to_bool(get_prop(mut rt,opts,name))}
+    if opts is Value.Array {return false}
+    if opts is Value.Func {return false}
+    if name=="capture" {return to_bool(opts)}
+    false
+}
+
+fn add_dom_listener(mut rt:Runtime,node:engine.dom.NodeId,args:Vec<Value>) {
+    let ev=to_string_value(arg_of(args,0u64))
+    let func=arg_of(args,1u64)
+    let callable=match func {Value.Func{id:_id}=>true,_=>false};if !callable {return}
+    if ev.len()>128u64 {fail_rt(mut rt,"DOM event name limit exceeded");return}
+    let opts=arg_of(args,2u64)
+    let capture=event_option(mut rt,opts,"capture")
+    let once=event_option(mut rt,opts,"once")
+    let passive=event_option(mut rt,opts,"passive")
+    if !charge_event_work(mut rt,rt.listeners.len()+1u64) {return}
+    for l in rt.listeners {
+        if l.active && l.node.index==node.index && l.node.gen==node.gen && l.event==ev && l.capture==capture && strict_eq(l.func,func) {return}
+    }
+    // Tombstones keep snapshot indices stable, including nested dispatch.
+    // The fixed lifetime budget bounds allocations and mutation scans.
+    if rt.listeners.len()>=MAX_DOM_LISTENERS {fail_rt(mut rt,"DOM listener registration limit exceeded");return}
+    rt.listeners.push(Listener{node:node,event:ev,func:func,capture:capture,once:once,passive:passive,active:true})
+}
+
+fn remove_dom_listener(mut rt:Runtime,node:engine.dom.NodeId,args:Vec<Value>) {
+    let ev=to_string_value(arg_of(args,0u64))
+    let func=arg_of(args,1u64)
+    let capture=event_option(mut rt,arg_of(args,2u64),"capture")
+    if !charge_event_work(mut rt,rt.listeners.len()+1u64) {return}
+    for i in 0u64..rt.listeners.len() {
+        let l=rt.listeners[i]
+        if l.active && l.node.index==node.index && l.node.gen==node.gen && l.event==ev && l.capture==capture && strict_eq(l.func,func) {
+            rt.listeners[i].active=false
+            return
+        }
+    }
+}
+
 fn call_event_method(mut rt: Runtime, id: u64, name: str, args: Vec<Value>) -> Value {
     let _ = args
     if name == "preventDefault" || name == "returnValue" {
-        rt.objects[id].props.insert("defaultPrevented".clone(), Value.Bool { v: true })
+        if !event_flag(rt,id,"_passive") && event_flag(rt,id,"cancelable") {rt.objects[id].props.insert("defaultPrevented",v_bool(true))}
         return Value.Undefined
     }
     if name == "stopPropagation" || name == "stopImmediatePropagation" {
-        rt.objects[id].props.insert("_stop".clone(), Value.Bool { v: true })
+        rt.objects[id].props.insert("_stop",v_bool(true))
+        if name=="stopImmediatePropagation" {rt.objects[id].props.insert("_immediate",v_bool(true))}
         return Value.Undefined
     }
     warn_unsupported(mut rt, "event.${name}")
@@ -2185,48 +2240,78 @@ fn run_inline_handler(mut rt: Runtime, code: str, node: engine.dom.NodeId, evt_i
     rt.program = old
 }
 
-fn dispatch_event(mut rt: Runtime, target: engine.dom.NodeId, evt_name: str) -> Value {
-    if !engine.dom.valid(rt.doc, target) { return Value.Undefined }
-    let evt_id = new_obj(mut rt, 9u8)
-    let ev_val = Value.Object { id: evt_id }
-    rt.objects[evt_id].props.insert("type".clone(), v_str(evt_name.clone()))
-    let target_val = wrap_node(mut rt, target)
-    rt.objects[evt_id].props.insert("target".clone(), target_val)
-    let node = target
-    let depth = 0u64
-    let stopped = false
-    while !node.is_none() && !stopped && depth < 64u64 {
-        let k = engine.dom.kind(rt.doc, node)
-        let cur_val = wrap_node(mut rt, node)
-        rt.objects[evt_id].props.insert("currentTarget".clone(), cur_val)
-        if k is engine.dom.NodeKind.Element {
-            let on_attr = "on${evt_name}"
-            let code = engine.dom.get_attr(rt.doc, node, on_attr)
-            if code is .Some(c) {
-                if c.trim().len() > 0u64 {
-                    run_inline_handler(mut rt, c.clone(), node, evt_id)
-                }
-            }
+// Per-invocation snapshot: registrations made during this invocation are
+// deferred, removed entries are skipped, and a once listener is retired
+// before its callback can re-enter dispatch. Other phases take a fresh view.
+fn invoke_event_phase(mut rt:Runtime,node:engine.dom.NodeId,evt_name:str,evt_id:u64,phase:f64,capture:bool) {
+    if rt.failed || event_flag(rt,evt_id,"_stop") || !engine.dom.valid(rt.doc,node) {return}
+    let end=rt.listeners.len()
+    if !charge_event_work(mut rt,end+1u64) {return}
+    let current=wrap_node(mut rt,node)
+    rt.objects[evt_id].props.insert("currentTarget",current)
+    rt.objects[evt_id].props.insert("eventPhase",v_num(phase))
+    // Retain existing inline handler ordering within non-capture phases.
+    // HTML event-handler registration ordering is still a laboratory subset.
+    if !capture && engine.dom.kind(rt.doc,node) is engine.dom.NodeKind.Element {
+        if engine.dom.get_attr(rt.doc,node,"on${evt_name}") is .Some(code) {
+            if code.trim().len()>0u64 {run_inline_handler(mut rt,code,node,evt_id)}
         }
-        if !rt.failed {
-            let lcount = rt.listeners.len()
-            for i in 0..lcount {
-                if rt.failed { break }
-                if i < rt.listeners.len() {
-                    let l = rt.listeners[i].clone()
-                    if l.node.index == node.index && l.node.gen == node.gen && l.event == evt_name {
-                        let this_val = wrap_node(mut rt, node)
-                        let _ = call_value(mut rt, l.func.clone(), [ev_val.clone()], this_val)
-                    }
-                }
-            }
-        }
-        if event_flag(rt, evt_id, "_stop".clone()) { stopped = true }
-        if k is engine.dom.NodeKind.Document { break }
-        node = engine.dom.parent_of(rt.doc, node)
-        depth = depth + 1u64
     }
-    ev_val
+    for i in 0u64..end {
+        if rt.failed || event_flag(rt,evt_id,"_immediate") {break}
+        let l=rt.listeners[i].clone()
+        if l.active && l.node.index==node.index && l.node.gen==node.gen && l.event==evt_name && l.capture==capture {
+            if l.once {rt.listeners[i].active=false}
+            rt.objects[evt_id].props.insert("_passive",v_bool(l.passive))
+            let _=call_value(mut rt,l.func,[Value.Object{id:evt_id}],wrap_node(mut rt,node))
+            rt.objects[evt_id].props.insert("_passive",v_bool(false))
+        }
+    }
+}
+
+fn dispatch_event(mut rt: Runtime, target: engine.dom.NodeId, evt_name: str) -> Value {
+    if rt.failed || !engine.dom.valid(rt.doc,target) {return Value.Undefined}
+    if rt.event_depth>=MAX_DOM_EVENT_DEPTH || rt.event_count>=MAX_DOM_EVENTS || evt_name.len()>128u64 {
+        fail_rt(mut rt,"DOM event dispatch limit exceeded")
+        return Value.Undefined
+    }
+    // Snapshot the ancestor chain before invoking author code. A listener
+    // moving/detaching its target cannot redirect the current dispatch.
+    let path:Vec<engine.dom.NodeId>=[]
+    let node=target
+    while !node.is_none() {
+        if path.len()>=64u64 {fail_rt(mut rt,"DOM event path limit exceeded");return Value.Undefined}
+        if !engine.dom.valid(rt.doc,node) {return Value.Undefined}
+        path.push(node)
+        node=engine.dom.parent_of(rt.doc,node)
+    }
+    if !charge_event_work(mut rt,path.len()+1u64) {return Value.Undefined}
+    rt.event_depth+=1u64
+    rt.event_count+=1u64
+    let evt_id=new_obj(mut rt,9u8)
+    rt.objects[evt_id].props.insert("type",v_str(evt_name))
+    let target_val=wrap_node(mut rt,target)
+    rt.objects[evt_id].props.insert("target",target_val)
+    rt.objects[evt_id].props.insert("currentTarget",Value.Null)
+    rt.objects[evt_id].props.insert("eventPhase",v_num(0.0))
+    rt.objects[evt_id].props.insert("bubbles",v_bool(true))
+    rt.objects[evt_id].props.insert("cancelable",v_bool(true))
+    rt.objects[evt_id].props.insert("defaultPrevented",v_bool(false))
+    let at=path.len()
+    while at>1u64 {
+        at-=1u64
+        invoke_event_phase(mut rt,path[at],evt_name,evt_id,1.0,true)
+    }
+    invoke_event_phase(mut rt,target,evt_name,evt_id,2.0,true)
+    invoke_event_phase(mut rt,target,evt_name,evt_id,2.0,false)
+    for i in 1u64..path.len() {invoke_event_phase(mut rt,path[i],evt_name,evt_id,3.0,false)}
+    rt.objects[evt_id].props.insert("currentTarget",Value.Null)
+    rt.objects[evt_id].props.insert("eventPhase",v_num(0.0))
+    rt.objects[evt_id].props.insert("_passive",v_bool(false))
+    rt.objects[evt_id].props.insert("_stop",v_bool(false))
+    rt.objects[evt_id].props.insert("_immediate",v_bool(false))
+    rt.event_depth-=1u64
+    Value.Object{id:evt_id}
 }
 
 // ---------------------------------------------------------------------------
@@ -2261,6 +2346,8 @@ fn init_runtime(doc: engine.dom.Document) -> Runtime {
         funcs: []
         node_objs: []
         listeners: []
+        event_depth:0u64
+        event_count:0u64
         doc: doc.clone()
         console: ""
         error: ""

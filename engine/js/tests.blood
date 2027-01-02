@@ -232,3 +232,126 @@ console.log(el.toggleAttribute("hidden",false),el.hasAttribute("hidden"));
     assert !res.failed
     assert res.console=="old\nnew\nupdated\ntrue true\nfalse false\n"
 }
+
+test "click capture target bubble phases and document identity are observable" {
+    let doc=engine.html.parse("<div id=p><button id=b>0</button></div>")
+    let res=run_scripts(doc,[r###"
+var p=document.getElementById('p');var b=document.getElementById('b');var saved;
+function docCapture(e){console.log('dc',e.eventPhase,e.currentTarget===document,e.target===b,this===document);saved=e;}
+document.addEventListener('click',docCapture,true);
+p.addEventListener('click',function(e){console.log('pc',e.eventPhase);},{capture:true});
+b.addEventListener('click',function(e){console.log('tc',e.eventPhase);},true);
+b.addEventListener('click',function(e){console.log('tb',e.eventPhase,e.bubbles,e.cancelable);});
+p.addEventListener('click',function(e){console.log('pb',e.eventPhase);});
+document.addEventListener('click',function(e){console.log('db',e.eventPhase);});
+b.click();console.log(saved.eventPhase,saved.currentTarget===null,saved.target===b);
+"###])
+    assert !res.failed
+    assert res.console=="dc 1 true true true\npc 1\ntc 2\ntb 2 true true\npb 3\ndb 3\n0 true true\n"
+}
+
+test "click listener duplicate removal and once snapshots survive mutations and reentry" {
+    let doc=engine.html.parse("<button id=b>0</button>")
+    let res=run_scripts(doc,[r###"
+var b=document.getElementById('b');var count=0;
+function removed(){console.log('removed');}
+function late(){console.log('late');}
+function first(){console.log('first');b.removeEventListener('click',removed);b.addEventListener('click',late);}
+function final(){console.log('final');}
+b.addEventListener('click',first);b.addEventListener('click',first);b.addEventListener('click',removed);b.addEventListener('click',final);
+b.click();b.click();
+b.removeEventListener('click',first);b.removeEventListener('click',final);b.removeEventListener('click',late);
+function once(){console.log('once');b.click();}
+b.addEventListener('click',once,{once:true});b.click();b.click();
+"###])
+    assert !res.failed
+    assert res.console=="first\nfinal\nfirst\nfinal\nlate\nonce\n"
+}
+
+test "stop immediate halts same target whereas stop propagation preserves sibling listeners" {
+    let doc=engine.html.parse("<div id=p><button id=b>0</button></div>")
+    let res=run_scripts(doc,[r###"
+var p=document.getElementById('p');var b=document.getElementById('b');
+p.addEventListener('click',function(){console.log('parent');});
+function ordinary(e){console.log('stop');e.stopPropagation();}
+b.addEventListener('click',ordinary);b.addEventListener('click',function(){console.log('same');});b.click();
+b.removeEventListener('click',ordinary);
+b.addEventListener('click',function(e){console.log('immediate');e.stopImmediatePropagation();},true);
+b.addEventListener('click',function(){console.log('bad');},true);b.click();
+"###])
+    assert !res.failed
+    assert res.console=="stop\nsame\nimmediate\n"
+}
+
+test "passive click listeners cannot cancel browser default but ordinary listeners can" {
+    let doc=engine.html.parse("<a href='next.html' id=a>go</a>")
+    let s=start_session(doc,[r###"
+var a=document.getElementById('a');
+a.addEventListener('click',function(e){e.preventDefault();console.log(e.defaultPrevented);},{passive:true});
+a.addEventListener('click',function(e){e.defaultPrevented=true;console.log(e.defaultPrevented);},{once:true});
+"###])
+    let a=engine.dom.by_id(doc,"a",doc.root)
+    assert !session_click(mut s,a)
+    assert !session_failed(s)
+    assert session_console(s)=="false\nfalse\n"
+    let res=run_scripts(doc,[r###"
+var a=document.getElementById('a');a.addEventListener('click',function(e){e.preventDefault();console.log(e.defaultPrevented);});a.click();
+"###])
+    assert !res.failed && res.console=="true\n"
+}
+
+test "click bubbling uses the original parent chain even if target is moved" {
+    let doc=engine.html.parse("<div id=old><button id=b>0</button></div><div id=newparent></div>")
+    let res=run_scripts(doc,[r###"
+var b=document.getElementById('b');var old=document.getElementById('old');var other=document.getElementById('newparent');
+old.addEventListener('click',function(){console.log('old');});other.addEventListener('click',function(){console.log('new');});
+b.addEventListener('click',function(){other.appendChild(b);});b.click();b.click();
+"###])
+    assert !res.failed && res.console=="old\nnew\n"
+}
+
+test "listener identity includes the capture option and removal does not erase the other phase" {
+    let doc=engine.html.parse("<button id=b>0</button>")
+    let res=run_scripts(doc,[r###"
+var b=document.getElementById('b');function f(e){console.log(e.eventPhase);}
+b.addEventListener('click',f,true);b.addEventListener('click',f,false);b.addEventListener('click',f,{capture:true,once:true});
+b.removeEventListener('click',f,{capture:true});b.click();b.click();
+"###])
+    assert !res.failed && res.console=="2\n2\n"
+}
+
+test "nested DOM event dispatch is bounded even for inline handlers" {
+    let doc=engine.html.parse("<button id=b onclick='this.click()'>0</button>")
+    let res=run_scripts(doc,["document.getElementById('b').click();"])
+    assert res.failed && res.error.contains("DOM event dispatch limit exceeded")
+}
+
+test "passive and once click options preserve ordinary native default cancellation" {
+    let doc=engine.html.parse("<a id=a href='next.html'>go</a>")
+    let s=start_session(doc,[r###"
+var a=document.getElementById('a');
+a.addEventListener('click',function(e){e.preventDefault();},{passive:true});
+a.addEventListener('click',function(e){e.preventDefault();},{once:true});
+"###])
+    let a=engine.dom.by_id(doc,"a",doc.root)
+    assert session_click(mut s,a)
+    assert !session_click(mut s,a)
+    assert !session_failed(s)
+}
+
+
+test "overdeep DOM event paths fail closed instead of dispatching a partial path" {
+    let doc=engine.html.parse("<div id=p></div>")
+    let res=run_scripts(doc,[r###"
+var p=document.getElementById('p');for(var i=0;i<70;i++){var child=document.createElement('div');p.appendChild(child);p=child;}p.click();
+"###])
+    assert res.failed && res.error.contains("DOM event path limit exceeded")
+}
+
+test "DOM event count remains bounded for repeated programmatic clicks" {
+    let doc=engine.html.parse("<button id=b></button>")
+    let res=run_scripts(doc,[r###"
+var b=document.getElementById('b');for(var i=0;i<4097;i++){b.click();}
+"###])
+    assert res.failed && res.error.contains("DOM event dispatch limit exceeded")
+}
