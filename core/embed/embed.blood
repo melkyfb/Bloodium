@@ -8,6 +8,7 @@ pub const MAX_VIEWPORT_WIDTH:u16=bloodium.ipc.SESSION_MAX_WIDTH
 pub const MAX_VIEWPORT_HEIGHT:u16=bloodium.ipc.SESSION_MAX_HEIGHT
 pub const MAX_SCROLL_OFFSET:u16=bloodium.ipc.SESSION_MAX_SCROLL
 pub const MAX_MESSAGES:u32=bloodium.ipc.SESSION_MAX_MESSAGES
+pub const MAX_POLL_NS:u64=bloodium.broker.SESSION_POLL_MAX_NS
 
 @derive(Copy, Eq)
 pub enum State { Empty, Ready, Lost }
@@ -81,12 +82,26 @@ pub enum Outcome {
     RendererLost
 }
 
+@derive(Copy, Eq)
+pub enum BeginLoad {
+    Started
+    Rejected{reason:Rejection}
+    LoadFailed
+}
+
+pub enum LoadProgress {
+    Idle
+    Pending
+    Complete{outcome:Outcome}
+}
+
 /// Unique handle; only the home package constructs or consumes it.
 /// The host must call close once, even after rejected input or renderer loss.
 pub linear struct Session {
     renderer:str
     view:ViewIdentity
     live:Option<bloodium.broker.LiveSession>
+    candidate:Option<bloodium.broker.PendingSession>
     attempted:u32
     token:FrameToken
     state:State
@@ -96,7 +111,7 @@ pub linear struct Session {
 
 pub fn open(mut issuer:ViewIssuer,renderer:str)->Option<Session> {
     let .Some(view)=next_view(mut issuer) else {return .None}
-    .Some(Session{renderer:renderer.clone(),view:view,live:.None,attempted:0u32,
+    .Some(Session{renderer:renderer.clone(),view:view,live:.None,candidate:.None,attempted:0u32,
         token:FrameToken{view:view,generation:0u32,sequence:0u32},state:State.Empty,width:0u16,height:0u16})
 }
 
@@ -113,7 +128,8 @@ fn retire(mut session:Session) needs {std.sys.Process} {
 }
 
 pub fn close(move session:Session) needs {std.sys.Process} {
-    let Session{renderer:_,view:_,live,attempted:_,token:_,state:_,width:_,height:_}=move session
+    let Session{renderer:_,view:_,live,candidate,attempted:_,token:_,state:_,width:_,height:_}=move session
+    if move candidate is .Some(p) {bloodium.broker.cancel_local_candidate(move p)}
     if move live is .Some(old) {bloodium.broker.close_session(move old)}
 }
 
@@ -128,10 +144,59 @@ fn commit_frame(mut session:Session,move raw:bloodium.ipc.SessionFrame)->Frame {
         pixels:pixels,navigation_blocked:link!=bloodium.ipc.LinkIntent.Noop}
 }
 
+fn load_valid(session:Session,html:str)->bool {
+    session.candidate.is_none() && session.renderer.starts_with("/") &&
+        session.renderer.len()<=4096u64 && html.len()<=MAX_HTML_BYTES
+}
+
+pub fn has_pending_load(session:Session)->bool {
+    session.candidate.is_some()
+}
+
+/// Begin one candidate without waiting for its initial pixels.
+pub fn begin_load(mut session:Session,html:str)->BeginLoad needs {std.sys.Process,std.sys.Clock} {
+    if !load_valid(session,html) {return .Rejected{reason:Rejection.InvalidInput}}
+    if session.attempted==0xffffffffu32 {return .Rejected{reason:Rejection.EpochLimit}}
+    session.attempted+=1u32
+    let .Some(candidate)=bloodium.broker.start_local_candidate(session.renderer,session.attempted,html) else {return .LoadFailed}
+    if std.mem.replace(mut session.candidate,.Some(move candidate)) is .Some(old) {bloodium.broker.cancel_local_candidate(move old)}
+    .Started
+}
+
+pub fn cancel_load(mut session:Session)->bool needs {std.sys.Process} {
+    if std.mem.replace(mut session.candidate,.None) is .Some(p) {
+        bloodium.broker.cancel_local_candidate(move p)
+        return true
+    }
+    false
+}
+
+/// Advance one bounded pipe operation; terminal completion is consumed.
+pub fn poll_load(mut session:Session,budget:u64)->LoadProgress needs {std.sys.Process,std.sys.Clock} {
+    let .Some(candidate)=std.mem.replace(mut session.candidate,.None) else {return .Idle}
+    match bloodium.broker.poll_local_candidate(mut candidate,budget) {
+        .Pending=>{
+            if std.mem.replace(mut session.candidate,.Some(move candidate)) is .Some(old) {bloodium.broker.cancel_local_candidate(move old)}
+            .Pending
+        },
+        .Failed=>{
+            bloodium.broker.cancel_local_candidate(move candidate)
+            .Complete{outcome:Outcome.LoadFailed}
+        },
+        .Ready=>{
+            let .Some(start)=bloodium.broker.finish_local_candidate(move candidate) else {return .Complete{outcome:Outcome.LoadFailed}}
+            let bloodium.broker.SessionStart{session:next,frame}=move start
+            retire(mut session)
+            if std.mem.replace(mut session.live,.Some(move next)) is .Some(old) {bloodium.broker.close_session(move old)}
+            .Complete{outcome:Outcome.Frame{frame:commit_frame(mut session,move frame)}}
+        }
+    }
+}
+
 /// Transactional replacement: failed candidate loads never commit new
 /// state or retire the existing document. Attempted epochs never repeat.
 pub fn load_trusted(mut session:Session,html:str)->Outcome needs {std.sys.Process,std.sys.Clock} {
-    if !session.renderer.starts_with("/") || session.renderer.len()>4096u64 || html.len()>MAX_HTML_BYTES {
+    if !load_valid(session,html) {
         return .Rejected{reason:Rejection.InvalidInput}
     }
     if session.attempted==0xffffffffu32 {return .Rejected{reason:Rejection.EpochLimit}}
