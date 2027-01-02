@@ -1007,8 +1007,131 @@ fn demo_disposal(left_renderer:str,peer_renderer:str,html:str)->u8 needs {std.sy
     try {line("closed")?;0u8} catch {std.sys.IoError{..}=>1u8}
 }
 
+fn notice_is(fleet:bloodium.embed.Fleet,view:bloodium.embed.ViewIdentity,token:bloodium.embed.FrameToken,kind:bloodium.embed.LocalNavigation)->bool {
+    bloodium.embed.fleet_navigation_notice(fleet,view,token)==.Some(bloodium.embed.NavigationNotice{token:token,kind:kind})
+}
+
+fn notice_click(mut fleet:bloodium.embed.Fleet,view:bloodium.embed.ViewIdentity,token:bloodium.embed.FrameToken,label:str,x:u16,y:u16)->Option<bloodium.embed.FrameToken> needs {std.sys.Process,std.sys.Clock,std.sys.Stdio} fails {std.sys.IoError} {
+    if bloodium.embed.fleet_begin_dispatch(mut fleet,view,token,bloodium.embed.Command.Click{x:x,y:y})!=bloodium.embed.BeginDispatch.Started {return .None}
+    fleet_finish_frame(mut fleet,label,view)?
+}
+
+fn run_notices(mut fleet:bloodium.embed.Fleet,left_renderer:str,peer_renderer:str,html:str)->bool needs {std.sys.Process,std.sys.Clock,std.sys.Stdio} fails {std.sys.IoError} {
+    let .Some(left)=bloodium.embed.fleet_open(mut fleet,left_renderer) else {return false}
+    let .Some(peer)=bloodium.embed.fleet_open(mut fleet,peer_renderer) else {return false}
+    if bloodium.embed.fleet_begin_load(mut fleet,left,html)!=bloodium.embed.BeginLoad.Started {return false}
+    let .Some(l)=fleet_finish_frame(mut fleet,"left",left)? else {return false}
+    if bloodium.embed.fleet_begin_load(mut fleet,peer,html)!=bloodium.embed.BeginLoad.Started {return false}
+    let .Some(r)=fleet_finish_frame(mut fleet,"peer",peer)? else {return false}
+    if bloodium.embed.fleet_take_navigation_notice(mut fleet,left,l).is_some() {return false}
+    let .Some(home)=notice_click(mut fleet,left,l,"home",80u16,20u16)? else {return false}
+    let .Some(demo)=notice_click(mut fleet,peer,r,"peer-demo",80u16,60u16)? else {return false}
+    if !notice_is(fleet,left,home,bloodium.embed.LocalNavigation.Home) || !notice_is(fleet,peer,demo,bloodium.embed.LocalNavigation.Demo) {return false}
+    if bloodium.embed.fleet_take_navigation_notice(mut fleet,left,demo).is_some() || bloodium.embed.fleet_take_navigation_notice(mut fleet,left,l).is_some() {return false}
+    let observation=bloodium.embed.fleet_view_snapshot(fleet,left)
+    if bloodium.embed.fleet_take_navigation_notice(mut fleet,left,home)!=.Some(bloodium.embed.NavigationNotice{token:home,kind:bloodium.embed.LocalNavigation.Home}) {return false}
+    if bloodium.embed.fleet_take_navigation_notice(mut fleet,left,home).is_some() || bloodium.embed.fleet_view_snapshot(fleet,left)!=observation {return false}
+    if !notice_is(fleet,peer,demo,bloodium.embed.LocalNavigation.Demo) {return false}
+    if bloodium.embed.fleet_take_navigation_notice(mut fleet,peer,demo)!=.Some(bloodium.embed.NavigationNotice{token:demo,kind:bloodium.embed.LocalNavigation.Demo}) {return false}
+    let current=home
+    for y in [100u16,140u16,180u16,220u16,260u16] {
+        let .Some(blocked)=notice_click(mut fleet,left,current,"blocked",80u16,y)? else {return false}
+        if !notice_is(fleet,left,blocked,bloodium.embed.LocalNavigation.Blocked) {return false}
+        if bloodium.embed.fleet_navigation_notice(fleet,left,current).is_some() {return false}
+        current=blocked
+    }
+    if bloodium.embed.fleet_begin_load(mut fleet,left,html)!=bloodium.embed.BeginLoad.Started {return false}
+    if bloodium.embed.fleet_take_navigation_notice(mut fleet,left,current).is_some() {return false}
+    std.sys.Clock.sleep(std.time.millis(250i64))
+    if !bloodium.embed.fleet_cancel_load(mut fleet,left) || !notice_is(fleet,left,current,bloodium.embed.LocalNavigation.Blocked) {return false}
+    let scroll=bloodium.embed.Command.Scroll{offset:0u16}
+    if bloodium.embed.fleet_begin_dispatch(mut fleet,left,current,scroll)!=bloodium.embed.BeginDispatch.Started {return false}
+    if bloodium.embed.fleet_take_navigation_notice(mut fleet,left,current).is_some() {return false}
+    let .Some(scrolled)=fleet_finish_frame(mut fleet,"scroll",left)? else {return false}
+    if bloodium.embed.fleet_navigation_notice(fleet,left,scrolled).is_some() || bloodium.embed.fleet_navigation_notice(fleet,left,current).is_some() {return false}
+    let .Some(again)=notice_click(mut fleet,left,scrolled,"again",80u16,60u16)? else {return false}
+    if !notice_is(fleet,left,again,bloodium.embed.LocalNavigation.Demo) {return false}
+    if bloodium.embed.fleet_suspend(mut fleet,left).is_none() || bloodium.embed.fleet_take_navigation_notice(mut fleet,left,again).is_some() {return false}
+    if bloodium.embed.fleet_begin_resume(mut fleet,left,html)!=bloodium.embed.BeginLoad.Started {return false}
+    let .Some(resumed)=fleet_finish_frame(mut fleet,"resumed",left)? else {return false}
+    if bloodium.embed.fleet_navigation_notice(fleet,left,resumed).is_some() || resumed.generation!=3u32 {return false}
+    let .Some(again2)=notice_click(mut fleet,left,resumed,"again2",80u16,20u16)? else {return false}
+    if !notice_is(fleet,left,again2,bloodium.embed.LocalNavigation.Home) {return false}
+    if bloodium.embed.fleet_begin_load(mut fleet,left,html)!=bloodium.embed.BeginLoad.Started {return false}
+    let .Some(replaced)=fleet_finish_frame(mut fleet,"replaced",left)? else {return false}
+    if bloodium.embed.fleet_navigation_notice(fleet,left,again2).is_some() || bloodium.embed.fleet_navigation_notice(fleet,left,replaced).is_some() {return false}
+    let .Some(noop)=notice_click(mut fleet,left,replaced,"outside",200u16,20u16)? else {return false}
+    if bloodium.embed.fleet_navigation_notice(fleet,left,noop).is_some() {return false}
+    let .Some(peer_home)=notice_click(mut fleet,peer,demo,"peer-home",80u16,20u16)? else {return false}
+    if !notice_is(fleet,peer,peer_home,bloodium.embed.LocalNavigation.Home) {return false}
+    if bloodium.embed.fleet_begin_dispatch(mut fleet,peer,peer_home,scroll)!=bloodium.embed.BeginDispatch.Started {return false}
+    if !bloodium.embed.fleet_cancel_dispatch(mut fleet,peer) || bloodium.embed.fleet_navigation_notice(fleet,peer,peer_home).is_some() {return false}
+    let .Some(last)=notice_click(mut fleet,left,noop,"last-home",80u16,20u16)? else {return false}
+    if !notice_is(fleet,left,last,bloodium.embed.LocalNavigation.Home) {return false}
+    if !bloodium.embed.fleet_close_view(mut fleet,left) || bloodium.embed.fleet_take_navigation_notice(mut fleet,left,last).is_some() {return false}
+    true
+}
+
+fn demo_notices(left_renderer:str,peer_renderer:str,html:str)->u8 needs {std.sys.Process,std.sys.Clock,std.sys.Stdio} {
+    let .Some(fleet)=bloodium.embed.fleet_new(47u32,2u64) else {return 2u8}
+    let ok=try {run_notices(mut fleet,left_renderer,peer_renderer,html)?} catch {std.sys.IoError{..}=>false}
+    bloodium.embed.fleet_close(move fleet)
+    if !ok {return 1u8}
+    try {line("closed")?;0u8} catch {std.sys.IoError{..}=>1u8}
+}
+
+fn run_bad_notice(mut fleet:bloodium.embed.Fleet,renderer:str,html:str,mode:str)->bool needs {std.sys.Process,std.sys.Clock,std.sys.Stdio} fails {std.sys.IoError} {
+    let .Some(view)=bloodium.embed.fleet_open(mut fleet,renderer) else {return false}
+    if bloodium.embed.fleet_begin_load(mut fleet,view,html)!=bloodium.embed.BeginLoad.Started {return false}
+    let token=fleet_finish_frame(mut fleet,"load",view)?
+    if mode=="load" {
+        let empty=bloodium.embed.FrameToken{view:view,generation:1u32,sequence:1u32}
+        return token.is_none() && bloodium.embed.fleet_state(fleet,view)==.Some(bloodium.embed.State.Empty) && bloodium.embed.fleet_navigation_notice(fleet,view,empty).is_none()
+    }
+    let .Some(l)=token else {return false}
+    let command=if mode=="scroll" {bloodium.embed.Command.Scroll{offset:0u16}} else {bloodium.embed.Command.Click{x:80u16,y:20u16}}
+    if bloodium.embed.fleet_begin_dispatch(mut fleet,view,l,command)!=bloodium.embed.BeginDispatch.Started {return false}
+    let next=fleet_finish_frame(mut fleet,"forged",view)?
+    let forged=bloodium.embed.FrameToken{view:view,generation:l.generation,sequence:l.sequence+1u32}
+    next.is_none() && bloodium.embed.fleet_state(fleet,view)==.Some(bloodium.embed.State.Lost) && bloodium.embed.fleet_navigation_notice(fleet,view,forged).is_none() && bloodium.embed.fleet_take_navigation_notice(mut fleet,view,l).is_none()
+}
+
+fn demo_bad_notice(renderer:str,html:str,mode:str)->u8 needs {std.sys.Process,std.sys.Clock,std.sys.Stdio} {
+    let .Some(fleet)=bloodium.embed.fleet_new(49u32,1u64) else {return 2u8}
+    let ok=try {run_bad_notice(mut fleet,renderer,html,mode)?} catch {std.sys.IoError{..}=>false}
+    bloodium.embed.fleet_close(move fleet)
+    if !ok {return 1u8}
+    try {line("closed")?;0u8} catch {std.sys.IoError{..}=>1u8}
+}
+
+fn run_sync_notice(mut session:bloodium.embed.Session,html:str)->bool needs {std.sys.Process,std.sys.Clock,std.sys.Stdio} fails {std.sys.IoError} {
+    let .Some(initial)=pair_emit("sync-load",bloodium.embed.load_trusted(mut session,html))? else {return false}
+    let .Some(clicked)=pair_emit("sync-home",bloodium.embed.dispatch(mut session,initial,.Click{x:80u16,y:20u16}))? else {return false}
+    if bloodium.embed.navigation_notice(session,initial).is_some() {return false}
+    let expected=bloodium.embed.NavigationNotice{token:clicked,kind:bloodium.embed.LocalNavigation.Home}
+    if bloodium.embed.navigation_notice(session,clicked)!=.Some(expected) || bloodium.embed.take_navigation_notice(mut session,clicked)!=.Some(expected) {return false}
+    if bloodium.embed.navigation_notice(session,clicked).is_some() {return false}
+    let .Some(demo)=pair_emit("sync-demo",bloodium.embed.dispatch(mut session,clicked,.Click{x:80u16,y:60u16}))? else {return false}
+    if bloodium.embed.navigation_notice(session,demo)!=.Some(bloodium.embed.NavigationNotice{token:demo,kind:bloodium.embed.LocalNavigation.Demo}) {return false}
+    let .Some(scrolled)=pair_emit("sync-scroll",bloodium.embed.dispatch(mut session,demo,.Scroll{offset:0u16}))? else {return false}
+    bloodium.embed.navigation_notice(session,scrolled).is_none() && bloodium.embed.navigation_notice(session,demo).is_none()
+}
+
+fn demo_sync_notice(renderer:str,html:str)->u8 needs {std.sys.Process,std.sys.Clock,std.sys.Stdio} {
+    let .Some(issuer)=bloodium.embed.new_issuer(51u32) else {return 2u8}
+    let .Some(session)=bloodium.embed.open(mut issuer,renderer) else {bloodium.embed.close_issuer(move issuer);return 2u8}
+    bloodium.embed.close_issuer(move issuer)
+    let ok=try {run_sync_notice(mut session,html)?} catch {std.sys.IoError{..}=>false}
+    bloodium.embed.close(move session)
+    if !ok {return 1u8}
+    try {line("closed")?;0u8} catch {std.sys.IoError{..}=>1u8}
+}
+
 pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env,std.sys.Process,std.sys.Clock} {
     let args=std.os.args()
+    let sync_notice=args.len()==2u64 && args[0]=="--trusted-local-notice-sync"
+    let notices=args.len()==3u64 && args[0]=="--trusted-local-notices"
+    let bad_notice=args.len()==3u64 && args[0]=="--trusted-local-notice-invalid"
     let disposal=args.len()==3u64 && args[0]=="--trusted-local-disposal"
     let guarded=args.len()==3u64 && args[0]=="--trusted-local-guarded"
     let budget=args.len()==3u64 && args[0]=="--trusted-local-budget"
@@ -1016,12 +1139,15 @@ pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env,std.sys.Process,std.sys.Clock
     let suspend=args.len()==3u64 && args[0]=="--trusted-local-suspend"
     let fleet=args.len()==4u64 && args[0]=="--trusted-local-fleet"
     let interleaved=args.len()==3u64 && args[0]=="--trusted-local-interleaved"
-    if !disposal && !guarded && !budget && !snapshot && !suspend && !fleet && !interleaved && (args.len()!=2u64 || (args[0]!="--trusted-local" && args[0]!="--trusted-local-pair" && args[0]!="--trusted-local-pending" && args[0]!="--trusted-local-input" && args[0]!="--trusted-local-input-cancel")) {
-        std.sys.Stdio.eprintln("usage: bloodium-embed-demo --trusted-local|--trusted-local-pair|--trusted-local-pending|--trusted-local-input|--trusted-local-input-cancel /absolute/session-renderer < fixture.html; or --trusted-local-interleaved /absolute/session-renderer MODE < fixture.html; or --trusted-local-fleet STALLED PEER OTHER < fixture.html; or --trusted-local-suspend RENDERER MODE < fixture.html; or --trusted-local-snapshot LEFT PEER < fixture.html; or --trusted-local-budget LEFT PEER < fixture.html; or --trusted-local-guarded LEFT PEER < fixture.html; or --trusted-local-disposal LEFT PEER < fixture.html")
+    if !sync_notice && !notices && !bad_notice && !disposal && !guarded && !budget && !snapshot && !suspend && !fleet && !interleaved && (args.len()!=2u64 || (args[0]!="--trusted-local" && args[0]!="--trusted-local-pair" && args[0]!="--trusted-local-pending" && args[0]!="--trusted-local-input" && args[0]!="--trusted-local-input-cancel")) {
+        std.sys.Stdio.eprintln("usage: bloodium-embed-demo --trusted-local|--trusted-local-pair|--trusted-local-pending|--trusted-local-input|--trusted-local-input-cancel /absolute/session-renderer < fixture.html; or --trusted-local-interleaved /absolute/session-renderer MODE < fixture.html; or --trusted-local-fleet STALLED PEER OTHER < fixture.html; or --trusted-local-suspend RENDERER MODE < fixture.html; or --trusted-local-snapshot LEFT PEER < fixture.html; or --trusted-local-budget LEFT PEER < fixture.html; or --trusted-local-guarded LEFT PEER < fixture.html; or --trusted-local-disposal LEFT PEER < fixture.html; or --trusted-local-notices LEFT PEER < fixture.html; or --trusted-local-notice-invalid RENDERER MODE < fixture.html; or --trusted-local-notice-sync RENDERER < fixture.html")
         return 2u8
     }
     let data=try {std.sys.Stdio.read_all_bytes(bloodium.embed.MAX_HTML_BYTES)?} catch {std.sys.IoError{..}=>return 2u8}
     let html=try {data.to_str()?} catch {std.Malformed{..}=>return 2u8}
+    if sync_notice {return demo_sync_notice(args[1],html)}
+    if notices {return demo_notices(args[1],args[2],html)}
+    if bad_notice {return demo_bad_notice(args[1],html,args[2])}
     if disposal {return demo_disposal(args[1],args[2],html)}
     if guarded {return demo_guarded(args[1],args[2],html)}
     if budget {return demo_budget(args[1],args[2],html)}
