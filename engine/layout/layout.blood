@@ -140,8 +140,33 @@ fn count_scalars(s: str) -> u64 {
     n
 }
 
-/// Measure after whitespace collapsing, using the same face advances as paint.
+/// Apply only simple Latin-1 case pairs; all base Latin-1 glyphs have
+/// deterministic coverage in the bundled fonts. Other scalars remain
+/// untouched, avoiding a hidden glyph-selection or locale dependency.
+fn transformed_text(value:str,transform:engine.css.TextTransform)->str {
+    let output=""
+    let i=0u64
+    while i<value.len() {
+        let d=std.text.decode_char(value,i)
+        let original:u32=d.c
+        let mapped=if transform is engine.css.TextTransform.Uppercase {std.text.upper_char(d.c)}
+            else if transform is engine.css.TextTransform.Lowercase {std.text.lower_char(d.c)}
+            else {d.c}
+        let candidate:u32=mapped
+        output.push_scalar(if original<=255u32 && candidate<=255u32 {candidate} else {original})
+        i+=d.len
+    }
+    output
+}
+
+/// Measure after whitespace collapsing, using the same transformed text
+/// and face advances as paint. The default fast path makes no new copy.
 fn collapsed_width(cs:engine.css.ComputedStyles,style:engine.css.Style,value:str)->f64 {
+    if style.text_transform is engine.css.TextTransform.None {return collapsed_visible_width(cs,style,value)}
+    collapsed_visible_width(cs,style,transformed_text(value,style.text_transform))
+}
+
+fn collapsed_visible_width(cs:engine.css.ComputedStyles,style:engine.css.Style,value:str)->f64 {
     if style.white_space is .Pre {return engine.css.text_advance(cs,style,value)}
     if style.white_space is .PreWrap || style.white_space is .PreLine || style.white_space is .BreakSpaces {
         let preserve=style.white_space is .PreWrap || style.white_space is .BreakSpaces
@@ -335,7 +360,8 @@ fn decorated_inline_leaf(doc:engine.dom.Document,cs:engine.css.ComputedStyles,no
     if children.len()!=1u64 || !(engine.dom.kind(doc,children[0]) is engine.dom.NodeKind.Text) {return .None}
     let text=engine.dom.text_data(doc,children[0])
     if text.len()==0u64 || text.len()>128u64 || count_nonspace(text)!=text.len() {return .None}
-    .Some(text)
+    if style.text_transform is engine.css.TextTransform.None {.Some(text)}
+    else {.Some(transformed_text(text,style.text_transform))}
 }
 
 fn inline_intrinsic(doc: engine.dom.Document, cs: engine.css.ComputedStyles, node: engine.dom.NodeId, style: engine.css.Style) -> f64 {
@@ -421,7 +447,12 @@ fn empty_inline_box(node: engine.dom.NodeId) -> LayoutBox {
     empty_box(node, engine.css.Style.initial())
 }
 
-fn push_text_tokens(mut tokens: Vec<InlineToken>, text: str, style: engine.css.Style) {
+fn push_text_tokens(mut tokens:Vec<InlineToken>,text:str,style:engine.css.Style) {
+    if style.text_transform is engine.css.TextTransform.None {push_visible_text_tokens(mut tokens,text,style)}
+    else {push_visible_text_tokens(mut tokens,transformed_text(text,style.text_transform),style)}
+}
+
+fn push_visible_text_tokens(mut tokens: Vec<InlineToken>, text: str, style: engine.css.Style) {
     if style.white_space is engine.css.WhiteSpace.Pre || style.white_space is engine.css.WhiteSpace.PreWrap || style.white_space is engine.css.WhiteSpace.BreakSpaces {
         let word = ""
         let i: u64 = 0
@@ -441,10 +472,10 @@ fn push_text_tokens(mut tokens: Vec<InlineToken>, text: str, style: engine.css.S
                 }
                 if b == '\t' {
                     for _ in 0..4 {
-                        tokens.push(InlineToken { kind: TokenKind.Space, text: " ".clone(), style: style, box: empty_inline_box(engine.dom.NodeId.none()) })
+                        tokens.push(InlineToken { kind: TokenKind.Space, text: " ", style: style, box: empty_inline_box(engine.dom.NodeId.none()) })
                     }
                 } else {
-                    tokens.push(InlineToken { kind: TokenKind.Space, text: " ".clone(), style: style, box: empty_inline_box(engine.dom.NodeId.none()) })
+                    tokens.push(InlineToken { kind: TokenKind.Space, text: " ", style: style, box: empty_inline_box(engine.dom.NodeId.none()) })
                 }
                 i = i + 1
                 continue
@@ -482,7 +513,7 @@ fn push_text_tokens(mut tokens: Vec<InlineToken>, text: str, style: engine.css.S
                     tokens.push(InlineToken { kind: TokenKind.Word, text: word.clone(), style: style, box: empty_inline_box(engine.dom.NodeId.none()) })
                     word.clear()
                 }
-                tokens.push(InlineToken { kind: TokenKind.Space, text: " ".clone(), style: style, box: empty_inline_box(engine.dom.NodeId.none()) })
+                tokens.push(InlineToken { kind: TokenKind.Space, text: " ", style: style, box: empty_inline_box(engine.dom.NodeId.none()) })
                 i = i + 1
             } else if b < 128u8 {
                 word.push_byte(b)
@@ -1682,7 +1713,8 @@ fn flex_min_content(doc:engine.dom.Document,cs:engine.css.ComputedStyles,node:en
     if depth>=32u64 {return 0.0}
     if engine.dom.kind(doc,node) is engine.dom.NodeKind.Text {
         let value=engine.dom.text_data(doc,node)
-        if style.white_space is engine.css.WhiteSpace.NoWrap || style.white_space is engine.css.WhiteSpace.Pre {return collapsed_width(cs,style,value)}
+        if !(style.text_transform is engine.css.TextTransform.None) {value=transformed_text(value,style.text_transform)}
+        if style.white_space is engine.css.WhiteSpace.NoWrap || style.white_space is engine.css.WhiteSpace.Pre {return collapsed_visible_width(cs,style,value)}
         let w:f64=0.0
         let current:f64=0.0
         let i=0u64
@@ -3005,4 +3037,41 @@ test "break-spaces whitespace-only batches keep their layout height" {
     let res=layout_document(doc,cs,200.0,200.0)
     let b=find_box(res.root,engine.dom.find_first(doc,doc.root,"p")) ?? res.root
     assert b.text.is_empty() && b.content_h==40.0
+}
+
+test "text-transform changes layout runs, inheritance, reset and decorated leaf text without changing DOM" {
+    let doc=engine.html.parse("<style>body{margin:0;font-size:16px}p{text-transform:uppercase;margin:0}b{text-transform:none}i{text-transform:lowercase}span{padding:2px}</style><p>Olá <span>ação</span> <b>Keep</b> <i>LOWER</i></p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let node=engine.dom.find_first(doc,doc.root,"p")
+    let b=find_box(res.root,node) ?? res.root
+    let span=find_box(res.root,engine.dom.find_first(doc,doc.root,"span")) ?? res.root
+    assert engine.dom.text_content(doc,node)=="Olá ação Keep LOWER"
+    assert b.text[0u64].text=="OLÁ"
+    assert b.text[1u64].text=="Keep"
+    assert b.text[2u64].text=="lower"
+    assert span.text[0u64].text=="AÇÃO"
+}
+
+test "text-transform changes proportional face widths, intrinsic sizing and wrapping" {
+    let doc=engine.html.parse("<style>body{margin:0;font-family:Demo;font-size:16px}p{width:40px;margin:0;text-transform:uppercase}</style><p>aa aa</p>")
+    let cs=engine.css.compute_document_styles(doc,200.0,200.0)
+    let widths=Vec.filled<u16>(224u64,512u16)
+    widths[65u64-32u64]=1024u16
+    cs.font_metrics.push(engine.css.FontMetrics{key:engine.css.font_family_key("Demo"),vertical_em:1.0,extra_codes:[],advances:widths,covered:Vec.filled(224u64,true)})
+    let node=engine.dom.find_first(doc,doc.root,"p")
+    let text=engine.dom.child_at(doc,node,0u64)
+    let style=cs.get(node)
+    let res=layout_document(doc,cs,200.0,200.0)
+    let b=find_box(res.root,node) ?? res.root
+    assert b.text.len()==2u64
+    assert b.text[0u64].w==32.0 && b.text[1u64].w==32.0
+    assert b.text[1u64].x==0.0 && b.text[1u64].y>b.text[0u64].y
+    assert flex_min_content(doc,cs,text,style,0u64)==32.0
+    assert max_content_width(doc,cs,text,style)==72.0
+}
+
+test "text-transform preserves unmapped scalars instead of requiring unselected glyphs" {
+    assert transformed_text("ação ß ÿ α",engine.css.TextTransform.Uppercase)=="AÇÃO ß ÿ α"
+    assert transformed_text("AÇÃO Ÿ İ Σ",engine.css.TextTransform.Lowercase)=="ação Ÿ İ Σ"
 }

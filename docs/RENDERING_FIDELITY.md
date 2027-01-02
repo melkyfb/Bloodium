@@ -1106,3 +1106,34 @@ the actual colored marker pixels after each paragraph. Both engines
 place the markers at y=40, 85, 130 and 155, covering wrapping, trailing
 space lines, explicit breaks and the unwrapped `pre` control case.
 No Firefox component or new dependency is included in the product.
+
+### Initial CSS case transformation
+
+The cascade now recognizes inherited `text-transform: uppercase |
+lowercase | none` independently of font selection, with reset and
+explicit inheritance handling. Display strings use the pinned Blood
+standard library's simple case mappings when both input/output scalars
+are in Latin-1. This covers ASCII and Portuguese accented pairs without
+requesting extra glyphs outside the base portable font coverage.
+Upper/lowercase presentation never mutates the parsed DOM. Text tokens,
+decorated single-word inline leaves, generated content, intrinsic
+max/min content sizing, proportional glyph measurement and painted text
+share the transformed display strings. The default `none` path retains
+the original text without allocating a transformed buffer.
+
+Locale-specific rules, multi-scalar expansions (such as sharp-s to SS),
+`capitalize`, other script mappings and cases outside the base glyph
+coverage remain unsupported, and out-of-scope scalars remain unmodified.
+
+Four native regressions verify inheritance/reset and invalid values,
+original DOM preservation, decorated inline text, proportional font
+metrics, wrapping and intrinsic sizing, and out-of-scope scalar behavior.
+The optional `tests/text_transform_reference.py` compares actual native
+Bloodium and Firefox screenshots of a trusted local portfolio-style
+fixture containing Portuguese headings, flex navigation labels, a
+decorated inline label, generated text and lowercased body text. In
+each renderer, the CSS-transformed raster is pixel-for-pixel identical
+to its own literal-case equivalent (zero mismatched channel bytes).
+The native headless DOM dump retains the original case; its rendered
+text dump displays the transformed case. The comparison does not claim
+that the two independent font rasters are themselves identical.
