@@ -922,6 +922,7 @@ fn apply_property(mut s: Style, name: str, value: str, parent:Style, root_fs: f6
             let low = std.text.ascii_lower_str(v.clone())
             if low == "center" { s.text_align = TextAlign.Center }
             else if low == "right" { s.text_align = TextAlign.Right }
+            else if low == "justify" { s.text_align = TextAlign.Justify }
             else if low == "left" || low == "start" { s.text_align = TextAlign.Left }
             else if low == "end" { s.text_align = TextAlign.Right }
         },

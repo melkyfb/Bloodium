@@ -1004,3 +1004,26 @@ the visible content. 278 Blood tests, offline check, build and native
 session/viewport/link suites passed; all eight prior site captures
 are byte-identical. This does not evaluate computed visibility or CSS
 pseudo-element content, nor dynamically extend the atlas after scripts.
+
+### Initial CSS inter-word justification
+
+The cascade now recognizes and inherits `text-align: justify` in the
+existing horizontal left-to-right layout. The line builder distinguishes
+soft wraps from explicit breaks and the final line. Only positive free
+width on soft-wrapped lines is spread evenly across internal collapsed
+word spaces. Both text runs and atomic inline boxes after a space move
+by the same cumulative offset; widths, line heights and line-breaking
+decisions remain unchanged. Preserved spaces, overflowing words,
+single-item lines and forced/final lines are not stretched. The pass
+is linear in line items. CSS `text-align-last`, language-specific
+justification, glyph expansion, bidirectional and vertical typography
+remain pending; this is not a complete CSS Text implementation.
+
+Four native regressions cover justified text, explicit line breaks,
+inheritance, pre-wrap and overlong words. The optional
+`tests/text_justify_reference.py` compares actual native Bloodium PNG
+pixels against Firefox headless using a trusted local four-line fixture
+with colored atomic inline words. Both engines produced the same
+justified marker ranges (x=0–29, 45–74 and 90–119); final/forced lines
+were ragged, with expected differences from font metrics. No browser
+or additional library is included in the Blood product.
